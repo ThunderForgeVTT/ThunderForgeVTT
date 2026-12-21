@@ -22,7 +22,7 @@ use crate::gateway::{Interaction, Reply};
 use crate::relay::{NO_ANSWER, Relay, RelayConfig, Relayed};
 use crate::test_db::{Companion, admin};
 
-fn interaction() -> Interaction {
+pub(crate) fn interaction() -> Interaction {
     Interaction {
         id: format!("i{}", Uuid::new_v4().simple()),
         token: "token".into(),
@@ -44,15 +44,15 @@ fn roll() -> RequestBody {
 }
 
 /// The companion as it runs: its listener up, quick timeouts for tests.
-struct Running {
+pub(crate) struct Running {
     companion: Companion,
-    relay: Arc<Relay<FakeGateway>>,
+    pub(crate) relay: Arc<Relay<FakeGateway>>,
     stop: watch::Sender<bool>,
     listener: tokio::task::JoinHandle<()>,
 }
 
 impl Running {
-    async fn start(cfg: RelayConfig) -> Self {
+    pub(crate) async fn start(cfg: RelayConfig) -> Self {
         let companion = Companion::new().await;
         let wakes = Wakes::default();
         let (stop, stop_rx) = watch::channel(false);
@@ -75,7 +75,7 @@ impl Running {
         }
     }
 
-    async fn stop(self) {
+    pub(crate) async fn stop(self) {
         let _ = self.stop.send(true);
         let _ = tokio::time::timeout(Duration::from_secs(5), self.listener).await;
         drop(self.relay);
@@ -85,7 +85,7 @@ impl Running {
 
 /// The server, played by the test: decide the request for `interaction`
 /// once it is written, and wake the companion. The request's id.
-async fn decide(admin: &PgPool, interaction_id: &str, outcome: &Outcome) -> Uuid {
+pub(crate) async fn decide(admin: &PgPool, interaction_id: &str, outcome: &Outcome) -> Uuid {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         let decided: Option<Uuid> = sqlx::query_scalar(
@@ -266,7 +266,7 @@ async fn an_unknown_command_is_answered_and_asks_nothing() {
 }
 
 /// A world registered on `channel`, made by the test as the server would.
-async fn registered_world(admin: &PgPool, channel: &str) -> Uuid {
+pub(crate) async fn registered_world(admin: &PgPool, channel: &str) -> Uuid {
     let user = Uuid::now_v7();
     let world = Uuid::now_v7();
     sqlx::query("INSERT INTO users (id, username, password_hash, email) VALUES ($1, $2, 'x', $3)")
@@ -298,7 +298,7 @@ async fn registered_world(admin: &PgPool, channel: &str) -> Uuid {
     world
 }
 
-async fn queue(admin: &PgPool, world: Uuid, text: &str) -> i64 {
+pub(crate) async fn queue(admin: &PgPool, world: Uuid, text: &str) -> i64 {
     sqlx::query_scalar(
         "INSERT INTO discord_posts (world_id, happening_key, kind, text)
          VALUES ($1, $2, $3, $4) RETURNING id",
@@ -313,7 +313,7 @@ async fn queue(admin: &PgPool, world: Uuid, text: &str) -> i64 {
 }
 
 /// The state row is one per instance: the tests that write it take turns.
-static STATE_ROW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(crate) static STATE_ROW: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_restart_resumes_posts_from_the_cursor_without_repeats() {

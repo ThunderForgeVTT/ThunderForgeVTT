@@ -2,10 +2,10 @@
 //! half of [`super::DECLARATIONS`], in the order an operator reads them.
 
 use super::super::{
-    Backing, Kind, NONE, Requirement, SettingDeclaration, SetupVisibility, Validator,
+    Backing, Kind, NONE, Requirement, SettingDeclaration, SetupVisibility, TEXT, Validator,
 };
 
-pub(super) static LAST: [SettingDeclaration; 14] = [
+pub(super) static LAST: [SettingDeclaration; 16] = [
     // --- Features (spec 068) ---------------------------------------------
     //
     // A flag is a boolean setting in this group, listed in
@@ -153,6 +153,44 @@ pub(super) static LAST: [SettingDeclaration; 14] = [
         what_to_set: "Whether this instance works with the Discord companion: Game Masters register worlds in Discord servers and invite through Discord, and players link Discord and roll from it. The companion runs as its own program with the bot's credentials.",
         what_is_limited: "No Discord option appears anywhere, and the companion's requests are all refused. Links, registrations and choices already made are kept, dormant.",
         group: "Features",
+        since: "0.85",
+    },
+    // Spec 123 US6 (research D4): the Discord application's OAuth client, so
+    // a member can link their Discord account (scope `identify` only). The
+    // client id is also the application id the install link names. Never the
+    // bot token: that stays in the companion (FR-003).
+    SettingDeclaration {
+        key: "discord.client_id",
+        kind: Kind::Text,
+        backing: Backing::Row,
+        env_var: Some("DISCORD_CLIENT_ID"),
+        env_aliases: &[],
+        requirement: Requirement::Optional,
+        setup: SetupVisibility::Offered,
+        secret: false,
+        default: None,
+        validators: TEXT,
+        capability: None,
+        what_to_set: "Your Discord application's client id (its application id), from the Discord Developer Portal's OAuth2 page.",
+        what_is_limited: "Members cannot link a Discord account, and Game Masters are offered no link to install the companion in their server.",
+        group: "Discord",
+        since: "0.85",
+    },
+    SettingDeclaration {
+        key: "discord.client_secret",
+        kind: Kind::Text,
+        backing: Backing::Row,
+        env_var: Some("DISCORD_CLIENT_SECRET"),
+        env_aliases: &[],
+        requirement: Requirement::Optional,
+        setup: SetupVisibility::Offered,
+        secret: true,
+        default: None,
+        validators: TEXT,
+        capability: None,
+        what_to_set: "Your Discord application's client secret, from the same page. It is stored encrypted and never displayed again. Not the bot token.",
+        what_is_limited: "Members cannot link a Discord account.",
+        group: "Discord",
         since: "0.85",
     },
     SettingDeclaration {

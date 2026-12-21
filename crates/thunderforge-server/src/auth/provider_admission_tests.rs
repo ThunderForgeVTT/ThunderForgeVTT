@@ -28,6 +28,7 @@ async fn first_sign_in(
             access_token: None,
             refresh_token: None,
             token_expires_at: None,
+            provider_display_name: None,
         },
     )
     .await;

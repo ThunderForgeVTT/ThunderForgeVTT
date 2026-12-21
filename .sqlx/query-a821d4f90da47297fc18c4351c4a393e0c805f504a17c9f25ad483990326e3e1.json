@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_world_memory\n             (world_id, guild_id, post_choices, role_limits, role_loss, unregistered_at, unregistered_by)\n         SELECT r.world_id, r.guild_id, r.post_choices,\n                coalesce((SELECT jsonb_agg(jsonb_build_object(\n                              'role_id', l.role_id, 'grants', l.grants, 'self_join', l.self_join))\n                          FROM discord_role_limits l WHERE l.world_id = r.world_id), '[]'::jsonb),\n                r.role_loss, now(), $2\n         FROM discord_registrations r WHERE r.world_id = $1\n         ON CONFLICT (world_id) DO UPDATE\n         SET guild_id = EXCLUDED.guild_id, post_choices = EXCLUDED.post_choices,\n             role_limits = EXCLUDED.role_limits, role_loss = EXCLUDED.role_loss,\n             unregistered_at = EXCLUDED.unregistered_at,\n             unregistered_by = EXCLUDED.unregistered_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a821d4f90da47297fc18c4351c4a393e0c805f504a17c9f25ad483990326e3e1"
+}

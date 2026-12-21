@@ -1068,6 +1068,24 @@ type AppMutationRoot {
 	"""
 	setActorDndBeyondLink(actorId: UUID!, link: String): String @mcp(scope: "characters:write", writes: "actor")
 	"""
+	Remove the signed-in person's Discord link. Whether there was one.
+	"""
+	unlinkDiscord: Boolean!
+	"""
+	Register a world in a Discord server, in one of its channels (Game
+	Master only). The companion must be in the server and the Game
+	Master's linked Discord account a member of it. Everyone who can read
+	the channel sees what is posted there. A world already registered in
+	this server moves to the channel; in another server, it is refused.
+	"""
+	registerDiscordServer(worldId: UUID!, guildId: String!, channelId: String!): WorldDiscordConnection! @mcp(scope: "connections:write")
+	"""
+	Unregister a world from its Discord server (Game Master only). The
+	channel is told; the world's post choices and role limits are kept
+	for a later registration in the same server.
+	"""
+	unregisterDiscordServer(worldId: UUID!): WorldDiscordConnection! @mcp(scope: "connections:write")
+	"""
 	Delete a character and its tokens: the world's Game Master only. An
 	assistant may delete only a character no player holds or claims.
 	"""
@@ -2228,6 +2246,23 @@ type AppQueryRoot {
 	The signed-in person's imports onto one character, newest first.
 	"""
 	actorDndBeyondImportJobs(actorId: UUID!): [DndBeyondImportJob!]! @mcp(scope: "characters:write")
+	"""
+	The signed-in person's linked Discord account, if any.
+	"""
+	myDiscordLink: DiscordLink
+	"""
+	The Discord companion's state: administrators only.
+	"""
+	discordCompanion: DiscordCompanionStatus!
+	"""
+	A world's Discord connection, for its Game Master: whether the
+	companion is online, the world's registration (server, channel, state,
+	post choices), when it was last unregistered, and, for `guildId` (a
+	Discord server id) or the registered server, whether the companion is
+	in it, its channels and whether the Game Master's linked Discord
+	account is a member.
+	"""
+	worldDiscordConnection(worldId: UUID!, guildId: String): WorldDiscordConnection! @mcp(scope: "connections:read")
 	"""
 	A link to bring a sheet (a PDF the person has) onto this character in
 	their own browser. Hand it to the person: it works for them alone,
@@ -3844,6 +3879,146 @@ Why a value in a die's chain after the first was rolled (spec 083).
 enum DieStep {
 	REROLL
 	EXPLODE
+}
+
+type DiscordChannel {
+	id: String!
+	name: String!
+	"""
+	Another world already speaks in it.
+	"""
+	taken: Boolean!
+}
+
+"""
+An error the companion reported, by fixed reason, never a credential.
+"""
+type DiscordCompanionError {
+	"""
+	`companion`, or the id of the server it happened in.
+	"""
+	scope: String!
+	reason: String!
+}
+
+"""
+The companion, as the operator sees it (US1, FR-004).
+"""
+type DiscordCompanionStatus {
+	"""
+	Seen within the last 45 seconds.
+	"""
+	connected: Boolean!
+	lastSeenAt: DateTime
+	"""
+	Its last heartbeat, when it is not connected.
+	"""
+	offlineSince: DateTime
+	applicationName: String
+	serverCount: Int!
+	servers: [DiscordServerSummary!]!
+	errors: [DiscordCompanionError!]!
+	"""
+	Discord's install screen for the application (any server), once the
+	client id is set.
+	"""
+	installUrl: String
+	"""
+	Whether members can link Discord: the client id and secret are set.
+	"""
+	linkConfigured: Boolean!
+}
+
+"""
+A person's linked Discord account.
+"""
+type DiscordLink {
+	discordUserId: String!
+	displayName: String!
+	linkedAt: DateTime!
+}
+
+"""
+Which happenings the world's channel hears.
+"""
+type DiscordPostChoices {
+	rolls: Boolean!
+	sessions: Boolean!
+	recaps: Boolean!
+	joins: Boolean!
+}
+
+"""
+A world's registration in a Discord server.
+"""
+type DiscordRegistration {
+	guildId: String!
+	"""
+	As the companion last saw it.
+	"""
+	serverName: String
+	channelId: String!
+	channelName: String
+	registeredAt: DateTime!
+	"""
+	The Game Master who registered it.
+	"""
+	registeredBy: String
+	"""
+	Its channel, server or posting permission was lost (FR-034).
+	"""
+	broken: Boolean!
+	brokenReason: String
+	postChoices: DiscordPostChoices!
+	"""
+	`tell`, `remove` or `nothing` (FR-038).
+	"""
+	roleLoss: String!
+}
+
+"""
+One Discord server, as far as registering this world in it goes.
+"""
+type DiscordServer {
+	guildId: String!
+	"""
+	The companion is in it.
+	"""
+	installed: Boolean!
+	name: String
+	"""
+	The text channels the companion can see there.
+	"""
+	channels: [DiscordChannel!]!
+	"""
+	The Game Master's linked Discord account is a member.
+	"""
+	youAreMember: Boolean!
+	"""
+	Its administrators have not closed registrations.
+	"""
+	registrationsOpen: Boolean!
+	"""
+	Discord's install screen for this server, once the client id is set.
+	"""
+	installUrl: String
+}
+
+type DiscordServerSummary {
+	id: String!
+	name: String!
+}
+
+"""
+The world's last unregistering, until it is registered again.
+"""
+type DiscordUnregistration {
+	guildId: String!
+	at: DateTime!
+	"""
+	By the server's administrators, not the world's Game Master.
+	"""
+	byServerAdministrator: Boolean!
 }
 
 """
@@ -11064,6 +11239,25 @@ type WorldCalendar {
 	months: [CalendarMonth!]!
 	eras: [CalendarEra!]!
 	isDefault: Boolean!
+}
+
+"""
+A world's Discord connection, for its Game Master (US3).
+"""
+type WorldDiscordConnection {
+	worldId: UUID!
+	companionConnected: Boolean!
+	companionOfflineSince: DateTime
+	"""
+	The Game Master has linked a Discord account.
+	"""
+	linked: Boolean!
+	registration: DiscordRegistration
+	lastUnregistered: DiscordUnregistration
+	"""
+	The server asked about, or the one the world is registered in.
+	"""
+	server: DiscordServer
 }
 
 """

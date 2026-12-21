@@ -37,6 +37,7 @@ pub fn section_for_group(group: &str) -> &'static str {
         "Mail" => "mail",
         "Storage" => "storage",
         "Image generation" => "image-generation",
+        "Discord" => "discord",
         "Features" => "features",
         "GitHub applications" => "integrations",
         "Telemetry" => "telemetry",

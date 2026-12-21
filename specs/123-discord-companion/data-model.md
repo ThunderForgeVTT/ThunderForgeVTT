@@ -12,6 +12,17 @@ Discord ids (snowflakes) are stored as `text`.
 | display_name | text | refreshed on use |
 | linked_at | timestamptz | |
 
+## discord_link_sessions — a link being made (US6)
+
+| Column | Type | Notes |
+|---|---|---|
+| state | text PK | OAuth `state`, random (uuid v4); single use |
+| user_id | uuid | references users ON DELETE CASCADE; who began it |
+| code_verifier | text | PKCE |
+| redirect_uri | text | as sent to Discord |
+| expires_at | timestamptz | 10 minutes |
+| consumed_at | timestamptz null | set when Discord returns |
+
 ## discord_server_settings — per Discord server (US2)
 
 | Column | Type | Notes |
@@ -30,12 +41,15 @@ Discord ids (snowflakes) are stored as `text`.
 | registered_by | uuid | |
 | registered_at | timestamptz | |
 | state | text | `registered`, `broken` (with `broken_reason`) |
-| post_choices | jsonb | `{rolls, sessions, recaps, joins}` booleans |
+| post_choices | jsonb | `{rolls, sessions, recaps, joins}` booleans; default rolls only (owner, 2026-12-21) |
 | role_loss | text | `tell` (default), `remove`, `nothing` |
 
 Unregistering deletes the row; `discord_world_memory (world_id, guild_id,
-post_choices, role_limits)` keeps the choices for a later registration in
-the same server (FR-032).
+post_choices, role_limits, role_loss, unregistered_at, unregistered_by)`
+keeps the choices for a later registration in the same server (FR-032), and
+who unregistered it (`game_master` or `server_administrator`) and when, for
+the Connections page (US2 scenario 7). A registration in another server
+drops it.
 
 ## discord_role_limits — roles that may be invited (US5)
 
@@ -87,6 +101,7 @@ Burns in the joining transaction (spec 027).
 | kind | text | `roll`, `session_started`, `session_ended`, `recap`, `joined`, `notice` |
 | text | jsonb | the player-visible rendering |
 | posted_message_id | text null | set by the companion once posted (via its state row, not an update grant) |
+| channel_id | text null | a channel named outright: the farewell when a world is unregistered, sent after its registration is gone |
 
 ## discord_companion_state — the companion's own state (companion writes)
 
@@ -94,7 +109,7 @@ Burns in the joining transaction (spec 027).
 |---|---|---|
 | id | int PK (always 1) | one companion per instance |
 | last_seen_at | timestamptz | connected = seen within 45 s |
-| guilds | jsonb | the servers it is in (id, name) |
+| guilds | jsonb | the servers it is in: `id`, `name`, `channels` (text channels: id, name) and `linked_members` (the linked Discord accounts among its members; research D2) |
 | post_cursor | bigint | last `discord_posts.id` posted |
 | errors | jsonb | last error per guild, fixed reasons |
 

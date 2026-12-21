@@ -10,7 +10,7 @@
 //!
 //! The companion decides nothing (FR-072): it asks and relays.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -78,8 +78,35 @@ pub enum Relayed {
 #[derive(Debug, Default, Clone)]
 struct Snapshot {
     application_name: Option<String>,
-    guilds: BTreeMap<String, String>,
+    guilds: BTreeMap<String, GuildSeen>,
     errors: BTreeMap<String, &'static str>,
+}
+
+/// A server, as the companion keeps it between heartbeats. Its members stay
+/// here, in memory: only the linked ones among them are reported (research
+/// D2), and only their Discord ids.
+#[derive(Debug, Default, Clone)]
+struct GuildSeen {
+    name: String,
+    channels: BTreeMap<String, String>,
+    members: BTreeSet<String>,
+}
+
+impl GuildSeen {
+    /// The state row's entry: channels, and the linked accounts among the
+    /// members.
+    fn report(&self, id: &str, linked: &BTreeSet<String>) -> serde_json::Value {
+        json!({
+            "id": id,
+            "name": self.name,
+            "channels": self
+                .channels
+                .iter()
+                .map(|(id, name)| json!({"id": id, "name": name}))
+                .collect::<Vec<_>>(),
+            "linked_members": self.members.intersection(linked).collect::<Vec<_>>(),
+        })
+    }
 }
 
 pub struct Relay<G> {
@@ -255,11 +282,13 @@ impl<G: DiscordGateway> Relay<G> {
 
     /// Write the state row now.
     pub async fn heartbeat(&self) -> Result<(), sqlx::Error> {
+        // Read before the snapshot is taken: no lock is held across it.
+        let linked = self.db.linked_accounts().await?;
         let snapshot = lock(&self.snapshot).clone();
         let guilds: Vec<_> = snapshot
             .guilds
             .iter()
-            .map(|(id, name)| json!({"id": id, "name": name}))
+            .map(|(id, seen)| seen.report(id, &linked))
             .collect();
         self.db
             .heartbeat(
@@ -272,7 +301,7 @@ impl<G: DiscordGateway> Relay<G> {
 
     /// What to do with something Discord said (interactions excepted, which
     /// [`run`] hands to their own task).
-    async fn on_event(&self, event: GatewayEvent) {
+    pub(crate) async fn on_event(&self, event: GatewayEvent) {
         match event {
             GatewayEvent::Ready {
                 application_name,
@@ -290,17 +319,53 @@ impl<G: DiscordGateway> Relay<G> {
                     .gateway
                     .register_commands(&guild.id, &commands::all())
                     .await;
-                let mut snapshot = lock(&self.snapshot);
-                match registered {
-                    Ok(()) => snapshot.errors.remove(&guild.id),
-                    Err(e) => snapshot.errors.insert(guild.id.clone(), e.reason),
-                };
-                snapshot.guilds.insert(guild.id, guild.name);
+                let members = self.gateway.guild_members(&guild.id).await;
+                {
+                    let mut snapshot = lock(&self.snapshot);
+                    let error = match (&registered, &members) {
+                        (Err(e), _) | (_, Err(e)) => Some(e.reason),
+                        _ => None,
+                    };
+                    match error {
+                        None => snapshot.errors.remove(&guild.id),
+                        Some(reason) => snapshot.errors.insert(guild.id.clone(), reason),
+                    };
+                    snapshot.guilds.insert(
+                        guild.id,
+                        GuildSeen {
+                            name: guild.name,
+                            channels: guild.channels.into_iter().map(|c| (c.id, c.name)).collect(),
+                            members: members
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|m| m.user_id)
+                                .collect(),
+                        },
+                    );
+                }
+                // Said at once, so the server knows the new server before
+                // the next beat.
+                if let Err(e) = self.heartbeat().await {
+                    tracing::warn!(error = %e, "could not write the companion's state");
+                }
             }
             GatewayEvent::GuildRemoved { guild_id } => {
                 let mut snapshot = lock(&self.snapshot);
                 snapshot.guilds.remove(&guild_id);
                 snapshot.errors.remove(&guild_id);
+            }
+            GatewayEvent::ChannelUpdated { guild_id, channel } => {
+                if let Some(seen) = lock(&self.snapshot).guilds.get_mut(&guild_id) {
+                    seen.channels.insert(channel.id, channel.name);
+                }
+            }
+            GatewayEvent::ChannelRemoved {
+                guild_id,
+                channel_id,
+            } => {
+                if let Some(seen) = lock(&self.snapshot).guilds.get_mut(&guild_id) {
+                    seen.channels.remove(&channel_id);
+                }
             }
             GatewayEvent::Refused { reason } => {
                 tracing::error!(reason, "Discord refused the companion");
@@ -308,8 +373,18 @@ impl<G: DiscordGateway> Relay<G> {
                     .errors
                     .insert("companion".to_owned(), reason);
             }
-            // Role loss arrives with its user story (tasks.md T039).
-            GatewayEvent::MemberUpdated { .. } | GatewayEvent::MemberRemoved { .. } => {}
+            // Membership, for the state row (research D2). Role loss arrives
+            // with its user story (tasks.md T039).
+            GatewayEvent::MemberUpdated { guild_id, member } => {
+                if let Some(seen) = lock(&self.snapshot).guilds.get_mut(&guild_id) {
+                    seen.members.insert(member.user_id);
+                }
+            }
+            GatewayEvent::MemberRemoved { guild_id, user_id } => {
+                if let Some(seen) = lock(&self.snapshot).guilds.get_mut(&guild_id) {
+                    seen.members.remove(&user_id);
+                }
+            }
             GatewayEvent::Interaction(_) => {}
         }
     }

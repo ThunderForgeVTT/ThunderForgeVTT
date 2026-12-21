@@ -475,6 +475,8 @@ pub struct QueryRoot(
     crate::image_generation::reports::PictureReportQuery,
     // Spec 118: D&D Beyond import, its connection and the actor's link.
     crate::dndbeyond::graphql::DndBeyondQuery,
+    // Spec 123: a person's Discord link, the companion, a world's registration.
+    crate::discord::graphql::DiscordQuery,
     sheet_import_link::SheetImportLinkQuery,
     ActorQuery,
     ActorPermissionQuery,
@@ -667,6 +669,8 @@ pub struct MutationRoot(
     crate::image_generation::candidate_link::ImageCandidateLinkMutation,
     // Spec 118: D&D Beyond import, its connection and the actor's link.
     crate::dndbeyond::graphql::DndBeyondMutation,
+    // Spec 123: unlinking Discord; registering a world in a Discord server.
+    crate::discord::graphql::DiscordMutation,
     mutations_actor_delete::ActorDeleteMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,

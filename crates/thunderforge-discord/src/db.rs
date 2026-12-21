@@ -178,7 +178,8 @@ impl Db {
     pub async fn posts_after(&self, cursor: i64, limit: i64) -> Result<Vec<Post>, sqlx::Error> {
         let rows = sqlx::query!(
             r#"SELECT p.id, p.world_id, p.kind, p.text,
-                      CASE WHEN v.state = 'registered' THEN v.channel_id END AS channel_id
+                      COALESCE(p.channel_id,
+                               CASE WHEN v.state = 'registered' THEN v.channel_id END) AS channel_id
                FROM discord_posts p
                LEFT JOIN discord_companion_view v ON v.world_id = p.world_id
                WHERE p.id > $1
@@ -232,6 +233,17 @@ impl Db {
 
     /// The companion is alive: when, as which application, in which servers,
     /// and its last error per server (fixed reasons).
+    /// Every linked Discord account (only the id; research D2).
+    pub async fn linked_accounts(&self) -> Result<std::collections::BTreeSet<String>, sqlx::Error> {
+        Ok(
+            sqlx::query_scalar!("SELECT discord_user_id FROM discord_links")
+                .fetch_all(&self.pool)
+                .await?
+                .into_iter()
+                .collect(),
+        )
+    }
+
     pub async fn heartbeat(
         &self,
         application_name: Option<&str>,

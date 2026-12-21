@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id FROM worlds w\n         WHERE lower(w.name) = lower($1)\n           AND (w.created_by = $2\n                OR EXISTS (SELECT 1 FROM world_members m WHERE m.world_id = w.id AND m.user_id = $2))\n         ORDER BY w.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aba256f120933fc22db25b0db6e9fb14d6b7437d4d3314f7d51b3e2ca829588d"
+}

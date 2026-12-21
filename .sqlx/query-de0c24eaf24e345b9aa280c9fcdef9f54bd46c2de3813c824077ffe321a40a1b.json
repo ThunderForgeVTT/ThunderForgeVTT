@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discord_link_sessions SET consumed_at = now()\n         WHERE state = $1 AND consumed_at IS NULL AND expires_at > now()\n         RETURNING user_id, code_verifier, redirect_uri",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_link_sessions",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "code_verifier",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_link_sessions",
+            "name": "code_verifier"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "redirect_uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_link_sessions",
+            "name": "redirect_uri"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "de0c24eaf24e345b9aa280c9fcdef9f54bd46c2de3813c824077ffe321a40a1b"
+}

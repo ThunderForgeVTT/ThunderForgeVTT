@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT world_id, guild_id, channel_id, registered_by, registered_at, state,\n                broken_reason, post_choices, role_loss\n         FROM discord_registrations WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "guild_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "guild_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "registered_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "registered_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "registered_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "registered_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "broken_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "broken_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "post_choices",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "post_choices"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "role_loss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "role_loss"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "9594fca747fe7e2b52fab73ef023aa8fa05c60c306cb1eb3f998b271f87fd70d"
+}

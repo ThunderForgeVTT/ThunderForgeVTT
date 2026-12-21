@@ -142,7 +142,7 @@ pub async fn card_for(
 }
 
 /// `https://host`, from the configured public URL, else from the request.
-fn origin(headers: &HeaderMap) -> String {
+pub(crate) fn origin(headers: &HeaderMap) -> String {
     if let Some(url) = crate::settings::registry::read_env("THUNDERFORGE_PUBLIC_URL") {
         let trimmed = url.trim().trim_end_matches('/');
         if !trimmed.is_empty() {

@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT last_seen_at, application_name, guilds, errors\n         FROM discord_companion_state WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "discord_companion_state",
+            "name": "last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "application_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_companion_state",
+            "name": "application_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "guilds",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discord_companion_state",
+            "name": "guilds"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "errors",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discord_companion_state",
+            "name": "errors"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "374936016321aae9d0e697f307f821b0b1922aa4e1ddac4c5182dde0917e3558"
+}

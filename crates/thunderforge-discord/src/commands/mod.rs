@@ -8,21 +8,33 @@
 
 use thunderforge_discord_protocol::RequestBody;
 
-use crate::gateway::{CommandSpec, Interaction};
+use crate::gateway::{CommandSpec, Interaction, OptionValue};
+
+pub mod registration;
+
+/// The one command with subcommands.
+pub const THUNDERFORGE: &str = "thunderforge";
 
 /// Every command, as registered in each server the companion is in.
 pub fn all() -> Vec<CommandSpec> {
-    Vec::new()
+    vec![CommandSpec {
+        name: THUNDERFORGE,
+        description: "ThunderForge worlds in this server",
+        options: registration::subcommands(),
+    }]
 }
 
 /// The request an interaction asks for; `None` for a command this companion
 /// does not offer.
 pub fn request_for(interaction: &Interaction) -> Option<RequestBody> {
-    #[expect(
-        clippy::match_single_binding,
-        reason = "one arm per command lands with each user story"
-    )]
     match interaction.command.as_str() {
+        THUNDERFORGE => {
+            let (name, options) = interaction.options.iter().find_map(|o| match &o.value {
+                OptionValue::SubCommand(options) => Some((o.name.as_str(), options.as_slice())),
+                _ => None,
+            })?;
+            registration::request_for(interaction, name, options)
+        }
         _ => None,
     }
 }

@@ -236,6 +236,10 @@ pub(crate) async fn handle_oauth_code_flow(
         access_token: Some(token_response.access_token),
         refresh_token: token_response.refresh_token,
         token_expires_at: expires_at,
+        provider_display_name: userinfo
+            .as_ref()
+            .and_then(crate::discord::link::identity_from_me)
+            .map(|identity| identity.display_name),
     };
 
     resolve_oauth_login(state, cookies, client, resolve_request).await
@@ -294,6 +298,13 @@ pub(crate) async fn resolve_oauth_login(
     let provider_key = request.provider_key;
     let provider_key_for_audit = provider_key.clone();
     let provider_user_id = request.provider_user_id;
+    let signed_in_identity =
+        (thunderforge_axum_oauth::provider_kind::ProviderKind::from_provider_key(&provider_key)
+            == Some(thunderforge_axum_oauth::provider_kind::ProviderKind::Discord))
+        .then(|| crate::discord::link::DiscordIdentity {
+            id: provider_user_id.clone(),
+            display_name: request.provider_display_name.clone().unwrap_or_default(),
+        });
     let invitation_code = request.invitation_code.clone();
     let provider_email = request
         .provider_email
@@ -396,6 +407,11 @@ pub(crate) async fn resolve_oauth_login(
             "OAuth provider is not configured or disabled",
         ),
         ResolveOutcome::LinkedUser(user_id) | ResolveOutcome::ProvisionedUser(user_id) => {
+            // Spec 123 FR-022: signing in with Discord links it, when the
+            // companion's feature is on and neither side is linked yet.
+            if let Some(identity) = &signed_in_identity {
+                crate::discord::link::link_on_sign_in(&state, user_id, identity).await;
+            }
             // Spec 041 FR-019, and `contracts/verification.md` rule 4: the same
             // three outcomes apply here. What used to be
             // `is_two_factor_required_for_user` collapsed "holds one" and

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM discord_role_limits WHERE world_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c267f5c9f66dca46161f4eb23c5358fb1acc3500a9859ee836bfb83e2c90c91f"
+}

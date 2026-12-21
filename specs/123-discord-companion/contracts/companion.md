@@ -36,7 +36,7 @@ of the command. Role loss is noticed from member updates and sent as
 
 | Field | Kind | Who | Assistant tool |
 |---|---|---|---|
-| `worldDiscordConnection(worldId)` | query | GM | yes (read, `connections:read`) |
+| `worldDiscordConnection(worldId, guildId?)` | query | GM | yes (read, `connections:read`); `guildId` asks about a server before registering in it (installed, channels, membership) |
 | `registerDiscordServer(worldId, guildId, channelId)` | mutation | GM | yes, GM only |
 | `unregisterDiscordServer(worldId)` | mutation | GM | yes, GM only |
 | `setDiscordPostChoices(worldId, choices)` | mutation | GM | yes, GM only |
@@ -49,8 +49,10 @@ of the command. Role loss is noticed from member updates and sent as
 | `myDiscordLink` / `unlinkDiscord` | query / mutation | the person | no (account) |
 | `discordCompanion` | query | administrator | no |
 
-Link flow: `GET /settings/connections/discord/link` → Discord OAuth
-(`identify`) → `GET /authentication/discord/link/callback`.
+Link flow (under `/api`, as every server route): `GET
+/api/settings/connections/discord/link` → Discord OAuth (`identify`) → `GET
+/api/authentication/discord/link/callback` → back to
+`/settings/connections?discord=<linked|taken|refused|expired|off|unconfigured|failed>#discord`.
 Invite landing: `GET /join/discord/<token>`.
 
 ## 4. Web routes

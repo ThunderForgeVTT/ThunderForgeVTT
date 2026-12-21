@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.id, p.world_id, p.kind, p.text,\n                      CASE WHEN v.state = 'registered' THEN v.channel_id END AS channel_id\n               FROM discord_posts p\n               LEFT JOIN discord_companion_view v ON v.world_id = p.world_id\n               WHERE p.id > $1\n               ORDER BY p.id\n               LIMIT $2",
+  "query": "SELECT p.id, p.world_id, p.kind, p.text,\n                      COALESCE(p.channel_id,\n                               CASE WHEN v.state = 'registered' THEN v.channel_id END) AS channel_id\n               FROM discord_posts p\n               LEFT JOIN discord_companion_view v ON v.world_id = p.world_id\n               WHERE p.id > $1\n               ORDER BY p.id\n               LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -68,5 +68,5 @@
       null
     ]
   },
-  "hash": "9bb50f0183baa82b97069a166e322c61c6df305461274ebe77e699211d4259e6"
+  "hash": "2fde2ccf2da9084946498cec9e38698ddb86bb9ec22c140dbd8f3b61040ef5d9"
 }

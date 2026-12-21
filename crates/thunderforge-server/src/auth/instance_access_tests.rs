@@ -591,6 +591,7 @@ async fn oauth_signups_racing_for_the_last_use_admit_exactly_one() {
                     access_token: None,
                     refresh_token: None,
                     token_expires_at: None,
+                    provider_display_name: None,
                 },
             )
             .await;
@@ -720,6 +721,7 @@ fn world_link_resolve(
         access_token: None,
         refresh_token: None,
         token_expires_at: None,
+        provider_display_name: None,
     }
 }
 

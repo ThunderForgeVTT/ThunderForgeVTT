@@ -166,6 +166,25 @@ pub(crate) mod test_env {
         })
     }
 
+    /// [`thread_env`] for an async test on a current-thread runtime: the
+    /// variables hold on this thread until the returned value is dropped.
+    /// Takes no lock (it writes no rows and touches no process variable), so
+    /// it may be held across an await.
+    pub fn thread_env_scope(vars: &[(&str, Option<&str>)]) -> impl Drop {
+        let owned = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.map(str::to_string)))
+            .collect();
+        THREAD_ENV.with(|slot| *slot.borrow_mut() = Some(owned));
+        struct Clear;
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                THREAD_ENV.with(|slot| *slot.borrow_mut() = None);
+            }
+        }
+        Clear
+    }
+
     /// Like [`temp_env`], but the variables are seen only by
     /// `registry::read_env` **on this thread**; the process environment is
     /// never touched.

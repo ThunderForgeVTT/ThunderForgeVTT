@@ -764,6 +764,10 @@ async fn run() {
         .merge(graphql_router)
         .merge(public_graphql_router)
         .merge(thunderforge_server::auth::router())
+        // Spec 123 US6: linking a Discord account. Each route reads the
+        // session itself: the start needs one, and the callback refuses a
+        // return that is not the person's who began it.
+        .merge(thunderforge_server::discord::link::router())
         // Spec 041 FR-024, and the shape the whole admin surface should have.
         //
         // Every `/authentication/admin/` route lives in `auth::admin_router()`

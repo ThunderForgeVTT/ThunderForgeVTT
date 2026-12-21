@@ -168,22 +168,30 @@ pub async fn decide(state: &AppState, request: &Request, flag_on: bool) -> Outco
 
 /// One handler per kind. Each acts for the person who linked
 /// `request.discord_user_id` (`identity::resolve`) through the server's own
-/// functions, and refuses with a fixed reason. Later phases fill these in
-/// (tasks.md T024, T034, T038, T042); a kind without one is refused, never
-/// left pending.
+/// functions, and refuses with a fixed reason. Later phases fill in the rest
+/// (tasks.md T034, T038, T042); a kind without one is refused, never left
+/// pending. A handler takes one connection and holds no other.
 async fn dispatch(
-    _state: &AppState,
-    _request: &Request,
+    state: &AppState,
+    request: &Request,
     body: &RequestBody,
 ) -> Result<Outcome, Refusal> {
+    use super::registration_requests as registration;
+    let conn = || crate::db::acquire(&state.pg);
     match body {
+        RequestBody::Register(b) => registration::register(&mut *conn().await?, request, b).await,
+        RequestBody::Unregister(b) => {
+            registration::unregister(&mut *conn().await?, request, b).await
+        }
+        RequestBody::ListWorlds(b) => registration::worlds(&mut *conn().await?, request, b).await,
+        RequestBody::OpenRegistrations(b) => {
+            registration::set_open(&mut *conn().await?, request, b, true).await
+        }
+        RequestBody::CloseRegistrations(b) => {
+            registration::set_open(&mut *conn().await?, request, b, false).await
+        }
         RequestBody::Roll(_)
         | RequestBody::Check(_)
-        | RequestBody::Register(_)
-        | RequestBody::Unregister(_)
-        | RequestBody::ListWorlds(_)
-        | RequestBody::CloseRegistrations(_)
-        | RequestBody::OpenRegistrations(_)
         | RequestBody::Invite(_)
         | RequestBody::SelfJoin(_)
         | RequestBody::RoleLost(_) => Err(Refusal::Refused(RefusalReason::NotYetAvailable)),

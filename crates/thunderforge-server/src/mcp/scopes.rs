@@ -24,6 +24,12 @@ pub const IMAGES_GENERATE: &str = "images:generate";
 /// Removing content the other write scopes reach. Its own scope, asked for
 /// and shown on its own, so no connection made before it gains it.
 pub const CONTENT_DELETE: &str = "content:delete";
+/// Spec 123: a world's connections to outside services (its Discord
+/// server), for its Game Master. Reading them is its own scope, not
+/// `world:read`: they name servers and channels outside ThunderForge.
+pub const CONNECTIONS_READ: &str = "connections:read";
+/// Spec 123: registering and unregistering a world in a Discord server.
+pub const CONNECTIONS_WRITE: &str = "connections:write";
 
 /// Every scope, with what the consent page says it lets an assistant do.
 pub const SCOPES: &[(&str, &str)] = &[
@@ -54,11 +60,22 @@ pub const SCOPES: &[(&str, &str)] = &[
         CONTENT_DELETE,
         "delete lore, items, abilities, objectives, inventory entries and images you may delete",
     ),
+    (
+        CONNECTIONS_READ,
+        "see the Discord server and channel of worlds you run as Game Master",
+    ),
+    (
+        CONNECTIONS_WRITE,
+        "register and unregister worlds you run as Game Master in Discord servers",
+    ),
 ];
+
+/// The scopes that only read.
+pub const READS: &[&str] = &[WORLD_READ, CONNECTIONS_READ];
 
 /// Whether a scope lets an assistant change anything.
 pub fn is_write(scope: &str) -> bool {
-    scope != WORLD_READ && is_known(scope)
+    !READS.contains(&scope) && is_known(scope)
 }
 
 pub fn is_known(scope: &str) -> bool {

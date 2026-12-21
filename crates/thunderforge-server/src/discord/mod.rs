@@ -17,14 +17,29 @@
 
 use thunderforge_discord_protocol::{Outcome, RefusalReason};
 
+pub mod companion;
+pub mod graphql;
 pub mod identity;
+pub mod link;
 pub mod posts;
+pub mod registration;
+mod registration_requests;
 pub mod requests;
 
 #[cfg(test)]
+mod companion_state_tests;
+#[cfg(test)]
+pub(crate) mod fixtures;
+#[cfg(test)]
 mod identity_tests;
 #[cfg(test)]
+mod link_tests;
+#[cfg(test)]
 mod posts_tests;
+#[cfg(test)]
+mod registration_discord_tests;
+#[cfg(test)]
+mod registration_tests;
 #[cfg(test)]
 mod requests_tests;
 #[cfg(test)]
@@ -35,6 +50,9 @@ mod role_tests;
 #[derive(Debug)]
 pub enum Refusal {
     Refused(RefusalReason),
+    /// Refused for a fixed reason, in words the deciding code chose
+    /// (player-safe).
+    Said(RefusalReason, String),
     Failed(sqlx::Error),
 }
 
@@ -55,6 +73,7 @@ impl Refusal {
     pub fn into_outcome(self) -> Outcome {
         match self {
             Refusal::Refused(reason) => Outcome::refused(reason),
+            Refusal::Said(reason, text) => Outcome::refused_saying(reason, text),
             Refusal::Failed(e) => {
                 tracing::warn!(error = %e, "a Discord request failed on the server");
                 Outcome::refused(RefusalReason::Unavailable)

@@ -1,8 +1,8 @@
 use super::*;
 
 #[test]
-fn nine_scopes_each_with_words() {
-    assert_eq!(SCOPES.len(), 9);
+fn eleven_scopes_each_with_words() {
+    assert_eq!(SCOPES.len(), 11);
     for (name, words) in SCOPES {
         assert!(!words.trim().is_empty(), "`{name}` has no words");
     }
@@ -29,9 +29,11 @@ fn nothing_asked_is_refused() {
 }
 
 #[test]
-fn only_world_read_is_a_read() {
+fn only_the_reads_are_reads() {
     assert!(!is_write(WORLD_READ));
-    for (name, _) in SCOPES.iter().filter(|(name, _)| *name != WORLD_READ) {
+    assert!(!is_write(CONNECTIONS_READ));
+    assert!(is_write(CONNECTIONS_WRITE));
+    for (name, _) in SCOPES.iter().filter(|(name, _)| !READS.contains(name)) {
         assert!(is_write(name), "`{name}` should be a write scope");
     }
     assert!(!is_write("admin:everything"));

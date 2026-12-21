@@ -192,6 +192,13 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "acceptDndBeyondImport",
     "cancelDndBeyondImport",
     "dndBeyondImportJobUpdated",
+    // Spec 123: a person's own Discord link; a world's registration in a
+    // Discord server, which is the Game Master's setup, like the world's
+    // assistant capabilities: a pause does not stop them deciding where the
+    // world speaks.
+    "unlinkDiscord",
+    "registerDiscordServer",
+    "unregisterDiscordServer",
     // Spec 117: a link to look at one's own waiting picture.
     "imageCandidateLink",
     "imageGenerationJobUpdated",

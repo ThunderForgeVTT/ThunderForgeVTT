@@ -12,6 +12,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod state;
+
 /// The `NOTIFY` channels. A notification only wakes the side listening; the
 /// rows are read by id or cursor, so a lost notification loses nothing.
 pub mod channels {
@@ -479,13 +481,15 @@ impl PostText {
 }
 
 /// Which happenings a world's channel hears (FR-060). Notices always post.
+/// Only rolls post until the Game Master switches the rest on (owner,
+/// 2026-12-21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PostChoices {
     #[serde(default = "on")]
     pub rolls: bool,
-    #[serde(default = "on")]
+    #[serde(default)]
     pub sessions: bool,
-    #[serde(default = "on")]
+    #[serde(default)]
     pub recaps: bool,
     #[serde(default)]
     pub joins: bool,
@@ -499,8 +503,8 @@ impl Default for PostChoices {
     fn default() -> Self {
         Self {
             rolls: true,
-            sessions: true,
-            recaps: true,
+            sessions: false,
+            recaps: false,
             joins: false,
         }
     }
@@ -711,11 +715,12 @@ mod tests {
     }
 
     #[test]
-    fn post_choices_default_to_everything_but_joins() {
+    fn post_choices_default_to_rolls_alone() {
         let choices = PostChoices::default();
         assert!(choices.allows(PostKind::Roll));
-        assert!(choices.allows(PostKind::SessionStarted));
-        assert!(choices.allows(PostKind::Recap));
+        assert!(!choices.allows(PostKind::SessionStarted));
+        assert!(!choices.allows(PostKind::SessionEnded));
+        assert!(!choices.allows(PostKind::Recap));
         assert!(!choices.allows(PostKind::Joined));
         assert!(choices.allows(PostKind::Notice));
         // A stored object missing a field takes that field's default.

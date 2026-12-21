@@ -19,6 +19,8 @@ pub mod relay;
 pub mod twilight;
 
 #[cfg(test)]
+mod registration_tests;
+#[cfg(test)]
 mod relay_tests;
 #[cfg(test)]
 mod test_db;

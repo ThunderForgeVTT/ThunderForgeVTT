@@ -56,6 +56,8 @@ pub(crate) const ADMIN_ONLY: &[(&str, &str)] = &[
         "{ adminWelcomeSummary { __typename } }",
     ),
     ("adminStats", "{ adminStats { __typename } }"),
+    // Spec 123 US1: the Discord companion's card.
+    ("discordCompanion", "{ discordCompanion { __typename } }"),
     // Spec 115: the overview, the feature cards and the bulk write.
     ("adminAttention", "{ adminAttention { __typename } }"),
     ("adminHealth", "{ adminHealth { __typename } }"),

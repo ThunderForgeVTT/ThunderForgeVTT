@@ -32,9 +32,30 @@ use twilight_util::builder::command::{
 };
 
 use crate::gateway::{
-    CommandOption, CommandSpec, DiscordGateway, GatewayError, GatewayEvent, GatewayResult, Guild,
-    Interaction, Member, OptionKind, OptionSpec, OptionValue, OutgoingMessage, Reply,
+    Channel, CommandOption, CommandSpec, DiscordGateway, GatewayError, GatewayEvent, GatewayResult,
+    Guild, Interaction, Member, OptionKind, OptionSpec, OptionValue, OutgoingMessage, Reply,
 };
+
+/// A channel the companion posts in: a text or announcement channel.
+fn text_channel(channel: &twilight_model::channel::Channel) -> Option<Channel> {
+    use twilight_model::channel::ChannelType;
+    matches!(
+        channel.kind,
+        ChannelType::GuildText | ChannelType::GuildAnnouncement
+    )
+    .then(|| Channel {
+        id: channel.id.to_string(),
+        name: channel.name.clone().unwrap_or_default(),
+    })
+}
+
+fn member_of(member: &twilight_model::guild::Member) -> Member {
+    Member {
+        user_id: member.user.id.to_string(),
+        display_name: member.nick.clone().unwrap_or(member.user.name.clone()),
+        role_ids: member.roles.iter().map(ToString::to_string).collect(),
+    }
+}
 
 pub struct TwilightGateway {
     http: Client,
@@ -159,6 +180,7 @@ fn option(spec: &OptionSpec) -> twilight_model::application::command::CommandOpt
     match &spec.kind {
         OptionKind::String => StringBuilder::new(spec.name, spec.description)
             .required(spec.required)
+            .choices(spec.choices.iter().map(|c| (*c, *c)))
             .build(),
         OptionKind::Boolean => BooleanBuilder::new(spec.name, spec.description)
             .required(spec.required)
@@ -177,6 +199,19 @@ fn option(spec: &OptionSpec) -> twilight_model::application::command::CommandOpt
             )
             .build(),
     }
+}
+
+/// A channel made or changed: updated when it is a text channel, removed
+/// when it no longer is.
+fn channel_event(channel: &twilight_model::channel::Channel) -> Option<GatewayEvent> {
+    let guild_id = channel.guild_id?.to_string();
+    Some(match text_channel(channel) {
+        Some(channel) => GatewayEvent::ChannelUpdated { guild_id, channel },
+        None => GatewayEvent::ChannelRemoved {
+            guild_id,
+            channel_id: channel.id.to_string(),
+        },
+    })
 }
 
 fn message_components(message: &OutgoingMessage) -> Vec<Component> {
@@ -207,8 +242,12 @@ impl DiscordGateway for TwilightGateway {
             | EventTypeFlags::GUILD_CREATE
             | EventTypeFlags::GUILD_DELETE
             | EventTypeFlags::INTERACTION_CREATE
+            | EventTypeFlags::MEMBER_ADD
             | EventTypeFlags::MEMBER_UPDATE
-            | EventTypeFlags::MEMBER_REMOVE;
+            | EventTypeFlags::MEMBER_REMOVE
+            | EventTypeFlags::CHANNEL_CREATE
+            | EventTypeFlags::CHANNEL_UPDATE
+            | EventTypeFlags::CHANNEL_DELETE;
         loop {
             let item = self.shard.lock().await.next_event(wanted).await?;
             let event = match item {
@@ -226,6 +265,7 @@ impl DiscordGateway for TwilightGateway {
                 Event::GuildCreate(created) => match *created {
                     GuildCreate::Available(guild) => Some(GatewayEvent::GuildAvailable(Guild {
                         id: guild.id.to_string(),
+                        channels: guild.channels.iter().filter_map(text_channel).collect(),
                         name: guild.name,
                     })),
                     GuildCreate::Unavailable(_) => None,
@@ -247,6 +287,21 @@ impl DiscordGateway for TwilightGateway {
                         role_ids: update.roles.iter().map(ToString::to_string).collect(),
                     },
                 }),
+                Event::MemberAdd(added) => Some(GatewayEvent::MemberUpdated {
+                    guild_id: added.guild_id.to_string(),
+                    member: member_of(&added.member),
+                }),
+                Event::ChannelCreate(created) => channel_event(&created.0),
+                Event::ChannelUpdate(updated) => channel_event(&updated.0),
+                Event::ChannelDelete(deleted) => {
+                    deleted
+                        .0
+                        .guild_id
+                        .map(|guild| GatewayEvent::ChannelRemoved {
+                            guild_id: guild.to_string(),
+                            channel_id: deleted.0.id.to_string(),
+                        })
+                }
                 Event::MemberRemove(removed) => Some(GatewayEvent::MemberRemoved {
                     guild_id: removed.guild_id.to_string(),
                     user_id: removed.user.id.to_string(),
@@ -379,11 +434,7 @@ impl DiscordGateway for TwilightGateway {
                 .map_err(|e| GatewayError::new("discord_error", e))?;
             let full = page.len() == usize::from(PAGE);
             after = page.last().map(|m| m.user.id);
-            members.extend(page.into_iter().map(|m| Member {
-                user_id: m.user.id.to_string(),
-                display_name: m.nick.unwrap_or(m.user.name),
-                role_ids: m.roles.iter().map(ToString::to_string).collect(),
-            }));
+            members.extend(page.iter().map(member_of));
             if !full {
                 return Ok(members);
             }

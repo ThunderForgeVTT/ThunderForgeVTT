@@ -38,6 +38,10 @@ pub(crate) struct OAuthResolveRequest {
     pub(crate) access_token: Option<String>,
     pub(crate) refresh_token: Option<String>,
     pub(crate) token_expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Spec 123 (FR-022): the provider's display name, read from its own
+    /// userinfo on the code flow. Never taken from a caller.
+    #[serde(skip)]
+    pub(crate) provider_display_name: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

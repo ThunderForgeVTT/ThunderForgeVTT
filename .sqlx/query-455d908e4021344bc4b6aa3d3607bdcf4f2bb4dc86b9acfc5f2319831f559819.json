@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_requests (id, interaction_id, kind, discord_user_id, guild_id, channel_id, body)\n         VALUES ($1, $2, 'list_worlds', $3, $4, $5, '{\"manage_server\": true}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "455d908e4021344bc4b6aa3d3607bdcf4f2bb4dc86b9acfc5f2319831f559819"
+}

@@ -316,6 +316,11 @@ pub const EVENT_CODE_ASSISTANT_WROTE: i32 = 45;
 /// a player only when they may see every entry it names (`lore_events`).
 /// Each client reads again through the ordinary, filtered reads.
 pub const EVENT_CODE_LORE_CHANGED: i32 = 46;
+/// Spec 123 US2: the world was registered in a Discord server, moved to
+/// another channel of it, or unregistered. Payload: `{"state":
+/// "registered" | "unregistered"}` and nothing else: no server, channel or
+/// person. The world's Connections page reads the registration again.
+pub const EVENT_CODE_DISCORD_REGISTRATION_CHANGED: i32 = 47;
 
 /// The whole payload of a roll event (FR-002).
 pub fn roll_event_payload(

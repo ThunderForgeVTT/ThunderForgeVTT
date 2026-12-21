@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_role_limits (world_id, role_id, grants, self_join)\n             SELECT $1, l.role_id, l.grants, coalesce(l.self_join, false)\n             FROM jsonb_to_recordset($2) AS l(role_id text, grants text, self_join boolean)\n             WHERE l.grants IN ('Player', 'TrustedPlayer')\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b67239027c9522a13b7e29a038c49bb5d62165d34bab9484b4f618c104529c60"
+}

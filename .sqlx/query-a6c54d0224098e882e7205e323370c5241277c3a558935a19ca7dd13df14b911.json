@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT unregistered_by FROM discord_world_memory WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "unregistered_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_world_memory",
+            "name": "unregistered_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a6c54d0224098e882e7205e323370c5241277c3a558935a19ca7dd13df14b911"
+}

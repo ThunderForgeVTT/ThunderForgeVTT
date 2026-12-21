@@ -177,12 +177,19 @@ pub const GAME_MASTER_ONLY: &[&str] = &[
     "adoptStagedContent",
     "adoptAllStagedContent",
     "rollBackActor",
+    // Spec 123: a world's Discord registration is its Game Master's alone.
+    "worldDiscordConnection",
+    "registerDiscordServer",
+    "unregisterDiscordServer",
 ];
 
 /// What a [`GAME_MASTER_ONLY`] tool does, in its refusal's words.
 fn game_master_only_doing(tool: &str) -> &'static str {
     match tool {
         "rollBackActor" => "roll a character back",
+        "worldDiscordConnection" => "see a world's Discord server",
+        "registerDiscordServer" => "register a world in a Discord server",
+        "unregisterDiscordServer" => "unregister a world from its Discord server",
         _ => "adopt staged content",
     }
 }
@@ -239,6 +246,11 @@ pub const NOT_REACHING: &[&str] = &[
     "baseRevisionId",
     // A game system's name (`dnd5e`), checked against the world's own.
     "gameSystemId",
+    // Spec 123: Discord snowflakes, a server and a channel outside
+    // ThunderForge. They reach no world; the registration's own checks
+    // (the companion's report, the channel's owner) decide.
+    "guildId",
+    "channelId",
 ];
 
 /// Spec 117 (research R3): ids a read confines to the `worldId` it is also

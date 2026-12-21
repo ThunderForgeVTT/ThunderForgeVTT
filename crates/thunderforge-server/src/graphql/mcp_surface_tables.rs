@@ -34,6 +34,11 @@ const R12: &str =
     "Answers whole entries, text and rendered page: assistants use searchLoreEntries.";
 
 pub const NOT_EXPOSED: &[(&str, &str)] = &[
+    // Spec 123: a person's own Discord link (OAuth consent, made and
+    // removed by the person in the app), and the operator's companion card.
+    ("myDiscordLink", R1),
+    ("unlinkDiscord", R1),
+    ("discordCompanion", R4),
     // Spec 112: worker keys; the person's own job list (an assistant has
     // the id `generateImage` gave it); the administrator's views.
     ("createLocalAiKey", R11),
@@ -487,6 +492,10 @@ pub const DELETING_PREFIXES: &[&str] = &["delete", "remove", "purge", "destroy"]
 /// membership and roles, consent and connections, and deleting an account
 /// or a world.
 pub const ACCOUNT_AND_ADMIN: &[&str] = &[
+    // Spec 123: a person's Discord link; the companion's operator card.
+    "myDiscordLink",
+    "unlinkDiscord",
+    "discordCompanion",
     // Spec 118: a person's D&D Beyond connection and sign-in.
     "myDndBeyondConnection",
     "setDndBeyondUsername",
@@ -618,6 +627,14 @@ pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
     (
         "importSessionRecap",
         "A recap, which carries no AI-assisted mark of its own, as createSessionRecap.",
+    ),
+    (
+        "registerDiscordServer",
+        "A world's connection to a Discord server, not content: nothing to mark as AI-assisted.",
+    ),
+    (
+        "unregisterDiscordServer",
+        "A world's connection to a Discord server, not content: nothing to mark as AI-assisted.",
     ),
 ];
 

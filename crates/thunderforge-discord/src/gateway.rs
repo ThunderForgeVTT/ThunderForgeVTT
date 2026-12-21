@@ -93,6 +93,15 @@ impl OutgoingMessage {
 pub struct Guild {
     pub id: String,
     pub name: String,
+    /// Its text channels the companion can see.
+    pub channels: Vec<Channel>,
+}
+
+/// A text channel in a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Channel {
+    pub id: String,
+    pub name: String,
 }
 
 /// A member of a Discord server.
@@ -118,6 +127,17 @@ pub enum GatewayEvent {
         guild_id: String,
     },
     Interaction(Interaction),
+    /// A text channel was made or renamed.
+    ChannelUpdated {
+        guild_id: String,
+        channel: Channel,
+    },
+    /// A channel was deleted (or is no longer a text channel).
+    ChannelRemoved {
+        guild_id: String,
+        channel_id: String,
+    },
+    /// A member joined, or their roles or name changed.
     MemberUpdated {
         guild_id: String,
         member: Member,
@@ -147,6 +167,20 @@ pub struct OptionSpec {
     pub description: &'static str,
     pub kind: OptionKind,
     pub required: bool,
+    /// For a string: the only values offered (`open`, `close`).
+    pub choices: &'static [&'static str],
+}
+
+impl OptionSpec {
+    pub const fn string(name: &'static str, description: &'static str, required: bool) -> Self {
+        Self {
+            name,
+            description,
+            kind: OptionKind::String,
+            required,
+            choices: &[],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

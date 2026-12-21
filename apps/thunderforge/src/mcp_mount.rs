@@ -162,6 +162,7 @@ mod tests {
             tools.iter().any(|t| t == "reportGeneratedPicture"),
             "reportGeneratedPicture is a tool"
         );
-        assert_eq!(tools.len(), 174, "{tools:?}");
+        // Spec 124's one tool and spec 123's three, on 173.
+        assert_eq!(tools.len(), 177, "{tools:?}");
     }
 }

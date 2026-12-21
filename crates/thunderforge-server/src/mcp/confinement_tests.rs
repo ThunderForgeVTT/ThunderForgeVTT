@@ -300,6 +300,37 @@ async fn ids_that_reach_nothing_give_nothing_of_another_world() {
     .await
     .unwrap();
 
+    // Spec 123: the other world registered in a Discord server, in a
+    // channel, under the marker's name; the companion reports the server.
+    // The feature is on for this thread, so the Discord tools answer.
+    let _discord = crate::settings::test_env::thread_env_scope(&[(
+        "THUNDERFORGE_FEATURE_DISCORD_COMPANION",
+        Some("true"),
+    )]);
+    let (guild, channel) = (
+        crate::discord::fixtures::snowflake(),
+        crate::discord::fixtures::snowflake(),
+    );
+    sqlx::query!("UPDATE worlds SET name = $2 WHERE id = $1", other, marker)
+        .execute(&mut *pg)
+        .await
+        .unwrap();
+    sqlx::query!(
+        "INSERT INTO discord_registrations (world_id, guild_id, channel_id, registered_by)
+         VALUES ($1, $2, $3, $4)",
+        other,
+        guild,
+        channel,
+        gm,
+    )
+    .execute(&mut *pg)
+    .await
+    .unwrap();
+    let mut server = crate::discord::fixtures::guild(&["table"], &[]);
+    server.id = guild.clone();
+    server.channels[0].id = channel.clone();
+    crate::discord::fixtures::report(&server).await;
+
     let grant = game_master(gm, granted);
     // (tool, the argument under test, the call). `TOOL_NOT_REACHING`
     // entries by tool and key; `NOT_REACHING` names by tool "*".
@@ -351,6 +382,16 @@ async fn ids_that_reach_nothing_give_nothing_of_another_world() {
                 "sourceEntryId": here, "expectedRevisionId": there_revision,
                 "acceptTargetIds": [], "rejectTargetIds": []
             }] }),
+        ),
+        (
+            "worldDiscordConnection",
+            "guildId",
+            json!({ "worldId": granted, "guildId": guild }),
+        ),
+        (
+            "registerDiscordServer",
+            "channelId",
+            json!({ "worldId": granted, "guildId": guild, "channelId": channel }),
         ),
         (
             "editLoreEntry",

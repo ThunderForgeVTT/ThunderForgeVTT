@@ -59,3 +59,34 @@ pub async fn queue_post(
     }
     Ok(id)
 }
+
+/// Queue a notice for `channel_id` itself, whatever the world's registration
+/// says: the channel told that its world was unregistered, once the
+/// registration is gone. Once per `happening_key`; wakes the companion.
+pub async fn queue_notice_to_channel(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    happening_key: &str,
+    channel_id: &str,
+    text: &PostText,
+) -> Result<Option<i64>, sqlx::Error> {
+    let id = sqlx::query_scalar!(
+        "INSERT INTO discord_posts (world_id, happening_key, kind, text, channel_id)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (happening_key) DO NOTHING
+         RETURNING id",
+        world_id,
+        happening_key,
+        PostKind::Notice.as_str(),
+        text.to_json(),
+        channel_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(id) = id {
+        sqlx::query!("SELECT pg_notify($1, $2)", channels::POSTS, id.to_string())
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(id)
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_role_limits (world_id, role_id, grants, self_join) VALUES ($1, $2, 'Player', true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e3f9fc4b5f86d9429cceada680912f9659be168d04c099d58e05cb41bccb1f70"
+}

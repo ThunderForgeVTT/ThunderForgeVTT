@@ -32,6 +32,9 @@ server button, and from there you can configure it further."
 
 ### Session 2026-12-21
 
+- Q: Which happenings does a newly registered world post? → A: Rolls only;
+  session start and end, recaps and characters joining are off until the
+  Game Master switches them on (owner, 2026-12-21; FR-060).
 - Q: Can a Discord invite create an account on an invite-only instance? →
   A: No; it follows the instance's access policy (FR-041a).
 - Q: Which companion actions are assistant tools? → A: Registering,
@@ -641,9 +644,10 @@ A hidden lore entry or Game Master-only note never appears.
 **Posts**
 
 - **FR-060**: The Game Master MUST be able to choose which kinds of world
-  happenings are posted to the bound channel: rolls (on by default),
-  session start and end, session recaps, and characters joining (off by
-  default). A session starts and ends when the Game Master presses Start
+  happenings are posted to the bound channel: rolls, session start and
+  end, session recaps, and characters joining. A newly registered world
+  posts rolls only; the other kinds are off until the Game Master switches
+  them on (owner, 2026-12-21). A session starts and ends when the Game Master presses Start
   session / End session in the world (a new, simple world action, recorded
   as a world event); a recap is posted when the Game Master chooses "Post to
   Discord" on it. Posts MUST carry only what a player of the world may see.
