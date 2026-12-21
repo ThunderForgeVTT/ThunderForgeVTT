@@ -206,7 +206,7 @@ pub async fn open_record(
     .await
     .map_err(db)?
     .ok_or_else(no_such_report)?;
-    let job = jobs::load(&mut *tx, open.job_id)
+    let job = jobs::load(&mut tx, open.job_id)
         .await
         .map_err(db)?
         .ok_or_else(|| refusal("NOT_FOUND", "The reported picture no longer exists"))?;
@@ -221,13 +221,13 @@ pub async fn open_record(
     .execute(&mut *tx)
     .await
     .map_err(db)?;
-    if let Some(person) = requester_of(&mut *tx, job.id).await.map_err(db)? {
+    if let Some(person) = requester_of(&mut tx, job.id).await.map_err(db)? {
         let world_name = sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", job.world_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db)?;
         crate::notices::record(
-            &mut *tx,
+            &mut tx,
             person,
             crate::notices::kind::PROMPT_VIEWED,
             Some(json!({
