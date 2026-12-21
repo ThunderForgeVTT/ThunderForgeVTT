@@ -1,0 +1,382 @@
+//! The relay between Discord and the server (spec 123 T012).
+//!
+//! - An interaction becomes a request (`discord_requests`); the server's
+//!   outcome becomes the reply. A retried interaction is the same request and
+//!   is answered once, by whoever asked first (FR-012).
+//! - Posts (`discord_posts`) go to their world's channel at most once
+//!   (FR-061): the cursor moves past a post before it is sent, so a restart
+//!   never sends one twice.
+//! - The state row says the companion is alive every 15 seconds.
+//!
+//! The companion decides nothing (FR-072): it asks and relays.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::json;
+use sqlx::postgres::PgConnectOptions;
+use thunderforge_discord_protocol::{Outcome, PostText, RefusalReason, RequestBody};
+use tokio::sync::watch;
+
+use crate::commands;
+use crate::db::{Asked, Db, NewRequest, Wakes, run_listener};
+use crate::gateway::{DiscordGateway, GatewayEvent, Interaction, OutgoingMessage, Reply};
+
+/// Said when the server does not answer in time.
+pub const NO_ANSWER: &str = "ThunderForge did not answer in time. Please try again.";
+/// Said for a command this companion does not offer.
+pub const UNKNOWN_COMMAND: &str = "ThunderForge does not know that command.";
+
+#[derive(Debug, Clone)]
+pub struct RelayConfig {
+    /// The net under the outcome wake.
+    pub outcome_poll: Duration,
+    /// How long a person waits for the server before being told it did not
+    /// answer (Discord keeps an interaction for 15 minutes).
+    pub outcome_timeout: Duration,
+    /// The net under the post wake.
+    pub post_poll: Duration,
+    pub post_batch: i64,
+    /// Tries per post before it is dropped and the channel's error kept.
+    pub post_attempts: u32,
+    pub post_retry: Duration,
+    pub heartbeat: Duration,
+}
+
+impl Default for RelayConfig {
+    fn default() -> Self {
+        Self {
+            outcome_poll: Duration::from_secs(1),
+            outcome_timeout: Duration::from_secs(60),
+            post_poll: Duration::from_secs(2),
+            post_batch: 50,
+            post_attempts: 3,
+            post_retry: Duration::from_secs(2),
+            heartbeat: Duration::from_secs(15),
+        }
+    }
+}
+
+/// What relaying one interaction came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Relayed {
+    /// Answered with the server's outcome.
+    Answered(Outcome),
+    /// The same interaction was already asked; whoever asked first answers.
+    Retry,
+    /// The server did not decide in time; the person was told.
+    NoAnswer,
+    /// A command this companion does not offer; the person was told.
+    Unknown,
+    /// The database could not be reached; the person was told.
+    Failed,
+}
+
+/// What the state row reports (FR-004): the application, its servers, and
+/// the last error per server, by fixed reason.
+#[derive(Debug, Default, Clone)]
+struct Snapshot {
+    application_name: Option<String>,
+    guilds: BTreeMap<String, String>,
+    errors: BTreeMap<String, &'static str>,
+}
+
+pub struct Relay<G> {
+    gateway: Arc<G>,
+    db: Db,
+    wakes: Wakes,
+    cfg: RelayConfig,
+    /// The last post sent; read from the state row on first use.
+    cursor: tokio::sync::Mutex<Option<i64>>,
+    snapshot: Mutex<Snapshot>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl<G: DiscordGateway> Relay<G> {
+    pub fn new(gateway: Arc<G>, db: Db, wakes: Wakes, cfg: RelayConfig) -> Self {
+        Self {
+            gateway,
+            db,
+            wakes,
+            cfg,
+            cursor: tokio::sync::Mutex::new(None),
+            snapshot: Mutex::default(),
+        }
+    }
+
+    pub fn gateway(&self) -> &G {
+        &self.gateway
+    }
+
+    /// Ask the server for `body` on behalf of `interaction`, and answer with
+    /// what it decides.
+    pub async fn relay(&self, interaction: &Interaction, body: RequestBody) -> Relayed {
+        let request = NewRequest {
+            interaction_id: interaction.id.clone(),
+            discord_user_id: interaction.user_id.clone(),
+            guild_id: interaction.guild_id.clone(),
+            channel_id: interaction.channel_id.clone(),
+            body,
+        };
+        let id = match self.db.ask(&request).await {
+            Ok(Asked::New(id)) => id,
+            // Asked already: the first asker waits and answers.
+            Ok(Asked::Retry) => return Relayed::Retry,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not write a Discord request");
+                self.answer(interaction, RefusalReason::Unavailable.text(), true)
+                    .await;
+                return Relayed::Failed;
+            }
+        };
+        if let Err(e) = self.gateway.acknowledge(interaction, true).await {
+            tracing::warn!(reason = e.reason, "could not acknowledge an interaction");
+        }
+        let waited = self
+            .db
+            .wait_for_outcome(
+                id,
+                &self.wakes.outcomes,
+                self.cfg.outcome_poll,
+                self.cfg.outcome_timeout,
+            )
+            .await;
+        match waited {
+            Ok(Some(outcome)) => {
+                self.reply(interaction, &outcome.text, outcome.ephemeral)
+                    .await;
+                Relayed::Answered(outcome)
+            }
+            Ok(None) => {
+                self.reply(interaction, NO_ANSWER, true).await;
+                Relayed::NoAnswer
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read a Discord request's outcome");
+                self.reply(interaction, RefusalReason::Unavailable.text(), true)
+                    .await;
+                Relayed::Failed
+            }
+        }
+    }
+
+    /// A slash command arrived.
+    pub async fn handle_interaction(&self, interaction: Interaction) -> Relayed {
+        match commands::request_for(&interaction) {
+            Some(body) => self.relay(&interaction, body).await,
+            None => {
+                self.answer(&interaction, UNKNOWN_COMMAND, true).await;
+                Relayed::Unknown
+            }
+        }
+    }
+
+    /// Acknowledge and reply at once.
+    async fn answer(&self, interaction: &Interaction, text: &str, ephemeral: bool) {
+        if let Err(e) = self.gateway.acknowledge(interaction, ephemeral).await {
+            tracing::warn!(reason = e.reason, "could not acknowledge an interaction");
+        }
+        self.reply(interaction, text, ephemeral).await;
+    }
+
+    async fn reply(&self, interaction: &Interaction, text: &str, ephemeral: bool) {
+        let reply = Reply {
+            text: text.to_owned(),
+            ephemeral,
+        };
+        if let Err(e) = self.gateway.reply(interaction, &reply).await {
+            tracing::warn!(reason = e.reason, "could not reply to an interaction");
+        }
+    }
+
+    /// Send every post after the cursor, oldest first. How many were sent.
+    ///
+    /// The first time, with no cursor kept, it starts after the newest post:
+    /// a companion switched on later does not replay a world's history.
+    pub async fn post_pending(&self) -> Result<usize, sqlx::Error> {
+        let mut cursor = self.cursor.lock().await;
+        let mut at = match *cursor {
+            Some(at) => at,
+            None => match self.db.post_cursor().await? {
+                Some(kept) => kept,
+                None => {
+                    let newest = self.db.newest_post().await?;
+                    self.db.save_post_cursor(newest).await?;
+                    newest
+                }
+            },
+        };
+        *cursor = Some(at);
+        let mut sent = 0;
+        loop {
+            let batch = self.db.posts_after(at, self.cfg.post_batch).await?;
+            if batch.is_empty() {
+                return Ok(sent);
+            }
+            for post in batch {
+                // At most once: past it before it is sent.
+                self.db.save_post_cursor(post.id).await?;
+                at = post.id;
+                *cursor = Some(at);
+                let (Some(channel), Some(text)) = (&post.channel_id, &post.text) else {
+                    continue;
+                };
+                if self.send_post(channel, text).await {
+                    sent += 1;
+                }
+            }
+        }
+    }
+
+    async fn send_post(&self, channel_id: &str, text: &PostText) -> bool {
+        let message = OutgoingMessage::text(text.for_discord());
+        let mut last = None;
+        for attempt in 0..self.cfg.post_attempts.max(1) {
+            if attempt > 0 {
+                tokio::time::sleep(self.cfg.post_retry * attempt).await;
+            }
+            match self.gateway.post(channel_id, &message).await {
+                Ok(_) => return true,
+                Err(e) => last = Some(e),
+            }
+        }
+        if let Some(e) = last {
+            tracing::warn!(reason = e.reason, "a post was dropped");
+            lock(&self.snapshot)
+                .errors
+                .insert(channel_id.to_owned(), e.reason);
+        }
+        false
+    }
+
+    /// Write the state row now.
+    pub async fn heartbeat(&self) -> Result<(), sqlx::Error> {
+        let snapshot = lock(&self.snapshot).clone();
+        let guilds: Vec<_> = snapshot
+            .guilds
+            .iter()
+            .map(|(id, name)| json!({"id": id, "name": name}))
+            .collect();
+        self.db
+            .heartbeat(
+                snapshot.application_name.as_deref(),
+                &json!(guilds),
+                &json!(snapshot.errors),
+            )
+            .await
+    }
+
+    /// What to do with something Discord said (interactions excepted, which
+    /// [`run`] hands to their own task).
+    async fn on_event(&self, event: GatewayEvent) {
+        match event {
+            GatewayEvent::Ready {
+                application_name,
+                guild_ids,
+            } => {
+                let mut snapshot = lock(&self.snapshot);
+                snapshot.application_name = application_name;
+                for id in guild_ids {
+                    snapshot.guilds.entry(id).or_default();
+                }
+                snapshot.errors.remove("companion");
+            }
+            GatewayEvent::GuildAvailable(guild) => {
+                let registered = self
+                    .gateway
+                    .register_commands(&guild.id, &commands::all())
+                    .await;
+                let mut snapshot = lock(&self.snapshot);
+                match registered {
+                    Ok(()) => snapshot.errors.remove(&guild.id),
+                    Err(e) => snapshot.errors.insert(guild.id.clone(), e.reason),
+                };
+                snapshot.guilds.insert(guild.id, guild.name);
+            }
+            GatewayEvent::GuildRemoved { guild_id } => {
+                let mut snapshot = lock(&self.snapshot);
+                snapshot.guilds.remove(&guild_id);
+                snapshot.errors.remove(&guild_id);
+            }
+            GatewayEvent::Refused { reason } => {
+                tracing::error!(reason, "Discord refused the companion");
+                lock(&self.snapshot)
+                    .errors
+                    .insert("companion".to_owned(), reason);
+            }
+            // Role loss arrives with its user story (tasks.md T039).
+            GatewayEvent::MemberUpdated { .. } | GatewayEvent::MemberRemoved { .. } => {}
+            GatewayEvent::Interaction(_) => {}
+        }
+    }
+}
+
+/// Run the companion until Discord closes or `stop`: its listener, its post
+/// loop, its heartbeat and Discord's events.
+pub async fn run<G: DiscordGateway>(
+    relay: Arc<Relay<G>>,
+    listen: PgConnectOptions,
+    mut stop: watch::Receiver<bool>,
+) {
+    let listener = tokio::spawn(run_listener(listen, relay.wakes.clone(), stop.clone()));
+
+    let posts = {
+        let relay = relay.clone();
+        let mut stop = stop.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = relay.post_pending().await {
+                    tracing::warn!(error = %e, "could not read posts; trying again");
+                }
+                tokio::select! {
+                    _ = relay.wakes.posts.notified() => {}
+                    _ = tokio::time::sleep(relay.cfg.post_poll) => {}
+                    _ = stop.changed() => return,
+                }
+            }
+        })
+    };
+
+    let heartbeat = {
+        let relay = relay.clone();
+        let mut stop = stop.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = relay.heartbeat().await {
+                    tracing::warn!(error = %e, "could not write the companion's state");
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(relay.cfg.heartbeat) => {}
+                    _ = stop.changed() => return,
+                }
+            }
+        })
+    };
+
+    loop {
+        let event = tokio::select! {
+            event = relay.gateway.next_event() => event,
+            _ = stop.changed() => break,
+        };
+        match event {
+            None => break,
+            Some(GatewayEvent::Interaction(interaction)) => {
+                let relay = relay.clone();
+                tokio::spawn(async move {
+                    relay.handle_interaction(interaction).await;
+                });
+            }
+            Some(other) => relay.on_event(other).await,
+        }
+    }
+
+    // One last word on the way out, then the loops stop with the watch.
+    let _ = relay.heartbeat().await;
+    for task in [listener, posts, heartbeat] {
+        task.abort();
+    }
+}

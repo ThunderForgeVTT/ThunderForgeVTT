@@ -333,6 +333,77 @@ async fn the_listener_takes_no_connection_from_the_request_pool() {
     }
 }
 
+/// Spec 123 T009: the Discord companion's requests wake the adjudication
+/// loop through the same listening connection, not a second one, and a world
+/// event does not wake it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_one_listener_also_wakes_the_discord_requests_loop() {
+    let pool = test_app_state().pg;
+    let name = format!("tf-wake-test-{}", Uuid::new_v4().simple());
+    let router: SharedWorldRouter<WorldEvent> = Arc::new(WorldRouter::new());
+    let metrics = Arc::new(DeliveryMetrics::default());
+    let discord = Arc::new(Notify::new());
+    let delivery = start_delivery_waking(
+        pool.clone(),
+        router,
+        metrics.clone(),
+        DeliveryConfig {
+            poll_interval: SLOW_TIMER,
+            ..DeliveryConfig::default()
+        },
+        Some(named_options(&pool, &name)),
+        Arc::default(),
+        Some(discord.clone()),
+    );
+    let within = |d: u64| tokio::time::timeout(Duration::from_millis(d), discord.notified());
+
+    // The connect wakes both loops: whatever was asked meanwhile is decided.
+    assert!(
+        within(10_000).await.is_ok(),
+        "the connect wakes the Discord loop"
+    );
+    assert_eq!(
+        listener_pids(&pool, &name).await.len(),
+        1,
+        "one listening connection"
+    );
+
+    // A world event wakes delivery, not the Discord loop.
+    let mut setup = test_db();
+    let owner = insert_test_user(&mut setup);
+    let world = insert_test_world(&mut setup, owner);
+    sqlx::query!(
+        "INSERT INTO world_events (world_id, event_code, schema_version, created_at, updated_at,
+                                   created_by, updated_by)
+         VALUES ($1, 7500, 1, now(), now(), $2, $2)",
+        world,
+        owner,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(
+        within(500).await.is_err(),
+        "a world event must not wake the Discord loop"
+    );
+
+    sqlx::query!("SELECT pg_notify($1, 'x')", DISCORD_REQUESTS_CHANNEL)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        within(5_000).await.is_ok(),
+        "a request's notification wakes the Discord loop"
+    );
+    assert_eq!(listener_pids(&pool, &name).await.len(), 1, "still one");
+
+    let _ = delivery.stop.send(true);
+    let _ = tokio::time::timeout(Duration::from_secs(5), delivery.task).await;
+    if let Some(listener) = delivery.listener {
+        let _ = tokio::time::timeout(Duration::from_secs(5), listener).await;
+    }
+}
+
 /// SC-008: the median commit → receipt time, with the wake and with the timer
 /// alone, at the production 100 ms interval. Ignored because it measures
 /// rather than asserts; run it with

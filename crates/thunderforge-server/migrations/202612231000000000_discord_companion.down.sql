@@ -1,0 +1,11 @@
+DROP VIEW IF EXISTS discord_companion_view;
+ALTER TABLE world_roll_records DROP COLUMN IF EXISTS source;
+DROP TABLE IF EXISTS discord_companion_state;
+DROP TABLE IF EXISTS discord_posts;
+DROP TABLE IF EXISTS discord_requests;
+DROP TABLE IF EXISTS discord_invites;
+DROP TABLE IF EXISTS discord_role_limits;
+DROP TABLE IF EXISTS discord_world_memory;
+DROP TABLE IF EXISTS discord_registrations;
+DROP TABLE IF EXISTS discord_server_settings;
+DROP TABLE IF EXISTS discord_links;

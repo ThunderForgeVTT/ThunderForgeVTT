@@ -61,6 +61,11 @@ pub const IMAGE_GENERATION: &str = "feature.image_generation";
 /// [`SHEET_IMPORT`] as well.
 pub const DNDBEYOND_IMPORT: &str = "feature.dndbeyond_import";
 
+/// Working with the Discord companion (spec 123 FR-001): registering worlds
+/// in Discord servers, Discord invites, linking and rolling from Discord.
+/// With it off the server refuses every request the companion writes.
+pub const DISCORD_COMPANION: &str = "feature.discord_companion";
+
 /// One flag, and who may be told how it is set.
 #[derive(Debug, Clone, Copy)]
 pub struct Feature {
@@ -89,6 +94,10 @@ pub const FEATURES: &[Feature] = &[
     Feature {
         key: DOWNLOAD_IN_PARTS,
         public: true,
+    },
+    Feature {
+        key: DISCORD_COMPANION,
+        public: false,
     },
     Feature {
         key: DNDBEYOND_IMPORT,

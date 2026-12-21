@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discord_requests SET state = 'deciding', claimed_at = now() - interval '10 minutes'\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f191aaf034b67d7ccb704b07d0ae9d0006a4505654824c1103d2d519dfb4dacc"
+}

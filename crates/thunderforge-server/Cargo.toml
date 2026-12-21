@@ -125,6 +125,8 @@ thunderforge-sheet-import = { path = "../../crates/thunderforge-sheet-import" }
 thunderforge-pg = { path = "../../crates/thunderforge-pg" }
 thunderforge-pg-sockets = { path = "../../crates/thunderforge-pg-sockets" }
 thunderforge-presence = { path = "../../crates/thunderforge-presence" }
+# Spec 123: what the Discord companion and the server say to each other.
+thunderforge-discord-protocol = { path = "../../crates/thunderforge-discord-protocol" }
 # The authentication rules, extracted so they can be tested (and proptested)
 # without a database, a request or a provider account behind them. The
 # handlers below stay here — they own `AppState`, the database and the cookie jar —

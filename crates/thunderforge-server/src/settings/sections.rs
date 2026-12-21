@@ -18,6 +18,7 @@ pub const SECTION_IDS: &[&str] = &[
     "storage",
     "image-generation",
     "assistants",
+    "discord",
     "legal",
     "moderation",
     "play-pauses",

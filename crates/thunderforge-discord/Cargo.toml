@@ -1,0 +1,40 @@
+[package]
+name = "thunderforge-discord"
+version = "0.1.0"
+edition = "2024"
+repository = "git@github.com:ThunderForgeVTT/ThunderForgeVTT.git"
+license.workspace = true
+description = "The Discord companion's logic: the Discord side behind a trait, the Postgres side, and the relay between them (spec 123)"
+
+[lints]
+workspace = true
+
+# Spec 123 (research D1, D2): everything the companion does, with Discord
+# behind `gateway::DiscordGateway` (twilight in production, a fake in tests)
+# and Postgres as its only line to the server. It never depends on the
+# server crate: the two agree through `thunderforge-discord-protocol`.
+[dependencies]
+thunderforge-discord-protocol = { path = "../thunderforge-discord-protocol" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+# Queries are checked at build time like the server's (`.sqlx/`).
+sqlx = { version = "0.9.1", default-features = false, features = [
+  "runtime-tokio",
+  "tls-rustls-ring",
+  "postgres",
+  "macros",
+  "migrate",
+  "uuid",
+  "json",
+] }
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1.44"
+uuid = { version = "1.26.0", features = ["serde", "v4", "v7"] }
+# Research D10: twilight, the Discord side only (`twilight.rs`).
+twilight-gateway = { workspace = true }
+twilight-http = { workspace = true }
+twilight-model = { workspace = true }
+twilight-util = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }

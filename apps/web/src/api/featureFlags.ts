@@ -57,6 +57,13 @@ export const FEATURE_AI_ASSISTANTS = "feature.ai_assistants";
  */
 export const FEATURE_IMAGE_GENERATION = "feature.image_generation";
 
+/**
+ * Guards everything Discord (spec 123): the world's Discord connection, the
+ * Discord section of Profile → Connections and Discord invites. The server
+ * refuses the companion's requests while it is off.
+ */
+export const FEATURE_DISCORD_COMPANION = "feature.discord_companion";
+
 /** The settings group a flag is declared in, as the server names it. */
 export const FEATURES_GROUP = "Features";
 

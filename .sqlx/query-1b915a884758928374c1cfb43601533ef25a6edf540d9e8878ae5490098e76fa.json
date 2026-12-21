@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_events (world_id, event_code, schema_version, created_at, updated_at,\n                                   created_by, updated_by)\n         VALUES ($1, 7500, 1, now(), now(), $2, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b915a884758928374c1cfb43601533ef25a6edf540d9e8878ae5490098e76fa"
+}

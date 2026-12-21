@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_links (user_id, discord_user_id, display_name) VALUES ($1, $2, 'Mira')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d07829b01b09705ba78db031efd8c8f4e9f7d608dfbfd77e522015666032d395"
+}

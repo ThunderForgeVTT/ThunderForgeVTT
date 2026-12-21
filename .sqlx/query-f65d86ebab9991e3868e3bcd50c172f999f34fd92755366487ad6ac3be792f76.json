@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state, post_choices FROM discord_registrations WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "post_choices",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "post_choices"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f65d86ebab9991e3868e3bcd50c172f999f34fd92755366487ad6ac3be792f76"
+}

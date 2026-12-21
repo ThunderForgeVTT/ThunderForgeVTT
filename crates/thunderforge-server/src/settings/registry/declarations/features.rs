@@ -5,7 +5,7 @@ use super::super::{
     Backing, Kind, NONE, Requirement, SettingDeclaration, SetupVisibility, Validator,
 };
 
-pub(super) static LAST: [SettingDeclaration; 13] = [
+pub(super) static LAST: [SettingDeclaration; 14] = [
     // --- Features (spec 068) ---------------------------------------------
     //
     // A flag is a boolean setting in this group, listed in
@@ -135,6 +135,25 @@ pub(super) static LAST: [SettingDeclaration; 13] = [
         what_is_limited: "Nobody can generate a picture or connect a local AI suite. Pictures already generated can still be used or discarded for their 24 hours.",
         group: "Features",
         since: "0.83",
+    },
+    // Spec 123 (FR-001): off until the operator turns it on, and needs the
+    // companion deployed beside the server to do anything.
+    SettingDeclaration {
+        key: "feature.discord_companion",
+        kind: Kind::Bool,
+        backing: Backing::Row,
+        env_var: Some("THUNDERFORGE_FEATURE_DISCORD_COMPANION"),
+        env_aliases: &[],
+        requirement: Requirement::Optional,
+        setup: SetupVisibility::Offered,
+        secret: false,
+        default: Some("false"),
+        validators: &[Validator::BoolLike],
+        capability: None,
+        what_to_set: "Whether this instance works with the Discord companion: Game Masters register worlds in Discord servers and invite through Discord, and players link Discord and roll from it. The companion runs as its own program with the bot's credentials.",
+        what_is_limited: "No Discord option appears anywhere, and the companion's requests are all refused. Links, registrations and choices already made are kept, dormant.",
+        group: "Features",
+        since: "0.85",
     },
     SettingDeclaration {
         key: "imagegen.timeout_seconds",

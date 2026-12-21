@@ -1,0 +1,17 @@
+[package]
+name = "thunderforge-discord-protocol"
+version = "0.1.0"
+edition = "2024"
+repository = "git@github.com:ThunderForgeVTT/ThunderForgeVTT.git"
+license.workspace = true
+description = "What the Discord companion and the server say to each other through Postgres (spec 123, contracts/companion.md section 2)"
+
+[lints]
+workspace = true
+
+# The agnostic core both sides agree on: request kinds and bodies, outcomes
+# and their fixed refusal reasons, posts and the world's post choices. No
+# sqlx, no network; the row shapes are plain serde values.
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"

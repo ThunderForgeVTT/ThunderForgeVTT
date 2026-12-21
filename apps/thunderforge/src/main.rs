@@ -475,13 +475,18 @@ async fn run() {
     // setting, now and every minute, so other replicas follow a change.
     thunderforge_server::telemetry::gate::spawn_follower(app_state.clone());
 
-    // Spawn the PostgreSQL LISTEN background task
+    // Spawn the PostgreSQL LISTEN background task. Its one connection also
+    // hears the Discord companion's requests and wakes their adjudication
+    // loop (spec 123), which refuses everything while the flag is off.
     eprintln!("[Server] 🚀 Starting PostgreSQL LISTEN background task");
+    let discord_requests = std::sync::Arc::new(tokio::sync::Notify::new());
     thunderforge_server::network::spawn_listen_task(
         pg.clone(),
         world_events,
         app_state.assistant_grants.clone(),
+        discord_requests.clone(),
     );
+    thunderforge_server::discord::requests::spawn_adjudicator(app_state.clone(), discord_requests);
 
     // Drop presence for worlds everyone has left.
     //

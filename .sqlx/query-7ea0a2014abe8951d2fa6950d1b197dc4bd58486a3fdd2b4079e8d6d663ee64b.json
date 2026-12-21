@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_companion_state (id, last_seen_at, application_name, guilds, errors)\n             VALUES (1, now(), $1, $2, $3)\n             ON CONFLICT (id) DO UPDATE\n             SET last_seen_at = now(),\n                 application_name = EXCLUDED.application_name,\n                 guilds = EXCLUDED.guilds,\n                 errors = EXCLUDED.errors",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ea0a2014abe8951d2fa6950d1b197dc4bd58486a3fdd2b4079e8d6d663ee64b"
+}

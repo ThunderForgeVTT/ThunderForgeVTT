@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_requests\n                 (id, interaction_id, kind, discord_user_id, guild_id, channel_id, body)\n             VALUES ($1, $2, $3, $4, $5, $6, $7)\n             ON CONFLICT (interaction_id) DO NOTHING\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_requests",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ffea8f881474eac3e1cef2895510b75dcd8fdd92550f8d4724b4682c05e9cbab"
+}

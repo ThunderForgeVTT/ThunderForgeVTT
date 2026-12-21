@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_companion_state (id, post_cursor) VALUES (1, $1)\n             ON CONFLICT (id) DO UPDATE\n             SET post_cursor = GREATEST(discord_companion_state.post_cursor, EXCLUDED.post_cursor)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a353142525a763ee16c31d13f775a88636cce81724d81d68c8da17f11d2b10ee"
+}

@@ -33,6 +33,14 @@
 //! seconds. A (re)connect forgets them all, since endings sent while it was
 //! down are gone. Still one connection: AGENTS.md allows no second listener.
 //!
+//! # The Discord companion's requests on the same connection (spec 123)
+//!
+//! The same connection also listens on `discord_requests`, which the Discord
+//! companion notifies when it writes a request. That notification wakes the
+//! request adjudication loop (`discord::requests`) instead of the delivery
+//! loop. It is one more channel on the one listener, never a second
+//! listener: one `LISTEN` connection per server process (AGENTS.md).
+//!
 //! An earlier version of this module opened a `LISTEN` connection and never
 //! read it, while its log line claimed it was waiting for notifications. The
 //! wake is counted (`wakes` in the metrics line) so that cannot happen
@@ -55,6 +63,10 @@ use tokio::time::sleep;
 /// The channel the `world_events` insert trigger notifies, with the new
 /// row's id as the payload (`contracts/operations.md` §5).
 pub(crate) const WAKE_CHANNEL: &str = "world_events_channel";
+
+/// The channel the Discord companion notifies when it writes a request
+/// (spec 123, `contracts/companion.md` section 2).
+pub(crate) const DISCORD_REQUESTS_CHANNEL: &str = thunderforge_discord_protocol::channels::REQUESTS;
 
 /// How the wake listener's connection names itself in `pg_stat_activity`.
 const WAKE_APPLICATION_NAME: &str = "thunderforge-wake";
@@ -155,7 +167,8 @@ impl EventSink for RouterSink {
 }
 
 /// Spawns the background task that reads world events and wakes the sessions
-/// watching them, and the listener that wakes it on commit.
+/// watching them, and the listener that wakes it on commit. The same listener
+/// wakes `discord` when the Discord companion writes a request.
 ///
 /// The loop itself lives in `thunderforge_pg::delivery`, where its failure
 /// modes — a poll that panics, hangs, or errors — are ordinary test cases
@@ -166,6 +179,7 @@ pub fn spawn_listen_task(
     pool: sqlx::PgPool,
     router: SharedWorldRouter<WorldEvent>,
     grants: Arc<GrantCaches>,
+    discord: Arc<Notify>,
 ) {
     // The process's one set, so the OpenTelemetry instruments read it.
     let metrics = crate::telemetry::instruments::delivery();
@@ -174,13 +188,14 @@ pub fn spawn_listen_task(
 
     let wake = Some(wake_options(&pool));
     eprintln!("[Server] 🚀 Starting world-event delivery loop");
-    let delivery = start_delivery(
+    let delivery = start_delivery_waking(
         pool,
         router,
         metrics,
         DeliveryConfig::default(),
         wake,
         grants,
+        Some(discord),
     );
     // Never stopped in the server: delivery and its listener run for the life
     // of the process, and dropping the stop sender would end them, so it is
@@ -217,6 +232,7 @@ pub(crate) struct Delivery {
 /// Start the delivery loop over `pool`, publishing into `router`, and, given
 /// `wake`, the listener that wakes it on commit and forgets `grants` of
 /// connections that end. Without `wake` the loop polls on its timer alone.
+#[cfg(test)]
 pub(crate) fn start_delivery(
     pool: sqlx::PgPool,
     router: SharedWorldRouter<WorldEvent>,
@@ -224,6 +240,20 @@ pub(crate) fn start_delivery(
     cfg: DeliveryConfig,
     wake: Option<PgConnectOptions>,
     grants: Arc<GrantCaches>,
+) -> Delivery {
+    start_delivery_waking(pool, router, metrics, cfg, wake, grants, None)
+}
+
+/// [`start_delivery`], with the listener also waking `discord` on the
+/// Discord companion's requests.
+pub(crate) fn start_delivery_waking(
+    pool: sqlx::PgPool,
+    router: SharedWorldRouter<WorldEvent>,
+    metrics: Arc<DeliveryMetrics>,
+    cfg: DeliveryConfig,
+    wake: Option<PgConnectOptions>,
+    grants: Arc<GrantCaches>,
+    discord: Option<Arc<Notify>>,
 ) -> Delivery {
     let source = Arc::new(PoolEventSource {
         pool,
@@ -241,6 +271,7 @@ pub(crate) fn start_delivery(
             options,
             notify.clone(),
             grants,
+            discord,
             stop_rx.clone(),
         ))
     });
@@ -256,7 +287,9 @@ pub(crate) fn start_delivery(
 }
 
 /// Hold one `LISTEN world_events_channel` connection and turn each
-/// notification into a wake of the delivery loop, until `stop`.
+/// notification into a wake of the delivery loop, until `stop`. Given
+/// `discord`, the same connection listens on `discord_requests` too and
+/// wakes `discord` on each of those.
 ///
 /// Never fails and never ends early. A connection that cannot be made, or is
 /// lost, is retried with a backoff; the first failure is logged, and so is
@@ -267,8 +300,20 @@ async fn run_wake_listener(
     options: PgConnectOptions,
     wake: Arc<Notify>,
     grants: Arc<GrantCaches>,
+    discord: Option<Arc<Notify>>,
     mut stop: watch::Receiver<bool>,
 ) {
+    let channels: &[&str] = if discord.is_some() {
+        &[WAKE_CHANNEL, ENDED_CHANNEL, DISCORD_REQUESTS_CHANNEL]
+    } else {
+        &[WAKE_CHANNEL, ENDED_CHANNEL]
+    };
+    let wake_all = || {
+        wake.notify_one();
+        if let Some(discord) = &discord {
+            discord.notify_one();
+        }
+    };
     // Its own pool of one: `PgListener` keeps its connection checked out for
     // as long as it listens, and that must never be a request's connection.
     // No lifetime or idle limit: the connection is meant to stay.
@@ -292,7 +337,7 @@ async fn run_wake_listener(
 
         let connected = async {
             let mut listener = PgListener::connect_with(&pool).await?;
-            listener.listen_all([WAKE_CHANNEL, ENDED_CHANNEL]).await?;
+            listener.listen_all(channels.iter().copied()).await?;
             Ok::<_, sqlx::Error>(listener)
         }
         .await;
@@ -320,14 +365,17 @@ async fn run_wake_listener(
             eprintln!("[PubSub] 👂 The wake listener is connected again");
             failing = false;
         } else {
-            eprintln!("[PubSub] 👂 Waking delivery on {WAKE_CHANNEL} notifications");
+            eprintln!(
+                "[PubSub] 👂 Waking on {} notifications",
+                channels.join(", ")
+            );
         }
         retry = FIRST_RETRY;
         // Anything committed before LISTEN took effect sent its notification
         // to nobody: poll once now rather than at the timer, and trust no
         // cached grant an ending sent meanwhile would have taken away.
         grants.forget_all();
-        wake.notify_one();
+        wake_all();
 
         loop {
             tokio::select! {
@@ -337,15 +385,18 @@ async fn run_wake_listener(
                     Ok(Some(notification)) if notification.channel() == ENDED_CHANNEL => {
                         grants.heard(notification.payload());
                     }
-                    // The payload is the event id; the poll finds the row by
-                    // its cursor, so only the arrival matters.
-                    Ok(Some(_notification)) => wake.notify_one(),
+                    // The payload is the row's id; each loop finds its rows
+                    // by cursor or state, so only the arrival matters.
+                    Ok(Some(notification)) => match (&discord, notification.channel()) {
+                        (Some(discord), DISCORD_REQUESTS_CHANNEL) => discord.notify_one(),
+                        _ => wake.notify_one(),
+                    },
                     // The connection dropped and `PgListener` has already
                     // reconnected and re-issued LISTEN. Notifications sent in
                     // between are lost, so poll once and forget every grant.
                     Ok(None) => {
                         grants.forget_all();
-                        wake.notify_one();
+                        wake_all();
                     }
                     Err(err) => {
                         if !failing {

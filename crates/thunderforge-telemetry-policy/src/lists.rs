@@ -9,6 +9,8 @@ pub const SERVICE_NAMES: &[&str] = &[
     "thunderforge-landing",
     "thunderforge-demo",
     "thunderforge-web",
+    // Spec 123: the Discord companion, a process of its own.
+    "thunderforge-discord",
 ];
 
 /// What a server span keeps on the anonymous tier.
@@ -424,7 +426,7 @@ mod tests {
 
     #[test]
     fn lists_are_enumerated() {
-        assert_eq!(SERVICE_NAMES.len(), 4);
+        assert_eq!(SERVICE_NAMES.len(), 5);
         assert_eq!(ANONYMOUS_SPAN_ATTRIBUTES.len(), 12);
         assert_eq!(ANONYMOUS_RESOURCE_ATTRIBUTES.len(), 7);
         assert_eq!(SERVER_ERROR_ATTRIBUTES.len(), 4);

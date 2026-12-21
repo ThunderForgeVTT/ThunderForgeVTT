@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_registrations (world_id, guild_id, channel_id, state, broken_reason, post_choices)\n         VALUES ($1, 'g', $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1a20f4db7a1737d6280f303c37d923ae68b756f84369ed0f18b42dabb8990432"
+}

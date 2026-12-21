@@ -50,6 +50,7 @@ pub mod db;
 pub mod db_role;
 pub mod db_types;
 pub mod declared_values;
+pub mod discord;
 pub mod dndbeyond;
 pub mod door_effects;
 pub mod errors;

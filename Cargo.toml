@@ -32,6 +32,9 @@ members = [
     "crates/thunderforge-mcp",
     "crates/thunderforge-imagegen",
     "apps/thunderforge-local-ai",
+    "apps/thunderforge-discord",
+    "crates/thunderforge-discord",
+    "crates/thunderforge-discord-protocol",
     "packs/systems/dnd5e/server",
     "packs/systems/dnd5e/sheet",
     "packs/systems/genie/server",
@@ -44,6 +47,15 @@ members = [
     "packs/systems/roll_for_shoes/sheet"
 ]
 default-members = ["apps/thunderforge", "crates/thunderforge-server", "crates/thunderforge-core"]
+
+# Spec 123 (research D10): the Discord library, declared once here and used
+# only by `crates/thunderforge-discord`. ISC-licensed. Default features off:
+# rustls with the webpki roots (the image is distroless) and no compression.
+[workspace.dependencies]
+twilight-gateway = { version = "0.18.0", default-features = false, features = ["rustls-webpki-roots", "twilight-http"] }
+twilight-http = { version = "0.18.0", default-features = false, features = ["rustls-webpki-roots"] }
+twilight-model = "0.18.0"
+twilight-util = { version = "0.18.0", features = ["builder"] }
 
 [workspace.package]
 # Relicensed from BSD 3-Clause to AGPL-3.0-or-later (2026-08-25) — see

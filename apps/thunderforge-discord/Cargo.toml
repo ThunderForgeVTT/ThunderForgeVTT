@@ -1,0 +1,35 @@
+[package]
+name = "thunderforge-discord-companion"
+version = "0.1.0"
+edition = "2024"
+repository = "git@github.com:ThunderForgeVTT/ThunderForgeVTT.git"
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Spec 123: the Discord companion's entry point. Configuration in, telemetry
+# up, then `thunderforge_discord::relay::run` until Discord closes or the
+# process is told to stop. Everything else lives in crates/thunderforge-discord.
+
+[[bin]]
+name = "thunderforge-discord"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.6", features = ["derive", "env"] }
+opentelemetry = "0.33.0"
+opentelemetry_sdk = "0.33.0"
+opentelemetry-otlp = { version = "0.33.0", default-features = false, features = [
+  "http-proto",
+  "reqwest-blocking-client",
+  "reqwest-rustls",
+  "metrics",
+] }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres"] }
+thunderforge-discord = { path = "../../crates/thunderforge-discord" }
+thunderforge-telemetry-policy = { path = "../../crates/thunderforge-telemetry-policy" }
+tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "signal", "sync"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+twilight-model = { workspace = true }
