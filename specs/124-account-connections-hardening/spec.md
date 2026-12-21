@@ -12,6 +12,18 @@ available only to the person who's connecting their agent to it, so it's
 account specific; we should harden this area in a spec to ensure someone
 can't call someone else's assistant or image generator."
 
+## Clarifications
+
+### Session 2026-12-20
+
+- Q: Spec 112 let administrators read any generation's prompt; may they
+  still? → A: Only while handling a moderation report about that picture;
+  that viewing is recorded and the person is told.
+- Owner: the D&D Beyond integration is account-specific, above all because
+  a person can save their D&D Beyond sign-in (session cookie) with it: that
+  sign-in is used only for that person's own imports, never for anyone
+  else's, including a Game Master importing that person's character.
+
 ## Context
 
 ### What already exists, and is not respecified here
@@ -183,9 +195,16 @@ identical; both are recorded in the security audit.
 - **FR-004**: Work asked for by one person MUST never be offered to another
   person's generator; capacity and queues MUST be per owner.
 - **FR-005**: Administrators MUST see only a connection's existence,
-  kind, health and counts, never its credentials, prompts or what it did;
+  kind, health and counts, never its credentials, prompts or what it did,
+  with one exception: while handling a moderation report about a generated
+  picture, they may see that picture's prompt, and that viewing MUST be
+  recorded and the person told;
   an administrator's security revoke MUST be recorded and told to the
   person.
+- **FR-005a**: A saved D&D Beyond sign-in MUST be used only for imports its
+  owner starts, and MUST never be readable, exportable or usable by anyone
+  else (a Game Master importing the person's character, an administrator,
+  or the person's own assistant beyond starting their own imports).
 - **FR-006**: Removing a person from a world, revoking a connection, or
   deleting an account MUST end the connection's reach at once on every path.
 - **FR-007**: Each connection kind MUST have adversarial tests proving
