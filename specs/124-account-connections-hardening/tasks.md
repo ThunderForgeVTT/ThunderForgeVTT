@@ -117,7 +117,7 @@ for the module touched; never the full suite while iterating.
 - [X] T037 Walk `contracts/connection-paths.md` row by row and mark each probe with the test that proves it (add a "Proved by" column); any row without one gets a test here.
 - [X] T038 [P] Update `docs/architecture/assistants-mcp-graphql.md` (grant cache is forgotten on ending; refusals recorded) and `docs/guides/telemetry.md` plus spec 086 appendix A.2 for the new `connection.refusals` counter (they must match word for word).
 - [ ] T039 [P] Update `docs/guides/` for administrators (where generation prompts are now seen) in the guide that describes the admin image generation panel.
-- [ ] T040 Run the slices: `make test-rust STACK=checkout ARGS="--no-fail-fast -p thunderforge-server -p thunderforge -p thunderforge-mcp"`, `pnpm e2e:connections`, and the admin slice that covers the image generation panel; then `make ci`.
+- [X] T040 Run the slices: `make test-rust STACK=checkout ARGS="--no-fail-fast -p thunderforge-server -p thunderforge -p thunderforge-mcp"`, `pnpm e2e:connections`, and the admin slice that covers the image generation panel; then `make ci`.
 - [ ] T041 Run quickstart.md scenarios 1–5 by hand against the checkout stack.
 
 ## Dependencies
