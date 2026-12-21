@@ -38,6 +38,9 @@ server button, and from there you can configure it further."
   their own world. Server administrators get a command to list and
   unregister worlds and to close registrations.
 - Q: Can a Discord role ever grant Game Master? → A: Never.
+- Q (2026-12-21): Does the authoring tool grants card move too? → A: Yes,
+  with the lore repository. The Connections page ships together with the
+  companion, not ahead of it.
 - Q: What happens when someone who joined through a role loses it? → A: The
   world chooses on its Connections page (tell the GM, remove, or nothing).
 - Q: Do the world's assistant settings and lore repository move to the
@@ -562,8 +565,10 @@ A hidden lore entry or Game Master-only note never appears.
   an optional role id: the page MUST say whether the companion is in that
   server, offer an "Invite to your server" button when it is not, and open
   the further settings (channel, role limits, posts, invites) once it is.
-  The world's lore repository connection MUST move to this page, leaving
-  the general settings page, so that it appears in one place. The world's
+  The world's lore repository connection and its authoring tool grants
+  (which outside tools may write to the world) MUST move to this page,
+  leaving the general settings page, so that each appears in one place;
+  their old addresses MUST lead to their new place. The world's
   assistant policy stays in the world's settings: assistants are connected
   to a person's account, not to a world.
 
