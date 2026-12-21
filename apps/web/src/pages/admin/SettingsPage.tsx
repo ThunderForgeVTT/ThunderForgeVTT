@@ -49,6 +49,10 @@ const BODIES: Record<string, ComponentType> = {
     () => import("./sections/AssistantsSection"),
     "AssistantsSection",
   ),
+  discord: lazyNamed(
+    () => import("./sections/DiscordSection"),
+    "DiscordSection",
+  ),
   legal: lazyNamed(() => import("./sections/LegalSection"), "LegalSection"),
   moderation: lazy(retryImport(() => import("./ModerationReviewPage"))),
   "play-pauses": lazy(retryImport(() => import("./PlayPausesPage"))),
@@ -89,6 +93,8 @@ const DESCRIPTIONS: Record<string, string> = {
   storage: "Where files are kept, and how much disk this instance uses.",
   "image-generation": "Daily limits, providers, and the pictures people made.",
   assistants: "What AI assistants wrote, per account.",
+  discord:
+    "The Discord companion: whether it is connected, the servers it is in, and the Discord application members link their accounts with.",
   legal:
     "Who notices are served on, your policies, and everything a person outside this instance sent its operator.",
   moderation: "Takedown cases and repeat-infringer flags.",

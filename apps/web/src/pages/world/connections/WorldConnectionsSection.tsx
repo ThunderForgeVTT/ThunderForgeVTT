@@ -1,5 +1,8 @@
-import { useId, type ReactNode } from "react";
+import { Suspense, lazy, useId, type ReactNode } from "react";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
+import { FEATURE_DISCORD_COMPANION } from "@/api/featureFlags";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useWorldRole } from "@/hooks/useWorldRole";
 import { useKnownWorld } from "@/hooks/world-chrome-context";
 import { AuthoringToolGrantsCard } from "@/pages/world/connections/AuthoringToolGrantsCard";
@@ -53,14 +56,8 @@ function ConnectionSection({
   );
 }
 
-/**
- * Spec 123 US3 (FR-035): where the world's Discord server is registered.
- * Built by T032; until then the slot renders nothing, so the page shows the
- * world's other connections only, as it must with the feature off.
- */
-function DiscordSectionSlot(_props: { worldId: string }) {
-  return null;
-}
+/** Spec 123 US2/US3: loaded only while the feature is on. */
+const WorldDiscordCard = lazy(retryImport(() => import("./WorldDiscordCard")));
 
 /**
  * Spec 123 US3 (FR-035, research D8): the world's links to the outside, in
@@ -73,6 +70,8 @@ function DiscordSectionSlot(_props: { worldId: string }) {
 export function WorldConnectionsSection({ worldId }: { worldId: string }) {
   const { world, known } = useKnownWorld(worldId);
   const { isGm, role, loading: roleLoading } = useWorldRole(worldId, world);
+  // FR-001: with the feature off, no Discord section at all.
+  const discordOn = useFeatureFlag(FEATURE_DISCORD_COMPANION);
 
   if (!known || roleLoading) {
     return <Loader label="Loading connections" />;
@@ -89,7 +88,17 @@ export function WorldConnectionsSection({ worldId }: { worldId: string }) {
       className="grid w-full max-w-5xl gap-10"
       data-testid="world-connections-page"
     >
-      <DiscordSectionSlot worldId={worldId} />
+      {discordOn ? (
+        <ConnectionSection
+          anchor={CONNECTIONS_ANCHORS.discord}
+          title="Discord"
+          description="The Discord server and channel this world speaks in: rolls made there, and what you choose to post."
+        >
+          <Suspense fallback={<Loader label="Loading Discord" />}>
+            <WorldDiscordCard worldId={worldId} />
+          </Suspense>
+        </ConnectionSection>
+      ) : null}
 
       {role === "Owner" ? (
         <ConnectionSection

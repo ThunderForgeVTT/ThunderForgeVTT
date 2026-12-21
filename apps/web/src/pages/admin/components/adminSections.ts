@@ -91,6 +91,12 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     "spells",
   ),
   section(
+    "discord",
+    "Discord",
+    "The Discord companion, its servers, and linking accounts",
+    "connections",
+  ),
+  section(
     "legal",
     "Legal & notices",
     "Notices, policies, and enquiries to answer",

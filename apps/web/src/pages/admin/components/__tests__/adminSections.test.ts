@@ -21,6 +21,7 @@ describe("admin sections", () => {
       "/admin/storage",
       "/admin/image-generation",
       "/admin/assistants",
+      "/admin/discord",
       "/admin/legal",
       "/admin/moderation",
       "/admin/play-pauses",

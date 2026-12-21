@@ -3,6 +3,7 @@ import type { ComponentType, LazyExoticComponent } from "react";
 import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 import {
   FEATURE_AI_ASSISTANTS,
+  FEATURE_DISCORD_COMPANION,
   FEATURE_DNDBEYOND_IMPORT,
   FEATURE_IMAGE_GENERATION,
 } from "@/api/featureFlags";
@@ -125,6 +126,16 @@ export const CONNECTION_KINDS: readonly ConnectionKind[] = [
     ],
     flag: FEATURE_DNDBEYOND_IMPORT,
     Section: lazy(retryImport(() => import("./DndBeyondSection"))),
+  },
+  {
+    anchor: "discord",
+    group: "accounts",
+    title: "Discord",
+    description:
+      "Your Discord account, so the Discord companion can roll, join worlds and register them for you in Discord servers.",
+    holds: [{ kind: "identifier", what: "your Discord account's id and name" }],
+    flag: FEATURE_DISCORD_COMPANION,
+    Section: lazy(retryImport(() => import("./DiscordSection"))),
   },
 ];
 

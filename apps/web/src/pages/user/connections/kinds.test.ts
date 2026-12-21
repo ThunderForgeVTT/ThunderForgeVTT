@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   FEATURE_AI_ASSISTANTS,
+  FEATURE_DISCORD_COMPANION,
   FEATURE_DNDBEYOND_IMPORT,
   FEATURE_IMAGE_GENERATION,
 } from "@/api/featureFlags";
 import { CONNECTION_KINDS, connectionsHref, kindForAnchor } from "./kinds";
 
 describe("CONNECTION_KINDS (spec 114)", () => {
-  it("lists assistants, local AI suites, then D&D Beyond, each under its flag", () => {
+  it("lists assistants, local AI suites, D&D Beyond, then Discord, each under its flag", () => {
     expect(CONNECTION_KINDS.map((k) => [k.anchor, k.flag])).toEqual([
       ["assistants", FEATURE_AI_ASSISTANTS],
       ["local-ai", FEATURE_IMAGE_GENERATION],
       ["dndbeyond", FEATURE_DNDBEYOND_IMPORT],
+      ["discord", FEATURE_DISCORD_COMPANION],
     ]);
   });
 
