@@ -51,7 +51,9 @@ by our endpoint, from the same crate:
   never what was asked for), and characters imported from D&D Beyond (by
   outcome and a fixed reason, and whether a saved sign-in was used; sign-ins
   saved, removed, used or refused, by that word alone; never a username,
-  link or character).
+  link or character), and requests refused because they asked for someone
+  else's connection (by the kind of connection and a fixed name for the
+  path; never who asked or what they asked for).
 - **Versions and coarse environment**: the ThunderForge version, the
   operating system family and CPU architecture, the browser family and
   major version, a mobile flag, and bucketed screen width, memory and core

@@ -134,18 +134,38 @@ the world's capabilities allow (`offered_worlds`).
 - The door: `oauth/bearer.rs` (`require_grant`). `403` with `SWITCHED_OFF_BODY` while
   `feature.ai_assistants` is off; `401` with `www_authenticate` when the header is
   missing or the token has no live grant (`tokens::grant_for_access_token`,
-  `grant::load_live_grant`). Both answers are cached for `grant::CACHE_FOR` (5 seconds),
-  so a revocation takes effect within 5 seconds. A connection unused for 90 days
-  (`grant::IDLE_LIMIT`) is revoked when next presented.
+  `grant::load_live_grant`). Both answers are cached for `grant::CACHE_FOR` (5 seconds).
+  A connection that ends is forgotten from that cache at once on every process (spec
+  124 R1): the cache is the process's `grant::GrantCaches` (`AppState::assistant_grants`);
+  triggers on `assistant_connections` and `assistant_connection_worlds` notify
+  `assistant_connection_ended` (payload: the connection id) at commit, and the server's
+  one wake listener (`network/listener.rs`) forgets that connection. The request that
+  ends it also forgets it here at once, and a listener that reconnects forgets every
+  grant. A connection unused for 90 days (`grant::IDLE_LIMIT`) is revoked when next
+  presented.
 - Every OAuth endpoint answers `403` while the switch is off (`oauth/http.rs`,
   `switched_off`) and is rate limited per address like sign-in
   (`auth_middleware::rate_limit_auth_requests`).
 - Connections also end when the person's sessions, password, standing, membership or
   claim end: `crates/thunderforge-server/src/mcp/ending.rs`, tested in
-  `mcp/connections_end_tests.rs`.
+  `mcp/connections_end_tests.rs`. That each ending is refused at the door within a
+  second, here and on another process: `mcp/connection_paths_tests.rs`.
+- The token endpoint checks the client before reuse detection (spec 124 R8): a used
+  code or a replaced refresh token presented by another client is `invalid_grant` and
+  ends nothing.
+- Refusals of someone else's connection, or of anything belonging to one (another
+  person's picture job or D&D Beyond import, another's connection's calls), are
+  recorded in `connection_refusals` (who asked, kind, a fixed path name, when; never the
+  target) and counted as `thunderforge.connections.refusals` by kind and path
+  (`crates/thunderforge-server/src/connection_refusals.rs`). Past 30 in 10 minutes, a
+  person gets the rate-limit answer on those paths until the window passes. On the
+  assistant surface, a picture job or D&D Beyond import id reaches only among the
+  caller's own (`reach::own_world_of`), so another person's reads, word for word, as an
+  id that leads nowhere (spec 124 R4).
 
 Tests: `mcp/oauth/http_tests.rs`, `mcp/oauth/store_tests.rs`, `mcp/oauth/bearer_tests.rs`,
-`mcp/grant_tests.rs` (`the_cache_serves_for_five_seconds_and_no_longer`).
+`mcp/grant_tests.rs` (`the_cache_serves_for_five_seconds_and_no_longer`),
+`mcp/connection_paths_tests.rs`.
 
 ## 3. Tools are generated from the schema at startup
 
