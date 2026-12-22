@@ -1,0 +1,69 @@
+$ cargo test -p thunderforge-rules --lib conditions
+
+   --> crates/thunderforge-rules/src/block.rs:192:13
+test conditions::tests::an_undeclared_row_is_inert ... ok
+test conditions::tests::attacks_against_a_downed_creature_depend_on_distance ... FAILED
+test conditions::tests::a_condition_held_by_two_sources_stays_until_both_are_gone ... FAILED
+test conditions::tests::a_cycle_of_implications_ends ... FAILED
+test conditions::tests::a_level_is_the_highest_over_rows_and_capped ... FAILED
+test conditions::tests::a_label_only_condition_does_nothing ... FAILED
+test block::tests::outcomes_and_parts_name_declared_conditions ... ok
+test conditions::tests::a_frozen_target_is_hit_critically_only_up_close ... FAILED
+test conditions::tests::a_roller_s_own_conditions_shape_its_rolls ... FAILED
+test conditions::tests::advantage_and_disadvantage_cancel_under_the_rule ... FAILED
+test conditions::tests::a_sight_bound_effect_applies_unless_the_source_is_out_of_sight ... FAILED
+test conditions::tests::implied_conditions_are_derived_and_end_with_what_implied_them ... FAILED
+test manifest::tests::v3_damage_traits_name_declared_types_and_conditions ... ok
+test manifest::tests::v2_implied_conditions_exist_and_form_no_cycle ... ok
+test conditions::tests::named_saves_fail_automatically ... FAILED
+test conditions::tests::speed_follows_conditions ... FAILED
+test conditions::tests::what_conditions_forbid_names_the_condition ... FAILED
+test conditions::tests::exhaustion_like_levels_reduce_every_d20_test ... FAILED
+---- conditions::tests::attacks_against_a_downed_creature_depend_on_distance stdout ----
+thread 'conditions::tests::attacks_against_a_downed_creature_depend_on_distance' (3502056) panicked at crates/thunderforge-rules/src/conditions_tests.rs:149:5:
+assertion failed: near.advantage && !near.disadvantage
+---- conditions::tests::a_condition_held_by_two_sources_stays_until_both_are_gone stdout ----
+thread 'conditions::tests::a_condition_held_by_two_sources_stays_until_both_are_gone' (3502047) panicked at crates/thunderforge-rules/src/conditions_tests.rs:91:25:
+no entry found for key
+---- conditions::tests::a_cycle_of_implications_ends stdout ----
+thread 'conditions::tests::a_cycle_of_implications_ends' (3502048) panicked at crates/thunderforge-rules/src/conditions_tests.rs:127:5:
+assertion failed: conditions.holds("loop_a") && conditions.holds("loop_b")
+---- conditions::tests::a_level_is_the_highest_over_rows_and_capped stdout ----
+thread 'conditions::tests::a_level_is_the_highest_over_rows_and_capped' (3502051) panicked at crates/thunderforge-rules/src/conditions_tests.rs:137:31:
+no entry found for key
+---- conditions::tests::a_label_only_condition_does_nothing stdout ----
+thread 'conditions::tests::a_label_only_condition_does_nothing' (3502050) panicked at crates/thunderforge-rules/src/conditions_tests.rs:306:5:
+assertion failed: conditions.holds("label_only")
+---- conditions::tests::a_frozen_target_is_hit_critically_only_up_close stdout ----
+thread 'conditions::tests::a_frozen_target_is_hit_critically_only_up_close' (3502049) panicked at crates/thunderforge-rules/src/conditions_tests.rs:181:5:
+assertion failed: near.advantage
+---- conditions::tests::a_roller_s_own_conditions_shape_its_rolls stdout ----
+thread 'conditions::tests::a_roller_s_own_conditions_shape_its_rolls' (3502052) panicked at crates/thunderforge-rules/src/conditions_tests.rs:197:5:
+assertion failed: to_hit.disadvantage
+---- conditions::tests::advantage_and_disadvantage_cancel_under_the_rule stdout ----
+thread 'conditions::tests::advantage_and_disadvantage_cancel_under_the_rule' (3502054) panicked at crates/thunderforge-rules/src/conditions_tests.rs:243:5:
+assertion failed: both.advantage && both.disadvantage
+---- conditions::tests::a_sight_bound_effect_applies_unless_the_source_is_out_of_sight stdout ----
+thread 'conditions::tests::a_sight_bound_effect_applies_unless_the_source_is_out_of_sight' (3502053) panicked at crates/thunderforge-rules/src/conditions_tests.rs:220:5:
+assertion failed: unknown.disadvantage
+---- conditions::tests::implied_conditions_are_derived_and_end_with_what_implied_them stdout ----
+thread 'conditions::tests::implied_conditions_are_derived_and_end_with_what_implied_them' (3502060) panicked at crates/thunderforge-rules/src/conditions_tests.rs:108:5:
+assertion failed: asleep.holds("out") && asleep.holds("down")
+---- conditions::tests::named_saves_fail_automatically stdout ----
+thread 'conditions::tests::named_saves_fail_automatically' (3502061) panicked at crates/thunderforge-rules/src/conditions_tests.rs:210:5:
+assertion failed: might.auto_fail
+---- conditions::tests::speed_follows_conditions stdout ----
+thread 'conditions::tests::speed_follows_conditions' (3502062) panicked at crates/thunderforge-rules/src/conditions_tests.rs:288:5:
+assertion `left == right` failed
+  left: 30
+ right: 0
+---- conditions::tests::what_conditions_forbid_names_the_condition stdout ----
+thread 'conditions::tests::what_conditions_forbid_names_the_condition' (3502063) panicked at crates/thunderforge-rules/src/conditions_tests.rs:279:5:
+assertion failed: forbidden.contains(&(Restriction::Actions, "out".to_string()))
+---- conditions::tests::exhaustion_like_levels_reduce_every_d20_test stdout ----
+thread 'conditions::tests::exhaustion_like_levels_reduce_every_d20_test' (3502059) panicked at crates/thunderforge-rules/src/conditions_tests.rs:232:5:
+assertion `left == right` failed
+  left: 0
+ right: 6
+test result: FAILED. 4 passed; 14 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.66s
+error: test failed, to rerun pass `-p thunderforge-rules --lib`

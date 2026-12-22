@@ -17,6 +17,7 @@
 
 pub mod attack;
 pub mod budget;
+pub mod critical;
 pub mod dice;
 pub mod hit_points;
 pub mod manifest;

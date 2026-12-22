@@ -1,0 +1,23 @@
+$ cargo test -p thunderforge-system-dnd5e --lib dnd5e_conditions
+
+   --> crates/thunderforge-rules/src/block.rs:192:13
+test dnd5e_conditions_tests::the_fifteen_conditions_declare_the_table_s_effects_and_statuses ... FAILED
+test dnd5e_conditions_tests::the_manifest_s_criticals_advantage_and_critical_range_field_are_declared ... FAILED
+test dnd5e_conditions_tests::exhaustion_has_six_levels ... FAILED
+---- dnd5e_conditions_tests::the_fifteen_conditions_declare_the_table_s_effects_and_statuses stdout ----
+thread 'dnd5e_conditions_tests::the_fifteen_conditions_declare_the_table_s_effects_and_statuses' (3540792) panicked at packs/systems/dnd5e/server/src/dnd5e_conditions_tests.rs:175:9:
+assertion `left == right` failed: blinded: its ruling reminders
+  left: []
+ right: ["sight-checks"]
+---- dnd5e_conditions_tests::the_manifest_s_criticals_advantage_and_critical_range_field_are_declared stdout ----
+thread 'dnd5e_conditions_tests::the_manifest_s_criticals_advantage_and_critical_range_field_are_declared' (3540793) panicked at packs/systems/dnd5e/server/src/dnd5e_conditions_tests.rs:208:5:
+assertion `left == right` failed
+  left: Null
+ right: Object {"damage": String("roll_dice_twice"), "natural": Array [Number(20)], "rangeFrom": String("trait_data.critical_range")}
+---- dnd5e_conditions_tests::exhaustion_has_six_levels stdout ----
+thread 'dnd5e_conditions_tests::exhaustion_has_six_levels' (3540791) panicked at packs/systems/dnd5e/server/src/dnd5e_conditions_tests.rs:202:5:
+assertion `left == right` failed
+  left: None
+ right: Some(6)
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 141 filtered out; finished in 0.82s
+error: test failed, to rerun pass `-p thunderforge-system-dnd5e --lib`

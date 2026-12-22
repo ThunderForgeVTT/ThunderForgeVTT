@@ -20,5 +20,9 @@ thunderforge-pdf = { path = "../../../../crates/thunderforge-pdf" }
 thunderforge-sheet-import = { path = "../../../../crates/thunderforge-sheet-import" }
 thunderforge-system-dnd5e-sheet = { path = "../sheet" }
 
+[dev-dependencies]
+# Spec 126: the 5e conditions are read as the rules crate reads them.
+thunderforge-rules = { path = "../../../../crates/thunderforge-rules" }
+
 [lib]
 path = "src/lib.rs"

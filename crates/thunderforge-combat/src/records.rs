@@ -6,6 +6,8 @@
 
 /// `world_attacks.outcome`.
 pub const OUTCOME_HIT: &str = "hit";
+/// Spec 126 R2: a hit that is a critical hit; its facets say why.
+pub const OUTCOME_CRITICAL: &str = "critical";
 pub const OUTCOME_MISS: &str = "miss";
 pub const OUTCOME_NO_DEFENCE: &str = "no_defence";
 pub const OUTCOME_NO_TARGET: &str = "no_target";

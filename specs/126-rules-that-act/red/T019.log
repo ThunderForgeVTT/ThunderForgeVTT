@@ -1,0 +1,49 @@
+$ cargo test -p thunderforge-combat --lib critical
+
+   --> crates/thunderforge-rules/src/block.rs:192:13
+test critical::tests::doubling_the_total_rolls_once_and_doubles_everything ... FAILED
+test critical::tests::a_system_without_criticals_never_crits ... ok
+test critical::tests::a_widened_range_crits_on_a_hit_inside_it ... FAILED
+test critical::tests::a_condition_makes_a_hit_critical_but_not_a_miss ... FAILED
+test critical::tests::rolling_the_dice_twice_doubles_dice_not_modifiers ... FAILED
+test critical::tests::the_damage_mode_is_a_facet ... ok
+test critical::tests::the_natural_face_is_the_kept_die ... FAILED
+test critical::tests::the_widest_widening_wins_and_never_narrows ... FAILED
+test critical::tests::a_declared_natural_face_crits_and_hits_whatever_the_defence ... FAILED
+---- critical::tests::doubling_the_total_rolls_once_and_doubles_everything stdout ----
+thread 'critical::tests::doubling_the_total_rolls_once_and_doubles_everything' (3550626) panicked at crates/thunderforge-combat/src/critical_tests.rs:136:5:
+assertion `left == right` failed
+  left: 10.0
+ right: 20.0
+---- critical::tests::a_widened_range_crits_on_a_hit_inside_it stdout ----
+thread 'critical::tests::a_widened_range_crits_on_a_hit_inside_it' (3550625) panicked at crates/thunderforge-combat/src/critical_tests.rs:60:5:
+assertion `left == right` failed
+  left: "hit"
+ right: "critical"
+---- critical::tests::a_condition_makes_a_hit_critical_but_not_a_miss stdout ----
+thread 'critical::tests::a_condition_makes_a_hit_critical_but_not_a_miss' (3550622) panicked at crates/thunderforge-combat/src/critical_tests.rs:108:5:
+assertion `left == right` failed
+  left: "hit"
+ right: "critical"
+---- critical::tests::rolling_the_dice_twice_doubles_dice_not_modifiers stdout ----
+thread 'critical::tests::rolling_the_dice_twice_doubles_dice_not_modifiers' (3550627) panicked at crates/thunderforge-combat/src/critical_tests.rs:118:5:
+assertion `left == right` failed
+  left: "2d6+3"
+ right: "4d6+3"
+---- critical::tests::the_natural_face_is_the_kept_die stdout ----
+thread 'critical::tests::the_natural_face_is_the_kept_die' (3550629) panicked at crates/thunderforge-combat/src/critical_tests.rs:25:5:
+assertion `left == right` failed
+  left: None
+ right: Some(17)
+---- critical::tests::the_widest_widening_wins_and_never_narrows stdout ----
+thread 'critical::tests::the_widest_widening_wins_and_never_narrows' (3550630) panicked at crates/thunderforge-combat/src/critical_tests.rs:94:5:
+assertion `left == right` failed
+  left: None
+ right: Some(Widening { from: 19, source: Actor })
+---- critical::tests::a_declared_natural_face_crits_and_hits_whatever_the_defence stdout ----
+thread 'critical::tests::a_declared_natural_face_crits_and_hits_whatever_the_defence' (3550623) panicked at crates/thunderforge-combat/src/critical_tests.rs:36:5:
+assertion `left == right` failed
+  left: "miss"
+ right: "critical"
+test result: FAILED. 2 passed; 7 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.04s
+error: test failed, to rerun pass `-p thunderforge-combat --lib`

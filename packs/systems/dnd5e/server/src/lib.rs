@@ -25,6 +25,9 @@
 //!   - Zero database migrations when adding new systems
 
 pub mod content_refine;
+/// Spec 126 T018: the 15 conditions act as SRD 5.2.1 says (data half of SC-001).
+#[cfg(test)]
+mod dnd5e_conditions_tests;
 pub mod models;
 #[cfg(test)]
 mod registration_tests;
