@@ -1,0 +1,142 @@
+   Compiling serde_core v1.0.230
+   Compiling serde_json v1.0.151
+   Compiling serde v1.0.230
+   Compiling schemars v1.2.2
+   Compiling thunderforge-rules v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-rules)
+error[E0425]: cannot find type `Traits` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:43:68
+   |
+43 | fn sheet(resist: &[&str], vulnerable: &[&str], immune: &[&str]) -> Traits {
+   |                                                                    ^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `DamagePart` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:52:45
+   |
+52 | fn part(kind: Option<&str>, rolled: i32) -> DamagePart {
+   |                                             ^^^^^^^^^^ not found in this scope
+
+error[E0422]: cannot find struct, variant or union type `DamagePart` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:53:5
+   |
+53 |     DamagePart {
+   |     ^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find type `AdjustedPart` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:59:19
+   |
+59 | fn one(parts: Vec<AdjustedPart>) -> AdjustedPart {
+   |                   ^^^^^^^^^^^^ not found in this scope
+   |
+help: you might be missing a type parameter
+   |
+59 | fn one<AdjustedPart>(parts: Vec<AdjustedPart>) -> AdjustedPart {
+   |       ++++++++++++++
+
+error[E0425]: cannot find type `AdjustedPart` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:59:37
+   |
+59 | fn one(parts: Vec<AdjustedPart>) -> AdjustedPart {
+   |                                     ^^^^^^^^^^^^ not found in this scope
+
+warning: unused import: `super::*`
+ --> crates/thunderforge-rules/src/traits_tests.rs:8:5
+  |
+8 | use super::*;
+  |     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0433]: cannot find type `Traits` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:44:5
+   |
+44 |     Traits::from_sheet(
+   |     ^^^^^^ use of undeclared type `Traits`
+
+error[E0425]: cannot find function `adjust` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:66:24
+   |
+66 |     let adjusted = one(adjust(
+   |                        ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:79:24
+   |
+79 |     let adjusted = one(adjust(
+   |                        ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+  --> crates/thunderforge-rules/src/traits_tests.rs:92:24
+   |
+92 |     let adjusted = one(adjust(
+   |                        ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:105:24
+    |
+105 |     let adjusted = one(adjust(
+    |                        ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:121:24
+    |
+121 |     let adjusted = one(adjust(
+    |                        ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:137:20
+    |
+137 |     let adjusted = adjust(
+    |                    ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `total` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:147:16
+    |
+147 |     assert_eq!(total(&adjusted), 9);
+    |                ^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:152:20
+    |
+152 |     let adjusted = adjust(
+    |                    ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:165:24
+    |
+165 |     let adjusted = one(adjust(
+    |                        ^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:178:24
+    |
+178 |     let adjusted = one(adjust(
+    |                        ^^^^^^ not found in this scope
+
+error[E0433]: cannot find type `Traits` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:193:10
+    |
+193 |         &Traits::from_sheet(&json!({}), &rule()),
+    |          ^^^^^^ use of undeclared type `Traits`
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:191:24
+    |
+191 |     let adjusted = one(adjust(
+    |                        ^^^^^^ not found in this scope
+
+error[E0433]: cannot find type `Traits` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:204:18
+    |
+204 |     let traits = Traits::from_sheet(
+    |                  ^^^^^^ use of undeclared type `Traits`
+
+error[E0425]: cannot find function `adjust` in this scope
+   --> crates/thunderforge-rules/src/traits_tests.rs:217:24
+    |
+217 |     let adjusted = one(adjust(
+    |                        ^^^^^^ not found in this scope
+
+Some errors have detailed explanations: E0422, E0425, E0433.
+For more information about an error, try `rustc --explain E0422`.
+warning: `thunderforge-rules` (lib test) generated 1 warning
+error: could not compile `thunderforge-rules` (lib test) due to 20 previous errors; 1 warning emitted
