@@ -62,28 +62,6 @@ pub fn request(outcome: &str) {
     }
 }
 
-#[cfg(test)]
-mod unit {
-    use super::*;
-
-    #[test]
-    fn a_label_off_its_list_is_other() {
-        assert_eq!(bounded("started", EVENTS), "started");
-        assert_eq!(bounded("stopped_by_gm", END_REASONS), "stopped_by_gm");
-        assert_eq!(bounded("refused_cap", OUTCOMES), "refused_cap");
-        assert_eq!(
-            bounded("The Sunken Crypt", EVENTS),
-            "other",
-            "never a world"
-        );
-        assert_eq!(
-            bounded("01a28634-ba1d-7000-8000-000000000000", OUTCOMES),
-            "other",
-            "never an id"
-        );
-    }
-}
-
 /// When the sweep last looked for shares ended by a trigger.
 static TRIGGERS_SEEN_UNTIL: std::sync::Mutex<Option<chrono::DateTime<chrono::Utc>>> =
     std::sync::Mutex::new(None);
@@ -118,4 +96,26 @@ pub async fn count_ended_by_triggers(conn: &mut sqlx::PgConnection) -> Result<()
         shares("ended", Some(&row.reason), row.n as u64);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn a_label_off_its_list_is_other() {
+        assert_eq!(bounded("started", EVENTS), "started");
+        assert_eq!(bounded("stopped_by_gm", END_REASONS), "stopped_by_gm");
+        assert_eq!(bounded("refused_cap", OUTCOMES), "refused_cap");
+        assert_eq!(
+            bounded("The Sunken Crypt", EVENTS),
+            "other",
+            "never a world"
+        );
+        assert_eq!(
+            bounded("01a28634-ba1d-7000-8000-000000000000", OUTCOMES),
+            "other",
+            "never an id"
+        );
+    }
 }
