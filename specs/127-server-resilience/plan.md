@@ -146,6 +146,7 @@ specs/127-server-resilience/
 ```text
 Cargo.toml                                   # [profile.release] panic = "unwind"; [profile.release-probe]
 config/graphql-budgets.json                  # NEW: one source for GraphQL budgets (server + JS check)
+config/graphql-budgets.fixtures.json         # NEW: shared counting fixtures (Rust and JS tests agree)
 apps/thunderforge/
 ├── Cargo.toml                               # feature panic-probe; tower/tower-http features
 └── src/
@@ -156,7 +157,7 @@ crates/thunderforge-server/
 ├── Cargo.toml                               # features: panic-probe; tower/tower-http features
 └── src/
     ├── resilience/                          # NEW module
-    │   ├── mod.rs                           # route classes, layer assembly (`resilience::layers`)
+    │   ├── mod.rs                           # route classes (body cap + timeout per class, never nested), layer assembly
     │   ├── panic.rs                         # Surface, Contained, panic hook, counter
     │   ├── budgets.rs                       # GraphQL Budgets extension (literal pre-scan, depth/complexity/fields/aliases)
     │   ├── refusal.rs                       # RefusalReason, HTTP/GraphQL renderings, counter

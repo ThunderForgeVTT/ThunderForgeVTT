@@ -18,7 +18,7 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
 |---|------------|-----------------------|
 | 1 | release `panic='abort'` | **Verified** (`Cargo.toml:121`; `Dockerfile:48,319,408`; `Makefile:240`). Note: `make image` outside CI builds `BUILD_PROFILE=dev`, which unwinds, so vtt-dev images built by `make push` locally already unwind; CI and `BUILD_PROFILE=release` images abort. The companion is always release (`Dockerfile:408`). |
 | 2 | no panic catcher or hook | **Verified** (`main.rs:822-876`, no `CatchPanic`, no `set_hook`). |
-| 3 | 33 auth `expect`s | **Verified**: 32 DB acquire/query `expect`s plus `oauth_store.rs:110` (hashing). Lines listed in spec Context item 3. `provider_wiring.rs:123,129,170` are test helpers, `sessions.rs:468` is a comment. |
+| 3 | 33 auth `expect`s | **Verified**: 32 DB acquire/query `expect`s plus `oauth_store.rs:110` (hashing). Lines listed in spec Context item 3. `provider_wiring.rs:123,129,170` are test helpers, `sessions.rs:468` is a comment. A sweep of the rest of the server crate's non-test code for an `expect`/`unwrap` right after an `.await` found only `discord/fixtures.rs` (a `#[cfg(test)]` module) and `combat/save.rs:400` (an invariant checked by the query, not I/O), so FR-006 needs fixes only in `auth/`. |
 | 4 | GraphQL limits and bodies | **Verified, worse** (R1, R2). |
 | 5 | image default limits, sync decode | **Verified** (R6). |
 | 6 | lopdf recursion | **Verified**, plus two unbounded walks of our own, one of which loops forever on a reference cycle (R3). |
@@ -90,8 +90,9 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
 ## R2. Request bodies: the 50 MB limit is not applied
 
 - **Decision**: a `RequestBodyLimitLayer` (tower-http `limit` feature) on
-  every route at about 1 MB, raised to 50 MB only on routes that take
-  uploads (`/graphql` multipart, map import, the asset upload routes, sheet
+  every route, applied per route class and never nested (an outer 1 MB
+  `Limited` would cap an inner 50 MB route at 1 MB): about 1 MB on
+  ordinary routes, 50 MB only on routes that take uploads (`/graphql` multipart, map import, the asset upload routes, sheet
   files, upload tickets, worker routes that receive images). `/graphql`
   reads its body through a handler that picks the cap by content type
   (1 MB for JSON, 50 MB for multipart) and passes

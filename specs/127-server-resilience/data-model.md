@@ -86,7 +86,7 @@ with `failed_since` older than `stall_after`.
 
 ## ShutdownToken
 
-One per process (a `tokio_util::sync::CancellationToken` or a `watch`):
+One per process, a `tokio::sync::watch<bool>` (no new crate: `tokio-util` is only a dev-dependency of the server crate):
 cancelled on the signal; observed by `serve_upgraded`'s forwarder (sends
 1012), the supervisor (stops loops), and the startup database wait.
 

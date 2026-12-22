@@ -626,9 +626,10 @@ endpoint while healthy and after the gateway is lost.
 
 ### Measurable Outcomes
 
-- **SC-001**: In the release build, 100% of the panic, pool-exhaustion,
-  oversized-request and pathological-content tests end with the server
-  still serving a following ordinary request.
+- **SC-001**: 100% of the panic, pool-exhaustion, oversized-request and
+  pathological-content tests end with the server still serving a
+  following ordinary request; the panic cases and the oversized-request
+  cases are also run against a build with the release panic strategy.
 - **SC-002**: Zero `expect`/`unwrap` on database results remain in
   non-test auth code, and the lint keeps it at zero.
 - **SC-003**: Every operation the web app and assistant tools send passes
