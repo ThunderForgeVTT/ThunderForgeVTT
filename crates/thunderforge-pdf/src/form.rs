@@ -10,7 +10,9 @@
 //! about any game: a field is a name, a value and a box, in the same top-left
 //! coordinates a [`Rect`] always uses.
 
-use lopdf::{Dictionary, Object};
+use std::collections::HashSet;
+
+use lopdf::{Dictionary, Object, ObjectId};
 
 use crate::Rect;
 use crate::font::resolve;
@@ -160,19 +162,44 @@ fn field_of(
     })
 }
 
-fn text_of(document: &lopdf::Document, value: &Object) -> String {
+/// How deep a value's arrays are followed. A multi-select choice is one
+/// level; anything past this is not a value a person typed.
+const MAX_VALUE_DEPTH: usize = 32;
+
+/// A field value as text. Arrays past [`MAX_VALUE_DEPTH`] read as nothing,
+/// and a reference already followed is not followed again, so a value that
+/// contains itself (`5 0 obj [5 0 R]`) ends.
+pub(crate) fn text_of(document: &lopdf::Document, value: &Object) -> String {
+    text_at(document, value, 0, &mut HashSet::new())
+}
+
+fn text_at(
+    document: &lopdf::Document,
+    value: &Object,
+    depth: usize,
+    visited: &mut HashSet<ObjectId>,
+) -> String {
     match value {
         Object::String(bytes, _) => decode_text_string(bytes),
         Object::Name(name) => String::from_utf8_lossy(name).into_owned(),
         Object::Integer(i) => i.to_string(),
         Object::Real(r) => r.to_string(),
+        Object::Array(_) if depth >= MAX_VALUE_DEPTH => String::new(),
         // A multi-select choice field.
-        Object::Array(items) => items
-            .iter()
-            .filter_map(|item| resolve(document, item))
-            .map(|item| text_of(document, item))
-            .collect::<Vec<_>>()
-            .join(", "),
+        Object::Array(items) => {
+            let mut parts = Vec::new();
+            for item in items {
+                if let Object::Reference(id) = item
+                    && !visited.insert(*id)
+                {
+                    continue;
+                }
+                if let Some(item) = resolve(document, item) {
+                    parts.push(text_at(document, item, depth + 1, visited));
+                }
+            }
+            parts.join(", ")
+        }
         _ => String::new(),
     }
 }

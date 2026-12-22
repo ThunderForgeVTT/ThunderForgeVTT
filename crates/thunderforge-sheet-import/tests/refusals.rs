@@ -39,6 +39,10 @@ fn each_refusal_has_its_code() {
             "SHEET_UNREADABLE",
         ),
         (
+            ReadError::Pdf(PdfError::TooDeeplyNested),
+            "SHEET_UNREADABLE",
+        ),
+        (
             ReadError::Page {
                 page: 1,
                 reason: "no ability scores".into(),
@@ -71,6 +75,12 @@ fn each_refusal_is_a_sentence_a_player_can_act_on() {
         limit: 20,
     }));
     assert!(pages.contains("21") && pages.contains("20"), "{pages}");
+
+    let (_, nested) = refusal(ReadError::Pdf(PdfError::TooDeeplyNested));
+    assert_eq!(
+        nested,
+        "This PDF nests deeper than 64 levels and can't be read."
+    );
 
     let (_, page) = refusal(ReadError::Page {
         page: 3,

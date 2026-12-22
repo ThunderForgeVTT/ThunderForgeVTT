@@ -54,7 +54,9 @@ impl ReadError {
             ReadError::Pdf(PdfError::Encrypted) => "SHEET_ENCRYPTED",
             ReadError::Pdf(PdfError::TooLarge { .. }) => "SHEET_TOO_LARGE",
             ReadError::Pdf(PdfError::TooManyPages { .. }) => "SHEET_TOO_MANY_PAGES",
-            ReadError::Pdf(PdfError::Unreadable(_) | PdfError::Page { .. })
+            ReadError::Pdf(
+                PdfError::Unreadable(_) | PdfError::Page { .. } | PdfError::TooDeeplyNested,
+            )
             | ReadError::Page { .. } => "SHEET_UNREADABLE",
             ReadError::NotRecognised(_) => "SHEET_NOT_RECOGNISED",
         }
@@ -74,6 +76,9 @@ impl ReadError {
             ReadError::Pdf(PdfError::TooManyPages { pages, limit }) => {
                 format!("The file has {pages} pages, and a character sheet has at most {limit}.")
             }
+            // Spec 127: the pdf crate's own sentence, "This PDF nests deeper
+            // than 64 levels and can't be read."
+            ReadError::Pdf(error @ PdfError::TooDeeplyNested) => error.to_string(),
             ReadError::Pdf(PdfError::Unreadable(_)) => {
                 "The file could not be read as a PDF.".into()
             }

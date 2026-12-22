@@ -27,6 +27,7 @@
 mod cmap;
 mod content;
 mod font;
+mod nesting;
 mod page;
 mod repair;
 mod text;
@@ -35,11 +36,15 @@ mod text;
 #[path = "bounds_tests.rs"]
 mod bounds_tests;
 #[cfg(test)]
+#[path = "nesting_tests.rs"]
+mod nesting_tests;
+#[cfg(test)]
 mod test_pdf;
 
 pub use cmap::ToUnicode;
 pub use content::{Operand, Operation, operations};
 pub use font::{FontInfo, FontMap};
+pub(crate) use nesting::nesting_exceeds;
 pub use page::{Page, PageGeometry, pages};
 pub use text::{TextRun, TextState, runs_on_page};
 
@@ -63,7 +68,16 @@ pub enum PdfError {
     /// The document has more pages than the caller allows. Checked once the
     /// page tree is known and before any page's content is read.
     TooManyPages { pages: u32, limit: u32 },
+    /// The document nests arrays and dictionaries deeper than
+    /// [`MAX_NESTING`]. Checked on the raw bytes before parsing, because the
+    /// parser recurses once per level and a hostile file can nest deep enough
+    /// to overflow the stack (spec 127 R3).
+    TooDeeplyNested,
 }
+
+/// How deep `[` and `<<` may nest in a document a person hands over. Real
+/// documents nest a handful of levels; a page tree or an outline a few more.
+pub const MAX_NESTING: usize = 64;
 
 impl std::fmt::Display for PdfError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -82,6 +96,10 @@ impl std::fmt::Display for PdfError {
                     "the document has {pages} pages, over the limit of {limit}"
                 )
             }
+            PdfError::TooDeeplyNested => write!(
+                f,
+                "This PDF nests deeper than {MAX_NESTING} levels and can't be read."
+            ),
         }
     }
 }
@@ -152,14 +170,18 @@ impl Document {
 
     /// Open a PDF a person handed over, within `limits`.
     ///
-    /// The size is checked before parsing, encryption and the page count as
-    /// soon as the document opens, and no page's content is read here.
+    /// The size and the nesting depth ([`MAX_NESTING`]) are checked before
+    /// parsing, encryption and the page count as soon as the document opens,
+    /// and no page's content is read here.
     pub fn from_bytes_bounded(bytes: &[u8], limits: Limits) -> Result<Self, PdfError> {
         if bytes.len() > limits.max_bytes {
             return Err(PdfError::TooLarge {
                 bytes: bytes.len(),
                 limit: limits.max_bytes,
             });
+        }
+        if nesting_exceeds(bytes, MAX_NESTING) {
+            return Err(PdfError::TooDeeplyNested);
         }
         let document = Self::from_bytes(bytes)?;
         if document.inner.is_encrypted() {

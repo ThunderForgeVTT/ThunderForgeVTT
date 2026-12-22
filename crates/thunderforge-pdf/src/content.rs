@@ -37,13 +37,28 @@ pub struct Operation {
     pub operands: Vec<Operand>,
 }
 
-fn operand_of(object: &Object) -> Operand {
+/// How deep a `TJ` operand's arrays are followed. Real ones are one level.
+const MAX_OPERAND_DEPTH: usize = 32;
+
+/// An operand, with arrays past [`MAX_OPERAND_DEPTH`] read as
+/// [`Operand::Other`] rather than recursed into.
+pub(crate) fn operand_of(object: &Object) -> Operand {
+    operand_at(object, 0)
+}
+
+fn operand_at(object: &Object, depth: usize) -> Operand {
     match object {
         Object::Integer(i) => Operand::Number(*i as f64),
         Object::Real(r) => Operand::Number(*r as f64),
         Object::String(bytes, _) => Operand::Bytes(bytes.clone()),
         Object::Name(name) => Operand::Name(String::from_utf8_lossy(name).into_owned()),
-        Object::Array(items) => Operand::Array(items.iter().map(operand_of).collect()),
+        Object::Array(_) if depth >= MAX_OPERAND_DEPTH => Operand::Other,
+        Object::Array(items) => Operand::Array(
+            items
+                .iter()
+                .map(|item| operand_at(item, depth + 1))
+                .collect(),
+        ),
         _ => Operand::Other,
     }
 }
@@ -54,10 +69,17 @@ fn operand_of(object: &Object) -> Operand {
 /// error. In a library of scraped books that case is common — a cover page
 /// that is one big image, a page whose stream uses a filter this build does
 /// not have — and a single unreadable page must not cost the whole book.
+///
+/// A stream nesting deeper than [`crate::MAX_NESTING`] yields nothing too,
+/// checked before lopdf tokenises it: its parser recurses once per level,
+/// and the file-level scan cannot see inside a compressed stream.
 pub fn operations(document: &Document, page_id: (u32, u16)) -> Vec<Operation> {
     let Ok(data) = document.get_page_content(page_id) else {
         return Vec::new();
     };
+    if crate::nesting::content_nesting_exceeds(&data, crate::MAX_NESTING) {
+        return Vec::new();
+    }
     let Ok(content) = Content::decode(&data) else {
         return Vec::new();
     };
