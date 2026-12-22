@@ -67,23 +67,33 @@ export function WorldDiscordMembership({
   const [limits, setLimits] = useState<DiscordRoleLimits | null>(null);
   const [invites, setInvites] = useState<DiscordInviteSent[]>([]);
 
-  const reload = useCallback(async () => {
-    try {
-      const [found, sent] = await Promise.all([
+  const load = useCallback(
+    (isCurrent: () => boolean = () => true) =>
+      Promise.all([
         fetchDiscordRoleLimits(worldId),
         fetchDiscordInvites(worldId),
-      ]);
-      setLimits(found);
-      setInvites(sent);
-      setError(null);
-    } catch (e) {
-      setError(message(e));
-    }
-  }, [worldId]);
+      ]).then(
+        ([found, sent]) => {
+          if (!isCurrent()) return;
+          setLimits(found);
+          setInvites(sent);
+          setError(null);
+        },
+        (e: unknown) => {
+          if (isCurrent()) setError(message(e));
+        },
+      ),
+    [worldId],
+  );
+  const reload = useCallback(() => void load(), [load]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    let current = true;
+    void load(() => current);
+    return () => {
+      current = false;
+    };
+  }, [load]);
 
   return (
     <div className="grid gap-5" data-testid="discord-membership">
@@ -94,16 +104,12 @@ export function WorldDiscordMembership({
         onLimits={setLimits}
         onError={setError}
       />
-      <InviteForm
-        worldId={worldId}
-        onSent={() => void reload()}
-        onError={setError}
-      />
+      <InviteForm worldId={worldId} onSent={reload} onError={setError} />
       <InvitesSent
         worldId={worldId}
         invites={invites}
         limits={limits}
-        onChanged={() => void reload()}
+        onChanged={reload}
         onError={setError}
       />
       {error ? (
