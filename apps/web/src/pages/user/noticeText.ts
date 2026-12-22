@@ -129,6 +129,31 @@ export function noticeText(notice: AccountNotice): string {
         `the report. Only a report lets an administrator read a description.`
       );
     }
+    case "shared_request_waiting": {
+      const asker =
+        typeof payload.askerName === "string" && payload.askerName
+          ? payload.askerName
+          : "A member";
+      const world =
+        typeof payload.worldName === "string" && payload.worldName
+          ? ` in ${payload.worldName}`
+          : "";
+      return (
+        `${asker} asked your generator for a picture${world}. It waits for ` +
+        `you under “Waiting for you” on your Connections page.`
+      );
+    }
+    case "share_stopped": {
+      const world =
+        typeof payload.worldName === "string" && payload.worldName
+          ? payload.worldName
+          : "a world";
+      const how =
+        payload.reason === "sharing_turned_off"
+          ? "turned sharing off there"
+          : "stopped it";
+      return `Your generator is no longer shared with ${world}: the Game Master ${how}.`;
+    }
     default:
       return "A notice about your account.";
   }

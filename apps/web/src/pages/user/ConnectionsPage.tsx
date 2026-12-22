@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 import { Link, useLocation } from "react-router-dom";
 import { SEO } from "@/components/seo/SEO";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Container } from "@thunderforge/ui/container/Container.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useFeatureFlags } from "@/hooks/useFeatureFlag";
+import { FEATURE_CONNECTION_SHARING } from "@/api/featureFlags";
 import type { SeoConfig } from "@/types/seo";
 import {
   CONNECTION_GROUPS,
@@ -25,6 +34,11 @@ export const connectionsPageSeo: SeoConfig = {
   canonicalPath: "/settings/connections",
   noindex: true,
 };
+
+/** Spec 125 US2: requests waiting for the person's decision, while any. */
+const WaitingForYouSection = lazy(
+  retryImport(() => import("./connections/WaitingForYouSection")),
+);
 
 type Statuses = Readonly<Record<string, ConnectionStatus | null>>;
 
@@ -103,6 +117,12 @@ export function ConnectionsPage() {
             </p>
           ) : null}
 
+          {flags[FEATURE_CONNECTION_SHARING] === true ? (
+            <Suspense fallback={null}>
+              <WaitingForYouSection />
+            </Suspense>
+          ) : null}
+
           {!known ? (
             <Loader label="Loading connections" />
           ) : groups.length === 0 ? (
@@ -141,6 +161,7 @@ export function ConnectionsPage() {
                           kind={kind}
                           status={statuses[kind.anchor]}
                           onReport={onReport}
+                          sharingOn={flags[FEATURE_CONNECTION_SHARING] === true}
                         />
                       ))}
                     </div>

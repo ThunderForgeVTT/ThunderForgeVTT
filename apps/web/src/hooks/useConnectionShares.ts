@@ -13,9 +13,12 @@ import {
   fetchMyConnectionShares,
   fetchShareableWorlds,
   shareConnection,
+  stopConnectionShare,
+  updateConnectionShare,
   type ConnectionShare,
+  type ConnectionShareRules,
   type ShareConnectionInput,
-  type WorldSummary,
+  type ShareableWorld,
 } from "@/api/connectionSharing";
 
 export const CONNECTION_SHARES_POLL_MS = 10_000;
@@ -26,7 +29,13 @@ export interface UseConnectionSharesResult {
   refetch: () => Promise<void>;
   share: (input: ShareConnectionInput) => Promise<ConnectionShare>;
   /** Asked for on first use, by the share dialog. */
-  loadWorlds: () => Promise<WorldSummary[]>;
+  loadWorlds: () => Promise<ShareableWorld[]>;
+  /** Spec 125 US3/US4: change a share's rules, pause or resume it. */
+  update: (
+    shareId: string,
+    change: { rules?: ConnectionShareRules; paused?: boolean },
+  ) => Promise<ConnectionShare>;
+  stop: (shareId: string) => Promise<void>;
 }
 
 export function useConnectionShares(
@@ -78,5 +87,33 @@ export function useConnectionShares(
     [refetch],
   );
 
-  return { shares, error, refetch, share, loadWorlds: fetchShareableWorlds };
+  const update = useCallback(
+    async (
+      shareId: string,
+      change: { rules?: ConnectionShareRules; paused?: boolean },
+    ) => {
+      const changed = await updateConnectionShare(shareId, change);
+      await refetch();
+      return changed;
+    },
+    [refetch],
+  );
+
+  const stop = useCallback(
+    async (shareId: string) => {
+      await stopConnectionShare(shareId);
+      await refetch();
+    },
+    [refetch],
+  );
+
+  return {
+    shares,
+    error,
+    refetch,
+    share,
+    loadWorlds: fetchShareableWorlds,
+    update,
+    stop,
+  };
 }

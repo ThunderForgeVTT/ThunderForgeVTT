@@ -4,23 +4,17 @@ import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
-import { FEATURE_CONNECTION_SHARING } from "@/api/featureFlags";
+import type { ConnectionShare } from "@/api/connectionSharing";
 import { useConnectionShares } from "@/hooks/useConnectionShares";
-import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useLocalAiKeys } from "@/hooks/useLocalAiKeys";
 import { leaveOutLabel } from "@/components/images/promptGuidance";
 import { ConnectionSharesList } from "./ConnectionSharesList";
-import { CONNECTION_KINDS } from "./kinds";
+import { useShareable } from "./shareable";
 import { useReportConnection } from "./useReportConnection";
 
 const ShareConnectionDialog = lazy(
   retryImport(() => import("./ShareConnectionDialog")),
 );
-
-/** Spec 125 (FR-040): how this kind is shared, from its declaration. */
-const SHAREABLE = CONNECTION_KINDS.find(
-  (kind) => kind.anchor === "local-ai",
-)?.shareable;
 
 const GUIDE_URL =
   "https://github.com/mbround18/ThunderForgeVTT/blob/main/docs/guides/local-ai-suite.md";
@@ -48,12 +42,15 @@ export function LocalAiSuitesSection() {
   const [secret, setSecret] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
-  const sharingOn = useFeatureFlag(FEATURE_CONNECTION_SHARING);
-  const canShare = sharingOn && SHAREABLE !== undefined;
+  // Spec 125 (FR-040): how this kind is shared, from its declaration,
+  // handed down by its card while sharing is on.
+  const SHAREABLE = useShareable();
+  const canShare = SHAREABLE !== undefined;
   const sharing = useConnectionShares(canShare);
   const [sharingKey, setSharingKey] = useState<{
     id: string;
     name: string;
+    editing?: ConnectionShare;
   } | null>(null);
 
   // US9 (FR-134, FR-135): a paired generator is connected whether or not
@@ -263,6 +260,13 @@ export function LocalAiSuitesSection() {
                     share.connectionId === key.id &&
                     share.kind === SHAREABLE?.kind,
                 )}
+                onEdit={(share) =>
+                  setSharingKey({ id: key.id, name: key.name, editing: share })
+                }
+                onPause={(share, paused) =>
+                  sharing.update(share.id, { paused })
+                }
+                onStop={(share) => sharing.stop(share.id)}
               />
             </div>
           ) : null}
@@ -280,6 +284,8 @@ export function LocalAiSuitesSection() {
             connectionName={sharingKey.name}
             loadWorlds={sharing.loadWorlds}
             onShare={sharing.share}
+            editing={sharingKey.editing ?? null}
+            onUpdate={(shareId, rules) => sharing.update(shareId, { rules })}
           />
         </Suspense>
       ) : null}

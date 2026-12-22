@@ -4,6 +4,7 @@ import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { LazyBoundary } from "@thunderforge/ui/lazy-boundary/LazyBoundary.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type { ConnectionKind, Holding } from "./kinds";
+import { ShareableContext } from "./shareable";
 import {
   ConnectionReportContext,
   type ConnectionState,
@@ -73,16 +74,24 @@ export function focusTarget(id: string): void {
  * Spec 118 US9: one kind on the Connections page. Its heading, status and
  * one primary action, what it keeps for the person, and its panel. The
  * panel reports the status (`useReportConnection`); this draws it.
+ *
+ * Spec 125 US6: while sharing is on, a kind that declares `shareable` says
+ * so here, and its panel is handed the declaration (`useShareable`), which
+ * is what turns on its per-connection share controls.
  */
 export function ConnectionCard({
   kind,
   status,
   onReport,
+  sharingOn = false,
 }: {
   kind: ConnectionKind;
   status: ConnectionStatus | null | undefined;
   onReport: (anchor: string, status: ConnectionStatus | null) => void;
+  /** Spec 125: the instance's `feature.connection_sharing`. */
+  sharingOn?: boolean;
 }) {
+  const shareable = sharingOn ? kind.shareable : undefined;
   const { Section, anchor } = kind;
   const report = useCallback(
     (next: ConnectionStatus | null) => onReport(anchor, next),
@@ -151,14 +160,25 @@ export function ConnectionCard({
             ))}
           </ul>
         </div>
+        {shareable ? (
+          <p
+            className="max-w-[65ch] text-sm text-muted-foreground"
+            data-testid={`connections-shareable-${anchor}`}
+          >
+            You can share each one with a world you belong to, under your own
+            rules, and stop at any time.
+          </p>
+        ) : null}
       </header>
       <ConnectionReportContext.Provider value={report}>
-        <LazyBoundary
-          what={kind.title}
-          fallback={<p className="text-muted-foreground">Loading…</p>}
-        >
-          <Section />
-        </LazyBoundary>
+        <ShareableContext.Provider value={shareable}>
+          <LazyBoundary
+            what={kind.title}
+            fallback={<p className="text-muted-foreground">Loading…</p>}
+          >
+            <Section />
+          </LazyBoundary>
+        </ShareableContext.Provider>
       </ConnectionReportContext.Provider>
     </section>
   );

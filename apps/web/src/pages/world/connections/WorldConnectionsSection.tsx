@@ -69,7 +69,13 @@ const SharedGeneratorsCard = lazy(
   retryImport(() => import("./SharedGeneratorsCard")),
 );
 
-function SharedGeneratorsSection({ worldId }: { worldId: string }) {
+function SharedGeneratorsSection({
+  worldId,
+  isGm = false,
+}: {
+  worldId: string;
+  isGm?: boolean;
+}) {
   return (
     <ConnectionSection
       anchor={CONNECTIONS_ANCHORS.sharedGenerators}
@@ -77,7 +83,7 @@ function SharedGeneratorsSection({ worldId }: { worldId: string }) {
       description="Image generators members share with this world, and how each stands for you now."
     >
       <Suspense fallback={<Loader label="Loading shared generators" />}>
-        <SharedGeneratorsCard worldId={worldId} />
+        <SharedGeneratorsCard worldId={worldId} isGm={isGm} />
       </Suspense>
     </ConnectionSection>
   );
@@ -149,7 +155,7 @@ export function WorldConnectionsSection({ worldId }: { worldId: string }) {
         </ConnectionSection>
       ) : null}
 
-      {sharingOpen ? <SharedGeneratorsSection worldId={worldId} /> : null}
+      {sharingOpen ? <SharedGeneratorsSection worldId={worldId} isGm /> : null}
 
       <ConnectionSection
         anchor={CONNECTIONS_ANCHORS.authoringTools}

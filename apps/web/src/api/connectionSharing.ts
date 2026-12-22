@@ -148,8 +148,15 @@ export async function fetchWorldConnectionShares(
   return data.worldConnectionShares;
 }
 
-/** The worlds a person may share with: every world they belong to, by name. */
-export async function fetchShareableWorlds(): Promise<WorldSummary[]> {
+/** A world a person belongs to, and whether its Game Master lets members
+ * share generators with it (FR-030). */
+export interface ShareableWorld extends WorldSummary {
+  sharingAllowed: boolean;
+}
+
+/** The worlds a person may share with: every world they belong to, by name,
+ * each saying whether sharing is allowed there. */
+export async function fetchShareableWorlds(): Promise<ShareableWorld[]> {
   const data = await postGraphQL<{
     myWorldsWithRole: { world: WorldSummary }[];
   }>(
@@ -157,5 +164,128 @@ export async function fetchShareableWorlds(): Promise<WorldSummary[]> {
       myWorldsWithRole { world { id name } }
     }`,
   );
-  return data.myWorldsWithRole.map((entry) => entry.world);
+  const worlds = data.myWorldsWithRole.map((entry) => entry.world);
+  return Promise.all(
+    worlds.map(async (world) => {
+      try {
+        const sharing = await fetchWorldConnectionShares(world.id);
+        return { ...world, sharingAllowed: sharing.allowed };
+      } catch {
+        return { ...world, sharingAllowed: false };
+      }
+    }),
+  );
+}
+
+/** Spec 125 US2: a request waiting for the sharer's decision. The only
+ * place the sharer sees an asker's description (FR-050). */
+export interface PendingSharedRequest {
+  id: string;
+  world: WorldSummary;
+  askerName: string;
+  target: { kind: ImageGenerationTargetKind; id: string; role: string | null };
+  targetLabel: string;
+  prompt: string;
+  negativePrompt: string;
+  createdAt: string;
+  lapsesAt: string;
+}
+
+const SUMMARY = `id askerName targetKind state approval createdAt`;
+
+export async function updateConnectionShare(
+  shareId: string,
+  change: { rules?: ConnectionShareRules; paused?: boolean },
+): Promise<ConnectionShare> {
+  const data = await postGraphQL<{ updateConnectionShare: ConnectionShare }>(
+    `mutation UpdateConnectionShare($shareId: UUID!, $rules: ConnectionShareRulesInput, $paused: Boolean) {
+      updateConnectionShare(shareId: $shareId, rules: $rules, paused: $paused) { ${SHARE} }
+    }`,
+    { shareId, rules: change.rules ?? null, paused: change.paused ?? null },
+  );
+  return data.updateConnectionShare;
+}
+
+export async function stopConnectionShare(shareId: string): Promise<boolean> {
+  const data = await postGraphQL<{ stopConnectionShare: boolean }>(
+    `mutation StopConnectionShare($shareId: UUID!) {
+      stopConnectionShare(shareId: $shareId)
+    }`,
+    { shareId },
+  );
+  return data.stopConnectionShare;
+}
+
+/** A Game Master stops a member's share with their world. */
+export async function stopWorldConnectionShare(
+  shareId: string,
+): Promise<boolean> {
+  const data = await postGraphQL<{ stopWorldConnectionShare: boolean }>(
+    `mutation StopWorldConnectionShare($shareId: UUID!) {
+      stopWorldConnectionShare(shareId: $shareId)
+    }`,
+    { shareId },
+  );
+  return data.stopWorldConnectionShare;
+}
+
+/** A Game Master decides whether members share generators with the world. */
+export async function setWorldConnectionSharing(
+  worldId: string,
+  allowed: boolean,
+): Promise<boolean> {
+  const data = await postGraphQL<{
+    setWorldConnectionSharing: { allowed: boolean };
+  }>(
+    `mutation SetWorldConnectionSharing($worldId: UUID!, $allowed: Boolean!) {
+      setWorldConnectionSharing(worldId: $worldId, allowed: $allowed) { allowed }
+    }`,
+    { worldId, allowed },
+  );
+  return data.setWorldConnectionSharing.allowed;
+}
+
+export async function fetchPendingSharedRequests(): Promise<
+  PendingSharedRequest[]
+> {
+  const data = await postGraphQL<{
+    pendingSharedRequests: PendingSharedRequest[];
+  }>(
+    `query PendingSharedRequests {
+      pendingSharedRequests {
+        id world { id name } askerName target { kind id role } targetLabel
+        prompt negativePrompt createdAt lapsesAt
+      }
+    }`,
+  );
+  return data.pendingSharedRequests;
+}
+
+export async function approveSharedRequest(
+  sharedRequestId: string,
+): Promise<SharedRequestSummary> {
+  const data = await postGraphQL<{
+    approveSharedRequest: SharedRequestSummary;
+  }>(
+    `mutation ApproveSharedRequest($sharedRequestId: UUID!) {
+      approveSharedRequest(sharedRequestId: $sharedRequestId) { ${SUMMARY} }
+    }`,
+    { sharedRequestId },
+  );
+  return data.approveSharedRequest;
+}
+
+export async function declineSharedRequest(
+  sharedRequestId: string,
+  reason: string | null,
+): Promise<SharedRequestSummary> {
+  const data = await postGraphQL<{
+    declineSharedRequest: SharedRequestSummary;
+  }>(
+    `mutation DeclineSharedRequest($sharedRequestId: UUID!, $reason: String) {
+      declineSharedRequest(sharedRequestId: $sharedRequestId, reason: $reason) { ${SUMMARY} }
+    }`,
+    { sharedRequestId, reason },
+  );
+  return data.declineSharedRequest;
 }

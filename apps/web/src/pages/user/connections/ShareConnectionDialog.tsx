@@ -12,19 +12,22 @@ import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import {
   DEFAULT_SHARE_RULES,
+  type ConnectionShare,
   type ConnectionShareRules,
   type ShareConnectionInput,
   type ShareRunMode,
   type ShareTargets,
   type ShareableKind,
-  type WorldSummary,
+  type ShareableWorld,
 } from "@/api/connectionSharing";
 import { TARGET_WORDS } from "./shareWords";
 
 /**
  * Spec 125 (contracts/ui.md): share one connection with a world. Defaults:
  * run at once, no daily limit, their own characters' portraits and tokens,
- * your own pictures first.
+ * your own pictures first. Given `editing`, it changes that share's rules
+ * instead (its world fixed). A world whose Game Master turned sharing off
+ * is listed, disabled, saying so.
  */
 export interface ShareConnectionDialogProps {
   open: boolean;
@@ -32,9 +35,14 @@ export interface ShareConnectionDialogProps {
   kind: ShareableKind;
   connectionId: string;
   connectionName: string;
-  loadWorlds: () => Promise<WorldSummary[]>;
+  loadWorlds: () => Promise<ShareableWorld[]>;
   onShare: (input: ShareConnectionInput) => Promise<unknown>;
+  /** The share whose rules are being changed. */
+  editing?: ConnectionShare | null;
+  onUpdate?: (shareId: string, rules: ConnectionShareRules) => Promise<unknown>;
 }
+
+export const SHARING_OFF_WORDS = "The Game Master turned sharing off here";
 
 const RUN_MODES: { value: ShareRunMode; label: string }[] = [
   { value: "AT_ONCE", label: "Run at once" },
@@ -51,22 +59,30 @@ export function ShareConnectionDialog({
   connectionName,
   loadWorlds,
   onShare,
+  editing,
+  onUpdate,
 }: ShareConnectionDialogProps) {
-  const [worlds, setWorlds] = useState<WorldSummary[] | null>(null);
+  const [worlds, setWorlds] = useState<ShareableWorld[] | null>(null);
   const [worldId, setWorldId] = useState("");
-  const [rules, setRules] = useState<ConnectionShareRules>(DEFAULT_SHARE_RULES);
-  const [cap, setCap] = useState("");
+  const [rules, setRules] = useState<ConnectionShareRules>(
+    editing?.rules ?? DEFAULT_SHARE_RULES,
+  );
+  const [cap, setCap] = useState(
+    editing?.rules.dailyCap != null ? String(editing.rules.dailyCap) : "",
+  );
   const [refusal, setRefusal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || editing) return;
     let live = true;
     loadWorlds()
       .then((found) => {
         if (!live) return;
         setWorlds(found);
-        setWorldId((current) => current || found[0]?.id || "");
+        setWorldId(
+          (current) => current || found.find((w) => w.sharingAllowed)?.id || "",
+        );
       })
       .catch((e: unknown) => {
         if (live) setRefusal(e instanceof Error ? e.message : String(e));
@@ -74,7 +90,7 @@ export function ShareConnectionDialog({
     return () => {
       live = false;
     };
-  }, [open, loadWorlds]);
+  }, [open, loadWorlds, editing]);
 
   const capValue = cap.trim() === "" ? null : Number(cap);
   const capValid =
@@ -84,12 +100,16 @@ export function ShareConnectionDialog({
     setRefusal(null);
     setBusy(true);
     try {
-      await onShare({
-        kind,
-        connectionId,
-        worldId,
-        rules: { ...rules, dailyCap: capValue },
-      });
+      if (editing && onUpdate) {
+        await onUpdate(editing.id, { ...rules, dailyCap: capValue });
+      } else {
+        await onShare({
+          kind,
+          connectionId,
+          worldId,
+          rules: { ...rules, dailyCap: capValue },
+        });
+      }
       onOpenChange(false);
     } catch (e) {
       setRefusal(e instanceof Error ? e.message : String(e));
@@ -102,7 +122,11 @@ export function ShareConnectionDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="share-connection-dialog">
         <DialogHeader>
-          <DialogTitle>Share {connectionName} with a world</DialogTitle>
+          <DialogTitle>
+            {editing
+              ? `Change how ${connectionName} is shared with ${editing.world.name}`
+              : `Share ${connectionName} with a world`}
+          </DialogTitle>
           <DialogDescription>
             Members of the world can make pictures on it. Each request sends its
             description to your computer; you never see their pictures.
@@ -110,27 +134,43 @@ export function ShareConnectionDialog({
         </DialogHeader>
 
         <div className="grid gap-4">
-          <div className="grid gap-1">
-            <Label htmlFor="share-connection-world">World</Label>
-            <select
-              id="share-connection-world"
-              data-testid="share-connection-world"
-              className="h-9 rounded-lg border border-input bg-transparent px-2 text-sm"
-              value={worldId}
-              disabled={worlds === null}
-              onChange={(e) => setWorldId(e.target.value)}
-            >
-              {worlds === null ? <option value="">Loading…</option> : null}
-              {worlds?.length === 0 ? (
-                <option value="">You belong to no world yet</option>
+          {editing ? null : (
+            <div className="grid gap-1">
+              <Label htmlFor="share-connection-world">World</Label>
+              <select
+                id="share-connection-world"
+                data-testid="share-connection-world"
+                className="h-9 rounded-lg border border-input bg-transparent px-2 text-sm"
+                value={worldId}
+                disabled={worlds === null}
+                onChange={(e) => setWorldId(e.target.value)}
+              >
+                {worlds === null ? <option value="">Loading…</option> : null}
+                {worlds?.length === 0 ? (
+                  <option value="">You belong to no world yet</option>
+                ) : null}
+                {worlds?.map((world) => (
+                  <option
+                    key={world.id}
+                    value={world.id}
+                    disabled={!world.sharingAllowed}
+                  >
+                    {world.sharingAllowed
+                      ? world.name
+                      : `${world.name} — ${SHARING_OFF_WORDS}`}
+                  </option>
+                ))}
+              </select>
+              {worlds?.some((w) => !w.sharingAllowed) ? (
+                <p
+                  className="text-xs text-muted-foreground"
+                  data-testid="share-connection-worlds-off"
+                >
+                  Worlds marked “{SHARING_OFF_WORDS}” cannot be chosen.
+                </p>
               ) : null}
-              {worlds?.map((world) => (
-                <option key={world.id} value={world.id}>
-                  {world.name}
-                </option>
-              ))}
-            </select>
-          </div>
+            </div>
+          )}
 
           <fieldset className="grid gap-1">
             <legend className="mb-1 text-sm font-medium">Requests</legend>
@@ -210,11 +250,11 @@ export function ShareConnectionDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy || worldId === "" || !capValid}
+            disabled={busy || (!editing && worldId === "") || !capValid}
             onClick={() => void submit()}
             data-testid="share-connection-submit"
           >
-            Share
+            {editing ? "Save" : "Share"}
           </Button>
         </DialogFooter>
       </DialogContent>

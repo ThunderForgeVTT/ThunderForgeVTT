@@ -67,3 +67,41 @@ describe("spec 124 US5: the person is told their description was read", () => {
     expect(text).toContain("Only a report");
   });
 });
+
+describe("spec 125: the sharer is told", () => {
+  it("says who asked their generator, and where", () => {
+    const text = noticeText(
+      notice("shared_request_waiting", {
+        worldName: "Emberfall",
+        askerName: "Bea",
+      }),
+    );
+    expect(text).toContain(
+      "Bea asked your generator for a picture in Emberfall.",
+    );
+    expect(text).toContain("Waiting for you");
+  });
+
+  it("says the Game Master stopped the share, or turned sharing off", () => {
+    expect(
+      noticeText(
+        notice("share_stopped", {
+          worldName: "Emberfall",
+          reason: "stopped_by_gm",
+        }),
+      ),
+    ).toBe(
+      "Your generator is no longer shared with Emberfall: the Game Master stopped it.",
+    );
+    expect(
+      noticeText(
+        notice("share_stopped", {
+          worldName: "Emberfall",
+          reason: "sharing_turned_off",
+        }),
+      ),
+    ).toBe(
+      "Your generator is no longer shared with Emberfall: the Game Master turned sharing off there.",
+    );
+  });
+});
