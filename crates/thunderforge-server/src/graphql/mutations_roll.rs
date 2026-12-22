@@ -161,6 +161,10 @@ where
         + Send
         + 'static,
 {
+    // The caller's text is bounded before any work is done for it.
+    thunderforge_dice::check_formula_length(&input.formula)
+        .map_err(|e| Error::new(formula_error_message(&e)))?;
+
     let mut conn = crate::db::acquire(&state.pg)
         .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
@@ -550,3 +554,7 @@ mod tests;
 #[cfg(test)]
 #[path = "mutations_roll_speaker_tests.rs"]
 mod speaker_tests;
+
+#[cfg(test)]
+#[path = "mutations_roll_limits_tests.rs"]
+mod limits_tests;

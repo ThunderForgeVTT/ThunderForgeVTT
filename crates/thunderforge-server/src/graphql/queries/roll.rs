@@ -420,7 +420,7 @@ pub async fn world_rolls_impl(
 /// Pure parse-only check — no evaluation, no RNG, no persistence
 /// (contracts/graphql-roll.md).
 pub fn validate_dice_formula_impl(formula: &str) -> bool {
-    DiceFormula::parse(formula).is_ok()
+    thunderforge_dice::check_formula_length(formula).is_ok() && DiceFormula::parse(formula).is_ok()
 }
 
 #[derive(Default)]
@@ -529,6 +529,19 @@ mod tests {
     fn validate_dice_formula_accepts_well_formed_and_rejects_malformed() {
         assert!(validate_dice_formula_impl("1d20 + STAT + MODIFIERS"));
         assert!(!validate_dice_formula_impl("1d20 +"));
+    }
+
+    #[test]
+    fn validate_dice_formula_refuses_overlong_and_deep_formulas() {
+        assert!(!validate_dice_formula_impl(&format!(
+            "1d20{}",
+            " ".repeat(2_000)
+        )));
+        assert!(!validate_dice_formula_impl(&format!(
+            "{}1d6{}",
+            "(".repeat(400),
+            ")".repeat(400)
+        )));
     }
 
     #[tokio::test]
