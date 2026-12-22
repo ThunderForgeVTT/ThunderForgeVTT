@@ -95,6 +95,31 @@ impl Db {
         &self.pool
     }
 
+    /// For tests that never reach the database: a pool to a port nothing
+    /// listens on, which fails fast whenever it is asked.
+    #[cfg(test)]
+    pub(crate) fn unreachable() -> Self {
+        Self {
+            pool: PgPoolOptions::new()
+                .max_connections(1)
+                .min_connections(0)
+                .acquire_timeout(Duration::from_millis(200))
+                .connect_lazy_with(unreachable_options()),
+        }
+    }
+}
+
+/// Where no database listens (tests).
+#[cfg(test)]
+pub(crate) fn unreachable_options() -> PgConnectOptions {
+    PgConnectOptions::new()
+        .host("127.0.0.1")
+        .port(1)
+        .username("nobody")
+        .database("nowhere")
+}
+
+impl Db {
     /// Write a request and wake the server. A retried interaction writes
     /// nothing.
     pub async fn ask(&self, request: &NewRequest) -> Result<Asked, sqlx::Error> {

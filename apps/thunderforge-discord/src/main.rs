@@ -5,6 +5,12 @@
 //! or the process is told to stop (Ctrl-C or SIGTERM). Configuration is flags
 //! or environment; the bot token is read only here (FR-003).
 //!
+//! Spec 127 US8: it exits with success only after a requested stop; Discord
+//! closing on its own exits with failure, so the companion is restarted. It
+//! answers `GET /healthz` on `--health-port` (`DISCORD_HEALTH_PORT`, 8081):
+//! 200 when the gateway is connected and the database answers, 503
+//! otherwise, body `{"gateway":bool,"database":bool}`.
+//!
 //! Telemetry: counters only, under the service name `thunderforge-discord`,
 //! on by default like the server's (Constitution VII). `TELEMETRY=false` or
 //! `OTEL_SDK_DISABLED=true` turns it off; `OTEL_EXPORTER_OTLP_ENDPOINT` (or
@@ -12,19 +18,26 @@
 //! project's endpoint.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::process::ExitCode;
 use std::str::FromStr as _;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::routing::get;
+use axum::{Json, Router};
 use clap::Parser;
 use opentelemetry::KeyValue;
 use opentelemetry_otlp::{MetricExporter, WithExportConfig as _};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
+use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
 use thunderforge_discord::db::{COMPANION_ROLE, Db, Wakes};
-use thunderforge_discord::relay::{self, Relay, RelayConfig};
+use thunderforge_discord::relay::{self, Relay, RelayConfig, RelayEnd};
 use thunderforge_discord::twilight::TwilightGateway;
 use thunderforge_telemetry_policy::PROJECT_TELEMETRY_ENDPOINT;
 use tokio::sync::watch;
@@ -34,6 +47,8 @@ use twilight_model::id::Id;
 pub const SERVICE_NAME: &str = "thunderforge-discord";
 const METRIC_INTERVAL: Duration = Duration::from_secs(60);
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the health check waits for the database.
+const DATABASE_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Parser)]
 #[command(
@@ -51,6 +66,72 @@ struct Cli {
     /// The Discord application's id.
     #[arg(long = "application-id", env = "DISCORD_APPLICATION_ID")]
     application_id: String,
+    /// Where `GET /healthz` is served.
+    #[arg(
+        long = "health-port",
+        env = "DISCORD_HEALTH_PORT",
+        default_value_t = 8081
+    )]
+    health_port: u16,
+}
+
+/// The process's exit status for how the relay ended: only a requested stop
+/// is success.
+fn exit_code(end: RelayEnd) -> ExitCode {
+    match end {
+        RelayEnd::Stopped => ExitCode::SUCCESS,
+        RelayEnd::GatewayClosed => ExitCode::FAILURE,
+    }
+}
+
+/// What the health check asks.
+trait Probe: Clone + Send + Sync + 'static {
+    fn gateway(&self) -> bool;
+    fn database(&self) -> impl Future<Output = bool> + Send;
+}
+
+/// The running companion's answers.
+#[derive(Clone)]
+struct Live {
+    gateway: Arc<AtomicBool>,
+    pool: PgPool,
+}
+
+impl Probe for Live {
+    fn gateway(&self) -> bool {
+        self.gateway.load(Ordering::Acquire)
+    }
+
+    async fn database(&self) -> bool {
+        matches!(
+            tokio::time::timeout(
+                DATABASE_PROBE_TIMEOUT,
+                sqlx::query("SELECT 1").execute(&self.pool)
+            )
+            .await,
+            Ok(Ok(_))
+        )
+    }
+}
+
+fn health_router<P: Probe>(probe: P) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz::<P>))
+        .with_state(probe)
+}
+
+async fn healthz<P: Probe>(State(probe): State<P>) -> (StatusCode, Json<serde_json::Value>) {
+    let gateway = probe.gateway();
+    let database = probe.database().await;
+    let status = if gateway && database {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (
+        status,
+        Json(serde_json::json!({"gateway": gateway, "database": database})),
+    )
 }
 
 /// Where the companion's metrics go; `None` when telemetry is off.
@@ -160,6 +241,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let health = match tokio::net::TcpListener::bind(("0.0.0.0", cli.health_port)).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            tracing::error!(error = %e, port = cli.health_port, "could not serve the health check");
+            return ExitCode::FAILURE;
+        }
+    };
     let telemetry = install_telemetry();
 
     let gateway = Arc::new(TwilightGateway::new(cli.bot_token, application_id));
@@ -169,23 +257,37 @@ async fn main() -> ExitCode {
         Wakes::default(),
         RelayConfig::default(),
     ));
+    let probe = Live {
+        gateway: relay.gateway_connected(),
+        pool: db.pool().clone(),
+    };
+    let health = tokio::spawn(async move {
+        if let Err(e) = axum::serve(health, health_router(probe)).await {
+            tracing::error!(error = %e, "the health check stopped");
+        }
+    });
     let (stop, stop_rx) = watch::channel(false);
     tracing::info!("the Discord companion is starting");
-    tokio::select! {
-        () = relay::run(relay, options, stop_rx) => {
-            tracing::warn!("Discord closed the connection");
-        }
+    let running = relay::run(relay, options, stop_rx);
+    tokio::pin!(running);
+    let end = tokio::select! {
+        end = &mut running => end,
         () = stopped() => {
             tracing::info!("stopping");
             let _ = stop.send(true);
+            running.await
         }
+    };
+    if end == RelayEnd::GatewayClosed {
+        tracing::error!("Discord closed the connection; exiting with failure");
     }
+    health.abort();
     gateway.close(Duration::from_secs(5)).await;
     db.pool().close().await;
     if let Some(provider) = telemetry {
         let _ = provider.shutdown();
     }
-    ExitCode::SUCCESS
+    exit_code(end)
 }
 
 #[cfg(test)]
@@ -238,6 +340,88 @@ mod tests {
             ]))
             .as_deref(),
             Some("http://metrics:4318/v1/metrics")
+        );
+    }
+
+    // Spec 127 US8 (T069).
+
+    #[test]
+    fn a_closed_gateway_exits_with_failure_and_a_stop_with_success() {
+        assert_eq!(exit_code(RelayEnd::GatewayClosed), ExitCode::FAILURE);
+        assert_eq!(exit_code(RelayEnd::Stopped), ExitCode::SUCCESS);
+    }
+
+    #[test]
+    fn the_health_port_is_8081_unless_told() {
+        let base = [
+            "thunderforge-discord",
+            "--database-url",
+            "postgres://x@localhost/x",
+            "--bot-token",
+            "t",
+            "--application-id",
+            "1",
+        ];
+        assert_eq!(Cli::try_parse_from(base).unwrap().health_port, 8081);
+        let told = base.into_iter().chain(["--health-port", "9090"]);
+        assert_eq!(Cli::try_parse_from(told).unwrap().health_port, 9090);
+    }
+
+    #[derive(Clone)]
+    struct Fixed {
+        gateway: bool,
+        database: bool,
+    }
+
+    impl Probe for Fixed {
+        fn gateway(&self) -> bool {
+            self.gateway
+        }
+
+        async fn database(&self) -> bool {
+            self.database
+        }
+    }
+
+    async fn healthz(gateway: bool, database: bool) -> (StatusCode, serde_json::Value) {
+        use tower::ServiceExt as _;
+        let response = health_router(Fixed { gateway, database })
+            .oneshot(
+                axum::http::Request::get("/healthz")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn healthy_is_200_and_anything_down_is_503_with_the_same_shape() {
+        assert_eq!(
+            healthz(true, true).await,
+            (
+                StatusCode::OK,
+                serde_json::json!({"gateway": true, "database": true})
+            )
+        );
+        assert_eq!(
+            healthz(false, true).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                serde_json::json!({"gateway": false, "database": true})
+            )
+        );
+        assert_eq!(
+            healthz(true, false).await,
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                serde_json::json!({"gateway": true, "database": false})
+            )
         );
     }
 

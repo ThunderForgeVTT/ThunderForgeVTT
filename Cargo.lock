@@ -9435,14 +9435,17 @@ dependencies = [
 name = "thunderforge-discord-companion"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "clap",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "serde_json",
  "sqlx",
  "thunderforge-discord",
  "thunderforge-telemetry-policy",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "twilight-model",

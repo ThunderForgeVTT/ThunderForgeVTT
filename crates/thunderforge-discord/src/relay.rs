@@ -11,10 +11,14 @@
 //!   button; one Discord will not deliver is reported (`dm_undeliverable`).
 //! - A member losing a role, where a world is registered, is reported
 //!   (`role_lost`); the server decides what follows (spec 123 US5).
+//! - Interactions run behind a bound (spec 127 US8): one that waits too
+//!   long for a slot is told the companion is busy, never dropped silently.
 //!
 //! The companion decides nothing (FR-072): it asks and relays.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -23,7 +27,7 @@ use sqlx::postgres::PgConnectOptions;
 use thunderforge_discord_protocol::{
     DmUndeliverableBody, Outcome, PostKind, PostText, RefusalReason, RequestBody, RoleLostBody,
 };
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 use uuid::Uuid;
 
 use crate::commands;
@@ -41,6 +45,9 @@ pub const INVITE_BUTTON: &str = "Join the world";
 pub const NO_ANSWER: &str = "ThunderForge did not answer in time. Please try again.";
 /// Said for a command this companion does not offer.
 pub const UNKNOWN_COMMAND: &str = "ThunderForge does not know that command.";
+/// Said when every interaction slot stayed taken past the wait (spec 127
+/// US8): the person tries again rather than hearing nothing.
+pub const BUSY: &str = "ThunderForge is busy right now. Please try again in a moment.";
 /// Said when the server is slow to decide (US7 scenario 7); the answer
 /// replaces it when it comes.
 pub const TAKING_LONGER: &str =
@@ -79,6 +86,21 @@ pub struct RelayConfig {
     /// Posts missed for longer than this are skipped and counted, not
     /// posted (FR-061, an operator default).
     pub catch_up_window: Duration,
+    /// How many interactions run at once (spec 127 US8).
+    pub interaction_permits: usize,
+    /// How long an interaction waits for a slot before it is told the
+    /// companion is busy. Under Discord's 3 s to acknowledge.
+    pub permit_wait: Duration,
+}
+
+/// Why [`run`] ended (spec 127 US8): `main` exits with success only on a
+/// requested stop, so a closed gateway restarts the companion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelayEnd {
+    /// Told to stop.
+    Stopped,
+    /// Discord's connection ended on its own.
+    GatewayClosed,
 }
 
 impl Default for RelayConfig {
@@ -93,6 +115,8 @@ impl Default for RelayConfig {
             heartbeat: Duration::from_secs(15),
             slow_after: Duration::from_secs(10),
             catch_up_window: Duration::from_secs(24 * 60 * 60),
+            interaction_permits: 32,
+            permit_wait: Duration::from_secs(2),
         }
     }
 }
@@ -194,6 +218,11 @@ pub struct Relay<G> {
     /// The last post sent; read from the state row on first use.
     cursor: tokio::sync::Mutex<Option<i64>>,
     snapshot: Mutex<Snapshot>,
+    /// The interaction slots.
+    permits: Semaphore,
+    /// Whether Discord said Ready and has not closed or refused since; the
+    /// health check reads it.
+    connected: Arc<AtomicBool>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -206,14 +235,45 @@ impl<G: DiscordGateway> Relay<G> {
             gateway,
             db,
             wakes,
+            permits: Semaphore::new(cfg.interaction_permits.max(1)),
             cfg,
             cursor: tokio::sync::Mutex::new(None),
             snapshot: Mutex::default(),
+            connected: Arc::new(AtomicBool::new(false)),
         }
     }
 
     pub fn gateway(&self) -> &G {
         &self.gateway
+    }
+
+    /// Whether the gateway is connected, as the health check reads it.
+    pub fn gateway_connected(&self) -> Arc<AtomicBool> {
+        self.connected.clone()
+    }
+
+    /// Run `work` for `interaction` once a slot is free. One that waits
+    /// longer than `permit_wait` is told [`BUSY`] instead, and `None` comes
+    /// back: none is dropped without a reply.
+    pub async fn bounded<F, Fut, T>(&self, interaction: Interaction, work: F) -> Option<T>
+    where
+        F: FnOnce(Interaction) -> Fut,
+        Fut: Future<Output = T>,
+    {
+        let Ok(Ok(_permit)) =
+            tokio::time::timeout(self.cfg.permit_wait, self.permits.acquire()).await
+        else {
+            tracing::warn!("every interaction slot is taken; told the person to try again");
+            self.answer(&interaction, BUSY, true).await;
+            return None;
+        };
+        Some(work(interaction).await)
+    }
+
+    /// A slash command, through the bound.
+    pub async fn admit(&self, interaction: Interaction) -> Option<Relayed> {
+        self.bounded(interaction, |i| self.handle_interaction(i))
+            .await
     }
 
     /// Ask the server for `body` on behalf of `interaction`, and answer with
@@ -512,6 +572,7 @@ impl<G: DiscordGateway> Relay<G> {
                 application_name,
                 guild_ids,
             } => {
+                self.connected.store(true, Ordering::Release);
                 let mut snapshot = lock(&self.snapshot);
                 snapshot.application_name = application_name;
                 for id in guild_ids {
@@ -575,6 +636,7 @@ impl<G: DiscordGateway> Relay<G> {
             }
             GatewayEvent::Refused { reason } => {
                 tracing::error!(reason, "Discord refused the companion");
+                self.connected.store(false, Ordering::Release);
                 lock(&self.snapshot)
                     .errors
                     .insert("companion".to_owned(), reason);
@@ -647,12 +709,12 @@ impl<G: DiscordGateway> Relay<G> {
 }
 
 /// Run the companion until Discord closes or `stop`: its listener, its post
-/// loop, its heartbeat and Discord's events.
+/// loop, its heartbeat and Discord's events. Says which ended it.
 pub async fn run<G: DiscordGateway>(
     relay: Arc<Relay<G>>,
     listen: PgConnectOptions,
     mut stop: watch::Receiver<bool>,
-) {
+) -> RelayEnd {
     let listener = tokio::spawn(run_listener(listen, relay.wakes.clone(), stop.clone()));
 
     let posts = {
@@ -688,26 +750,28 @@ pub async fn run<G: DiscordGateway>(
         })
     };
 
-    loop {
+    let end = loop {
         let event = tokio::select! {
             event = relay.gateway.next_event() => event,
-            _ = stop.changed() => break,
+            _ = stop.changed() => break RelayEnd::Stopped,
         };
         match event {
-            None => break,
+            None => break RelayEnd::GatewayClosed,
             Some(GatewayEvent::Interaction(interaction)) => {
                 let relay = relay.clone();
                 tokio::spawn(async move {
-                    relay.handle_interaction(interaction).await;
+                    relay.admit(interaction).await;
                 });
             }
             Some(other) => relay.on_event(other).await,
         }
-    }
+    };
+    relay.connected.store(false, Ordering::Release);
 
     // One last word on the way out, then the loops stop with the watch.
     let _ = relay.heartbeat().await;
     for task in [listener, posts, heartbeat] {
         task.abort();
     }
+    end
 }
