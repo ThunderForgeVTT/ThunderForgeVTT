@@ -23,6 +23,31 @@ pub use eval::{MAX_ITERATIONS_PER_DIE, MAX_TOTAL_DICE, PlaceholderBindings, reso
 pub use replay::{Recorded, ReplayEdit, lowest_die, replay};
 pub use rewrite::{AddModifier, TermEdit, TermView, rewrite_dice_terms};
 
+/// The longest formula read, in characters. The longest formula any pack,
+/// sheet or spec writes is under 60; this leaves room for long hand-typed
+/// damage strings while keeping a caller's text from costing anything.
+pub const MAX_FORMULA_LEN: usize = 1_000;
+
+/// The deepest a formula's tree may be. Every walk of the tree (parsing,
+/// evaluating, rewriting, dropping it) recurses this deep, so the bound is
+/// what keeps them on the stack. Real formulas are under 10 deep; a chain of
+/// sums such as `1d20 + STR + PROF + 2` is one level per operator.
+pub const MAX_FORMULA_DEPTH: usize = 32;
+
+/// The most sides a die may have. Percentile and d1000 tables fit; a die
+/// size past this is refused, never wrapped or clamped.
+pub const MAX_DIE_SIDES: u32 = 10_000;
+
+/// Refuses a formula over [`MAX_FORMULA_LEN`] characters without reading
+/// past that many. `DiceFormula::parse` calls it first; a server entry point
+/// calls it before doing any work for the caller.
+pub fn check_formula_length(source: &str) -> Result<(), FormulaError> {
+    match source.chars().nth(MAX_FORMULA_LEN) {
+        Some(_) => Err(FormulaError::FormulaTooLong),
+        None => Ok(()),
+    }
+}
+
 /// A parsed, validated formula. The only way to obtain one is
 /// `DiceFormula::parse` — an unparseable string never produces a value
 /// (FR-011).
@@ -55,8 +80,9 @@ pub enum DieSides {
 }
 
 /// Why a value in a die's chain after the first was rolled (spec 083
-/// FR-002). A min/max clamp is not a step: a die was clamped exactly when
-/// its `final_value` differs from the last value in its `rolls`.
+/// FR-002). A reroll replaces the value before it; an explosion adds to it.
+/// A min/max clamp is not a step: a die was clamped exactly when its
+/// `final_value` differs from [`DieOutcome::natural_value`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChainStep {
     Reroll,
@@ -81,7 +107,27 @@ pub struct DieOutcome {
     /// result (`false` for a die dropped by a keep/drop modifier —
     /// dropped dice are represented, never hidden).
     pub kept: bool,
+    /// The die's value: [`DieOutcome::natural_value`] (explosions added),
+    /// then any min/max clamp. A die stored before explosions added shows
+    /// its last roll here, and is displayed as stored.
     pub final_value: i64,
+}
+
+impl DieOutcome {
+    /// The value the die's own chain came to, before any min/max clamp: a
+    /// reroll replaces the value so far, an explosion adds to it. A chain
+    /// stored before spec 083 has no steps, and reads as rerolls.
+    pub fn natural_value(&self) -> i64 {
+        let Some((&first, rest)) = self.rolls.split_first() else {
+            return self.final_value;
+        };
+        rest.iter()
+            .enumerate()
+            .fold(first, |value, (i, &roll)| match self.steps.get(i) {
+                Some(ChainStep::Explode) => value.saturating_add(roll),
+                _ => roll,
+            })
+    }
 }
 
 /// A summed total (most formulas) or a success/failure count
@@ -106,3 +152,7 @@ pub struct RollResolution {
     pub dice: Vec<DieOutcome>,
     pub kind: ResolutionKind,
 }
+
+#[cfg(test)]
+#[path = "limits_tests.rs"]
+mod limits_tests;

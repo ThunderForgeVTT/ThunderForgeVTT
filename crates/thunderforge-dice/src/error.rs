@@ -25,6 +25,15 @@ pub enum FormulaError {
     /// Spec 084: a replay's recorded dice do not line up with the formula
     /// it was asked to replay them through.
     ReplayMismatch(String),
+    /// The formula is longer than [`crate::MAX_FORMULA_LEN`] characters.
+    /// Checked before the formula is read at all.
+    FormulaTooLong,
+    /// The formula nests deeper than [`crate::MAX_FORMULA_DEPTH`] levels
+    /// (parentheses, unary minus, functions, pools, dice counts and sizes,
+    /// and each operator of a chain like `1+1+1`).
+    NestedTooDeeply,
+    /// A die has more than [`crate::MAX_DIE_SIDES`] sides.
+    DieTooLarge,
 }
 
 impl fmt::Display for FormulaError {
@@ -50,6 +59,21 @@ impl fmt::Display for FormulaError {
             FormulaError::ReplayMismatch(why) => {
                 write!(f, "the recorded dice do not fit the formula: {why}")
             }
+            FormulaError::FormulaTooLong => write!(
+                f,
+                "formula is longer than {} characters",
+                crate::MAX_FORMULA_LEN
+            ),
+            FormulaError::NestedTooDeeply => write!(
+                f,
+                "formula is nested too deeply (more than {} levels)",
+                crate::MAX_FORMULA_DEPTH
+            ),
+            FormulaError::DieTooLarge => write!(
+                f,
+                "a die may not have more than {} sides",
+                crate::MAX_DIE_SIDES
+            ),
         }
     }
 }

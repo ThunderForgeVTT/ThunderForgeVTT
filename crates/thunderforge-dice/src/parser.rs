@@ -22,9 +22,16 @@
 //!   `od` (even/odd counting), `ms{n}` (margin of success).
 //! - pools: `{term, term, ...}modifier` — a keep/drop modifier shared
 //!   across the grouped terms' totals (FR-009).
+//! - modifiers may run together with no separator (`1d6xcs>=3` is `x`
+//!   then `cs>=3`); only the last one in a run takes an argument.
+//!
+//! Bounds: a formula longer than `MAX_FORMULA_LEN` characters is refused
+//! before it is tokenized, and one whose tree is deeper than
+//! `MAX_FORMULA_DEPTH` is refused before anything else walks it.
 
 use crate::ast::{BinOp, Condition, DiceTerm, Expr, MathFn, Modifier, Sides};
 use crate::error::FormulaError;
+use crate::{MAX_FORMULA_DEPTH, check_formula_length};
 
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
@@ -49,15 +56,75 @@ enum Token {
 /// requiring every token be consumed (FR-011: trailing garbage like
 /// `1d20 +` is a parse error, not a partial-success).
 pub fn parse(source: &str) -> Result<Expr, FormulaError> {
+    check_formula_length(source)?;
     let tokens = tokenize(source)?;
-    let mut parser = Parser { tokens, pos: 0 };
+    let mut parser = Parser {
+        tokens,
+        pos: 0,
+        nesting: 0,
+    };
     let expr = parser.parse_expr()?;
-    match parser.peek() {
-        Token::Eof => Ok(expr),
-        _ => Err(FormulaError::ParseError {
+    if !matches!(parser.peek(), Token::Eof) {
+        let position = parser.peek_pos();
+        dismantle(expr);
+        return Err(FormulaError::ParseError {
             message: "unexpected trailing input".to_string(),
-            position: parser.peek_pos(),
-        }),
+            position,
+        });
+    }
+    if depth(&expr) > MAX_FORMULA_DEPTH {
+        dismantle(expr);
+        return Err(FormulaError::NestedTooDeeply);
+    }
+    Ok(expr)
+}
+
+/// How deep `root`'s tree is, a leaf being 1. Walks with its own stack, so
+/// a tree of any depth is measured without recursing.
+pub(crate) fn depth(root: &Expr) -> usize {
+    let mut deepest = 0;
+    let mut stack = vec![(root, 1usize)];
+    while let Some((expr, at)) = stack.pop() {
+        deepest = deepest.max(at);
+        match expr {
+            Expr::Number(_) | Expr::Placeholder(_) => {}
+            Expr::Neg(inner) | Expr::MathFn(_, inner) => stack.push((inner, at + 1)),
+            Expr::BinOp(lhs, _, rhs) => {
+                stack.push((lhs, at + 1));
+                stack.push((rhs, at + 1));
+            }
+            Expr::Dice(term) => {
+                stack.push((&term.count, at + 1));
+                if let Sides::Numeric(sides) = &term.sides {
+                    stack.push((sides, at + 1));
+                }
+            }
+            Expr::Pool(items, _) => stack.extend(items.iter().map(|item| (item, at + 1))),
+        }
+    }
+    deepest
+}
+
+/// Drops a tree that may be too deep to drop recursively, one node at a
+/// time.
+fn dismantle(root: Expr) {
+    let mut stack = vec![root];
+    while let Some(expr) = stack.pop() {
+        match expr {
+            Expr::Number(_) | Expr::Placeholder(_) => {}
+            Expr::Neg(inner) | Expr::MathFn(_, inner) => stack.push(*inner),
+            Expr::BinOp(lhs, _, rhs) => {
+                stack.push(*lhs);
+                stack.push(*rhs);
+            }
+            Expr::Dice(term) => {
+                stack.push(*term.count);
+                if let Sides::Numeric(sides) = term.sides {
+                    stack.push(*sides);
+                }
+            }
+            Expr::Pool(items, _) => stack.extend(items),
+        }
     }
 }
 
@@ -142,6 +209,9 @@ fn tokenize(source: &str) -> Result<Vec<(Token, usize)>, FormulaError> {
 struct Parser {
     tokens: Vec<(Token, usize)>,
     pos: usize,
+    /// How many `parse_expr`/unary-minus levels are open: the parser's own
+    /// recursion, refused past `MAX_FORMULA_DEPTH`.
+    nesting: usize,
 }
 
 const KEEP_HIGH: &str = "kh";
@@ -161,28 +231,52 @@ const EVEN_MOD: &str = "eo";
 const ODD_MOD: &str = "od";
 const MARGIN_SUCCESS: &str = "ms";
 
+const MODIFIER_KEYWORDS: [&str; 16] = [
+    KEEP_HIGH,
+    KEEP_LOW,
+    DROP_HIGH,
+    DROP_LOW,
+    REROLL_RECURSIVE,
+    REROLL_ONCE,
+    EXPLODE_ONCE,
+    EXPLODE,
+    MIN_MOD,
+    MAX_MOD,
+    COUNT_SUCCESS,
+    COUNT_FAILURE,
+    SUBTRACT_FAILURE,
+    EVEN_MOD,
+    ODD_MOD,
+    MARGIN_SUCCESS,
+];
+
 fn modifier_keyword(ident: &str) -> Option<&'static str> {
     let lower = ident.to_ascii_lowercase();
-    [
-        KEEP_HIGH,
-        KEEP_LOW,
-        DROP_HIGH,
-        DROP_LOW,
-        REROLL_RECURSIVE,
-        REROLL_ONCE,
-        EXPLODE_ONCE,
-        EXPLODE,
-        MIN_MOD,
-        MAX_MOD,
-        COUNT_SUCCESS,
-        COUNT_FAILURE,
-        SUBTRACT_FAILURE,
-        EVEN_MOD,
-        ODD_MOD,
-        MARGIN_SUCCESS,
-    ]
-    .into_iter()
-    .find(|&kw| lower == kw)
+    MODIFIER_KEYWORDS.into_iter().find(|&kw| lower == kw)
+}
+
+/// Reads an identifier that is several modifiers run together (`xcs` is
+/// `x` then `cs`): answers the first keyword, longest first, whose rest is
+/// itself a run of keywords, and that rest. `None` when no split reads the
+/// whole word. Linear in the word's length: `readable[i]` says whether the
+/// word from byte `i` on splits into keywords.
+fn split_modifier_run(ident: &str) -> Option<(&'static str, String)> {
+    // An identifier is ASCII letters and `_` (see `tokenize`), so byte
+    // offsets are character offsets.
+    let lower = ident.to_ascii_lowercase();
+    let n = lower.len();
+    let mut readable = vec![false; n + 1];
+    readable[n] = true;
+    for i in (0..n).rev() {
+        readable[i] = MODIFIER_KEYWORDS
+            .iter()
+            .any(|kw| lower[i..].starts_with(kw) && readable[i + kw.len()]);
+    }
+    let first = MODIFIER_KEYWORDS
+        .into_iter()
+        .filter(|kw| lower.starts_with(kw) && kw.len() < n && readable[kw.len()])
+        .max_by_key(|kw| kw.len())?;
+    Some((first, ident[first.len()..].to_string()))
 }
 
 impl Parser {
@@ -209,10 +303,41 @@ impl Parser {
         }
     }
 
-    // expr := term (('+' | '-') term)*
+    /// Opens one level of the parser's recursion, refusing past the bound.
+    fn enter(&mut self) -> Result<(), FormulaError> {
+        self.nesting += 1;
+        if self.nesting > MAX_FORMULA_DEPTH {
+            return Err(FormulaError::NestedTooDeeply);
+        }
+        Ok(())
+    }
+
+    /// One more operator in a chain like `1+1+1`, which nests the tree one
+    /// level to the left: refused early, past the bound, so no chain grows
+    /// deeper than the tree may be.
+    fn chain_step(&self, operators: &mut usize) -> Result<(), FormulaError> {
+        *operators += 1;
+        if self.nesting + *operators > MAX_FORMULA_DEPTH {
+            return Err(FormulaError::NestedTooDeeply);
+        }
+        Ok(())
+    }
+
     fn parse_expr(&mut self) -> Result<Expr, FormulaError> {
+        self.enter()?;
+        let expr = self.parse_sum();
+        self.nesting -= 1;
+        expr
+    }
+
+    // expr := term (('+' | '-') term)*
+    fn parse_sum(&mut self) -> Result<Expr, FormulaError> {
         let mut left = self.parse_term()?;
+        let mut operators = 0;
         loop {
+            if matches!(self.peek(), Token::Plus | Token::Minus) {
+                self.chain_step(&mut operators)?;
+            }
             match self.peek() {
                 Token::Plus => {
                     self.advance();
@@ -233,7 +358,11 @@ impl Parser {
     // term := unary (('*' | '/') unary)*
     fn parse_term(&mut self) -> Result<Expr, FormulaError> {
         let mut left = self.parse_unary()?;
+        let mut operators = 0;
         loop {
+            if matches!(self.peek(), Token::Star | Token::Slash) {
+                self.chain_step(&mut operators)?;
+            }
             match self.peek() {
                 Token::Star => {
                     self.advance();
@@ -254,8 +383,10 @@ impl Parser {
     fn parse_unary(&mut self) -> Result<Expr, FormulaError> {
         if matches!(self.peek(), Token::Minus) {
             self.advance();
-            let inner = self.parse_unary()?;
-            return Ok(Expr::Neg(Box::new(inner)));
+            self.enter()?;
+            let inner = self.parse_unary();
+            self.nesting -= 1;
+            return Ok(Expr::Neg(Box::new(inner?)));
         }
         self.parse_dice_or_primary()
     }
@@ -362,10 +493,17 @@ impl Parser {
     fn parse_modifiers(&mut self) -> Result<Vec<Modifier>, FormulaError> {
         let mut modifiers = Vec::new();
         while let Token::Ident(name) = self.peek().clone() {
-            let Some(kw) = modifier_keyword(&name) else {
+            let kw = if let Some(kw) = modifier_keyword(&name) {
+                self.advance();
+                kw
+            } else if let Some((kw, rest)) = split_modifier_run(&name) {
+                // The rest stays the current token, so `kw` takes no
+                // argument and the loop reads the rest next.
+                self.tokens[self.pos].0 = Token::Ident(rest);
+                kw
+            } else {
                 break;
             };
-            self.advance();
             let modifier = match kw {
                 KEEP_HIGH => Modifier::KeepHighest(self.parse_optional_count(1)?),
                 KEEP_LOW => Modifier::KeepLowest(self.parse_optional_count(1)?),

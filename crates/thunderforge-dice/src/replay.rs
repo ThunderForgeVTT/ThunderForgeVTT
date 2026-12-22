@@ -124,7 +124,7 @@ fn mismatch(why: &str) -> FormulaError {
 /// A recorded die as it came off the table: kept, and showing its last face.
 fn fresh(mut die: DieOutcome) -> DieOutcome {
     die.kept = true;
-    die.final_value = *die.rolls.last().unwrap_or(&die.final_value);
+    die.final_value = die.natural_value();
     die
 }
 

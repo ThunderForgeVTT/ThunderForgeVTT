@@ -11,7 +11,9 @@ use rand_core::Rng;
 use crate::ast::{BinOp, Condition, DiceTerm, Expr, MathFn, Modifier, Sides};
 use crate::error::FormulaError;
 use crate::replay::DrawSource;
-use crate::{ChainStep, DiceFormula, DieOutcome, DieSides, ResolutionKind, RollResolution};
+use crate::{
+    ChainStep, DiceFormula, DieOutcome, DieSides, MAX_DIE_SIDES, ResolutionKind, RollResolution,
+};
 
 /// FR-012: hard cap on total dice rolled (base + every reroll/explosion)
 /// across one resolution. Generous enough for any real tabletop formula
@@ -20,7 +22,8 @@ pub const MAX_TOTAL_DICE: u32 = 1_000;
 
 /// FR-012: hard cap on reroll/explosion iterations for a single die —
 /// what actually makes a formula like `1d6x>=1` terminate instead of
-/// hanging.
+/// hanging. A chain past it is refused (`IterationCapExceeded`), never cut
+/// short, so an exploding die never totals a partial chain.
 pub const MAX_ITERATIONS_PER_DIE: u32 = 100;
 
 pub type PlaceholderBindings = HashMap<String, f64>;
@@ -231,7 +234,8 @@ fn eval_dice_term<R: Rng>(
             position: 0,
         });
     }
-    let count = count as u32;
+    // Refused, never wrapped: `4294967297d6` is not one die.
+    let count = u32::try_from(count).map_err(|_| FormulaError::DiceCountExceeded)?;
 
     let sides = match &term.sides {
         Sides::Fate => DieSides::Fate,
@@ -244,7 +248,11 @@ fn eval_dice_term<R: Rng>(
                     position: 0,
                 });
             }
-            DieSides::Numeric(n as u32)
+            // Refused, never wrapped: `1d4294967296` is not a 0-sided die.
+            match u32::try_from(n) {
+                Ok(n) if n <= MAX_DIE_SIDES => DieSides::Numeric(n),
+                _ => return Err(FormulaError::DieTooLarge),
+            }
         }
     };
 
@@ -326,14 +334,17 @@ fn eval_dice_term<R: Rng>(
             }
         }
 
-        let final_value = *rolls.last().unwrap();
-        outcomes.push(DieOutcome {
+        // A reroll replaces the value so far and an explosion adds a die to
+        // it (ast.rs): `1d6x` rolling 6 then 3 is worth 9.
+        let mut die = DieOutcome {
             sides,
             rolls,
             steps,
             kept: true,
-            final_value,
-        });
+            final_value: 0,
+        };
+        die.final_value = die.natural_value();
+        outcomes.push(die);
     }
 
     apply_keep_drop(&mut outcomes, &term.modifiers);
@@ -641,7 +652,8 @@ mod tests {
         let result = resolve_str("1d6x", vec![5, 5, 1]).unwrap();
         assert_eq!(result.dice.len(), 1);
         assert_eq!(result.dice[0].rolls, vec![6, 6, 2]);
-        assert_eq!(result.dice[0].final_value, 2);
+        // An explosion adds: 6 + 6 + 2.
+        assert_eq!(result.dice[0].final_value, 14);
     }
 
     #[test]
@@ -793,10 +805,10 @@ mod tests {
             vec![6, 3],
             "full chain (original 6 plus every explosion) must be recorded"
         );
-        assert_eq!(exploded.final_value, 3);
+        assert_eq!(exploded.final_value, 9, "6 + 3: an explosion adds");
         assert!(
             exploded.kept,
-            "the exploded die's final value (3) is in the top 3 and should be kept"
+            "the exploded die's final value (9) is in the top 3 and should be kept"
         );
 
         let kept: Vec<_> = result.dice.iter().filter(|d| d.kept).collect();
@@ -808,9 +820,9 @@ mod tests {
             "the lowest die (face 1) should be the one dropped"
         );
 
-        // Successes: kept final values are 4 (die2), 3 (exploded die1),
-        // 2 (die3) -> only the 4 counts as a success at cs>=4.
-        assert_eq!(result.kind, ResolutionKind::SuccessCount(1));
+        // Successes: kept final values are 9 (exploded die1), 4 (die2),
+        // 2 (die3) -> the 9 and the 4 count as successes at cs>=4.
+        assert_eq!(result.kind, ResolutionKind::SuccessCount(2));
     }
 
     /// packs/systems/pathfinder2e system pack: confirms the system's
