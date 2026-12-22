@@ -1,0 +1,12 @@
+# T038–T041 red, 2026-12-22: make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- combat::save combat::effects" (save.rs/effects.rs stubs). One compile failure covers save_tests (T038, T039), effects_tests (T040) and save_perf_tests (T041).
+     16 error: `SQLX_OFFLINE=true` but there is no cached data for this query, run `cargo sqlx prepare` to update the query cache or unset `SQLX_OFFLINE`
+      1 error[E0609]: no field `effect_id` on type `combat::records::OfferRecord`
+      1 error[E0609]: no field `condition_id` on type `combat::records::OfferRecord`
+      1 error[E0432]: unresolved imports `crate::combat::save::SaveAction`, `crate::combat::save::SaveRecord`, `crate::combat::save::SaveRequest`, `crate::combat::save::answer_save_modifier_pg`, `crate::combat::save::call_for_save_pg`, `crate::combat::save::roll_save_pg`, `crate::combat::save::scene_saves_pg`
+      1 error[E0432]: unresolved imports `crate::combat::effects::EffectRecord`, `crate::combat::effects::end_effect_pg`, `crate::combat::effects::turn_boundary_pg`
+      1 error[E0425]: cannot find function `offers_of_save_pg` in module `crate::combat::records`
+      1 error[E0425]: cannot find function `effect_pg` in module `crate::combat::effects`
+      1 error[E0425]: cannot find function `apply_condition_and_check_pg` in module `crate::combat::effects`
+      1 error[E0277]: dynamic SQL strings should be audited for possible injections
+      1 error: could not compile `thunderforge-server` (lib test) due to 24 previous errors
+exit=0

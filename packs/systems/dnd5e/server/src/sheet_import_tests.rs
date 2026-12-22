@@ -985,3 +985,7 @@ fn the_whole_sheet_lands_where_5e_keeps_it() {
     assert_eq!(order.link.choice.as_deref(), Some("Protector"));
     assert_eq!(content(&plan, "item", "Dagger").link.quantity, Some(2));
 }
+
+/// Spec 126: what the import carries as rules the world runs.
+#[path = "sheet_import_rules_tests.rs"]
+mod rules;

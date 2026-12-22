@@ -1,0 +1,7 @@
+# T045 red, 2026-12-22: cargo test -p thunderforge-system-dnd5e --lib a_printed_save (no rules on the attack yet)
+test sheet_import::tests::a_printed_save_becomes_the_spell_s_rules ... FAILED
+thread 'sheet_import::tests::a_printed_save_becomes_the_spell_s_rules' (1736336) panicked at packs/systems/dnd5e/server/src/sheet_import_tests.rs:997:5:
+assertion `left == right` failed
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 144 filtered out; finished in 0.10s
+error: test failed, to rerun pass `-p thunderforge-system-dnd5e --lib`
+exit=0

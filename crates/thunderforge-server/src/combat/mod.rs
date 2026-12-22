@@ -16,6 +16,7 @@ pub(crate) mod attack_hit;
 pub(crate) mod attack_reroll;
 pub mod budget;
 pub mod controllers;
+pub mod effects;
 pub mod hit_points;
 pub mod item_properties;
 pub mod lair;
@@ -25,6 +26,7 @@ pub mod offers;
 pub mod reach;
 pub mod records;
 pub mod redaction;
+pub mod save;
 pub mod size;
 pub mod turn;
 pub mod weapon;
@@ -55,3 +57,12 @@ mod attack_facets_tests;
 #[cfg(test)]
 #[path = "parity_tests.rs"]
 mod parity_tests;
+
+#[cfg(test)]
+pub(crate) mod save_tests;
+
+#[cfg(test)]
+mod effects_tests;
+
+#[cfg(test)]
+mod save_perf_tests;

@@ -1,0 +1,32 @@
+# T037 red, 2026-12-22: cargo test -p thunderforge-rules --lib saves (saves.rs a stub)
+error[E0425]: cannot find function `dc` in this scope
+error[E0425]: cannot find function `dc` in this scope
+error[E0425]: cannot find function `dc` in this scope
+error[E0425]: cannot find function `dc` in this scope
+error[E0425]: cannot find function `modifier_source` in this scope
+error[E0425]: cannot find function `modifier_source` in this scope
+error[E0433]: cannot find type `ModifierSource` in this scope
+error[E0425]: cannot find function `modifier_source` in this scope
+error[E0433]: cannot find type `ModifierSource` in this scope
+error[E0425]: cannot find function `modifier_source` in this scope
+error[E0433]: cannot find type `ModifierSource` in this scope
+error[E0425]: cannot find function `condition_effects` in this scope
+error[E0425]: cannot find function `condition_effects` in this scope
+error[E0425]: cannot find function `condition_effects` in this scope
+error[E0425]: cannot find function `condition_effects` in this scope
+error[E0425]: cannot find function `standing_modifiers` in this scope
+error[E0425]: cannot find function `standing_modifiers` in this scope
+error[E0425]: cannot find function `standing_modifiers` in this scope
+error[E0433]: cannot find type `Standing` in this scope
+error[E0425]: cannot find function `standing_modifiers` in this scope
+error[E0433]: cannot find type `Standing` in this scope
+error[E0425]: cannot find function `judge_save` in this scope
+error[E0433]: cannot find type `SaveResult` in this scope
+error[E0425]: cannot find function `judge_save` in this scope
+error[E0433]: cannot find type `SaveResult` in this scope
+error[E0425]: cannot find function `judge_save` in this scope
+error[E0433]: cannot find type `SaveResult` in this scope
+error[E0433]: cannot find type `SaveResult` in this scope
+error[E0425]: cannot find function `outcome` in this scope
+error[E0433]: cannot find type `SaveResult` in this scope
+exit=0
