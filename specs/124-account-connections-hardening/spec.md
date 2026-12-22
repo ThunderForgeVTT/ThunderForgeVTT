@@ -235,6 +235,8 @@ random id.
   key, D&D Beyond identity and sign-in, Discord link, and any future kind)
   MUST be usable only for its owner's own actions, unless the owner shares
   it under a spec that says so (spec 125).
+  *Spec 125 FR-002 (ADR-127) is that spec: a shared generator takes the
+  jobs members ask through a live share, and nothing else widens.*
 - **FR-002**: Every path that reads, uses, changes or revokes a connection
   (app pages, GraphQL fields, assistant tools, worker routes, the Discord
   companion's requests) MUST check the connection's owner against the

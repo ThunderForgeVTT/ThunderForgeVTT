@@ -410,6 +410,9 @@ operation is refused; flag on: the admin list shows a test generation.
   Any signed-in person MAY create keys (while the flag is on) and connect
   their own worker. A worker MUST take only jobs its owner (or their
   assistant) requested; there MUST be no shared or administrator worker.
+  *Amended by spec 125 FR-002 (ADR-127): a worker also takes the jobs
+  members ask through a live share of its key, in the world it is shared
+  with, within the share's rules; this is the only exception.*
 - **FR-006**: The worker MUST connect outward to the server (no inbound
   connection to the person's machine, no tunnel), so it works behind a
   home router, and MUST learn of new jobs within a second of their

@@ -203,6 +203,23 @@ Some models cannot leave things out. Before asking, an assistant checks
 in the picture rather than writing "no beard". If it sends some anyway, the
 picture is still made without it, and the job's `notice` says so.
 
+### A generator shared with a world
+
+If someone in the world [shares their generator](local-ai-suite.md#sharing-your-generator-with-a-world),
+an assistant asks through it the way you would: `imageGenerationStatus`
+lists the generators open to you, and `generateImage` names one with its
+`shareId`. The share's rules hold for the assistant as for you.
+
+If you share your own generator, an assistant you allowed the
+`images:share` scope can look after it for you: `pendingSharedRequests`
+lists the requests waiting for your decision (with the description, while
+it waits), and `approveSharedRequest` or `declineSharedRequest` decides one.
+It reaches only your own shares; naming anyone else's request gets the
+same answer as an id that does not exist. Connected as Game Master with
+`connections:write`, it can also stop a member's share with
+`stopWorldConnectionShare`, or switch sharing off for the world with
+`setWorldConnectionSharing`.
+
 Some things stay yours, whatever you allow:
 
 - **It deletes only with your say-so.** Without the delete permission it

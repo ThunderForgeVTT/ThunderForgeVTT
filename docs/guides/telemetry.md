@@ -48,7 +48,11 @@ by our endpoint, from the same crate:
   feeds cleared, how many edge walls a map import added, and pictures
   made on local AI suites (by outcome and a fixed reason, how long they
   took, how many are in the making and how many suites are connected;
-  never what was asked for), characters imported from D&D Beyond (by
+  never what was asked for), generators shared with worlds (shares
+  started, changed, paused, resumed or ended, with a fixed reason for the
+  ending; requests through a share by outcome, such as admitted, awaiting,
+  approved, declined, lapsed or refused for a fixed reason; never who
+  shared, who asked, the world or the description), characters imported from D&D Beyond (by
   outcome and a fixed reason, and whether a saved sign-in was used; sign-ins
   saved, removed, used or refused, by that word alone; never a username,
   link or character), requests refused because they asked for someone

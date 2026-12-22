@@ -143,12 +143,49 @@ your ComfyUI finds checkpoints.
 - **Disconnect** beside a generator in **Profile → Connections** cuts it off
   at once: the worker stops, and a picture it was making is abandoned.
 
+## Sharing your generator with a world
+
+You can let the other members of a world you belong to make pictures on
+your generator, without giving them your key. In **Profile → Connections →
+Local AI suites**, choose **Share with a world** beside the generator, pick
+the world and set your rules:
+
+- **Run at once**, or **Wait for my approval**. Waiting requests appear
+  under **Waiting for you** on your Connections page, and you get a notice.
+  You see the member's description there, and only there, while it waits;
+  approve it or decline it with a reason they will see. One left for a day
+  lapses.
+- **A daily limit** per member, counted over the last 24 hours. Declined,
+  lapsed and stopped requests do not count. Your own pictures never do.
+- **What they may ask for**: their own characters' portraits and tokens
+  only, or anything they could upload a picture to themselves.
+- **My own pictures go first**: yours are made before anyone's queued
+  request. Members take turns among themselves.
+
+Beside each share you can **Pause** it (new requests are refused, queued
+ones still run), **Edit** its rules, or **Stop sharing**: requests not yet
+started end, and their askers are told. A picture being made finishes.
+Disconnecting the generator, leaving the world or deleting your account
+stops every share it had.
+
+What a member sees: which generator it is, whether it is online, paused or
+at their limit, and its rules. What you see: who asked and how each request
+ended, never the picture, and never the description unless it waits for
+you. **Your computer does receive the description**: your generator needs
+it to draw the picture, and the member is told so before asking. ComfyUI
+keeps a history of what it was asked; clear it if you want none kept.
+
+The world's Game Master can stop any share with their world, and can
+switch sharing off for the world on its **Connections** page. Either way
+you are told. While sharing is off there, the world cannot be chosen.
+
 ## Your privacy
 
 - Your descriptions and the pictures travel only between your computer and
   your ThunderForge instance.
 - A request goes only to your own generator, never to someone else's, and
-  nobody else's requests reach yours.
+  nobody else's requests reach yours, unless a generator is shared with
+  your world (see above) and you choose it.
 - Administrators see how many pictures were made, not who asked or what
   for. If someone reports a picture you made (anyone who sees a generated
   picture can, from its **Generated** mark), an administrator handling the

@@ -40,6 +40,8 @@ every process.
 | dndbeyond | job, review, plan, accept, cancel, subscription | ✓ | ✓ | ✓ | — | `another_members_imports_are_not_listed_and_read_as_no_import`; `an_import_whose_starter_left_the_world_is_refused_at_apply`; P2 through reach: `reach::own_world_of` (shared with the picture-job assistant test) |
 | dndbeyond | `actorDndBeyondImportJobs` | own only | own only | ✓ | — | `another_members_imports_are_not_listed_and_read_as_no_import` |
 | discord | (spec 123) link, unlink, companion requests | ✓ | ✓ | ✓ | unlink, delete | waits for spec 123 |
+| local_ai (shared, spec 125) | the claim through a live share (C1–C11) | the share's world members only, within its rules | ✓ | — | stop, revoke, leave, delete, GM switch | `sharing::tests::*`, `sharing::stop_tests::*`; rows in `specs/125-shared-connections/contracts/sharing-paths.md` |
+| local_ai (shared, spec 125) | every other job path, the share and request lists, approve/decline, stop (P1–P9) | requester-only / sharer-only / GM stop | ✓ | ✓ | — | `sharing::sharing_paths_tests::*`, `sharing::approval_tests::*`, `sharing::game_master_tests::*`; see `specs/125-shared-connections/contracts/sharing-paths.md` |
 
 **Rate limit**: a person past 30 refusals in 10 minutes gets the instance's
 rate-limit answer on connection paths until the window passes; tested once
