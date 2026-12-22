@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link } from "react-router-dom";
 import {
@@ -10,6 +10,7 @@ import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Field } from "@thunderforge/ui/field/Field.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { cn } from "@/lib/utils";
+import { hasAbilityCatalogue } from "./systemAbilityCatalogue";
 import type {
   AbilityClassification,
   WorldAbilityRecord,
@@ -39,7 +40,12 @@ export interface AbilityCompendiumTabProps {
   /** What this world calls its abilities, assembled by the server (spec 033 FR-006). */
   vocabulary: AbilityVocabulary;
   onCatalogLoaded?: (abilities: WorldAbilityRecord[]) => void;
+  /** The world's game system: whether it ships abilities to add (spec 126). */
+  gameSystemId?: string | null;
 }
+
+// Spec 126 FR-036: its own chunk, and the catalogue it opens another.
+const AbilityCatalogueDialog = lazy(() => import("./AbilityCatalogueDialog"));
 
 /**
  * Spec 025 (T025): the Compendium's Abilities tab, replacing spec 011's
@@ -67,7 +73,9 @@ export function AbilityCompendiumTab({
   vocabulary,
   onCatalogLoaded,
   refreshKey,
+  gameSystemId,
 }: AbilityCompendiumTabProps) {
+  const [catalogueOpen, setCatalogueOpen] = useState(false);
   const [abilities, setAbilities] = useState<WorldAbilityRecord[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [query, setQuery] = useState("");
@@ -598,6 +606,30 @@ export function AbilityCompendiumTab({
             </p>
           ) : null}
         </div>
+      ) : null}
+
+      {isGm && gameSystemId && hasAbilityCatalogue(gameSystemId) ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="justify-self-start"
+          onClick={() => setCatalogueOpen(true)}
+          data-testid="ability-catalogue-open"
+        >
+          Add from your game system
+        </Button>
+      ) : null}
+      {catalogueOpen && gameSystemId ? (
+        <Suspense fallback={null}>
+          <AbilityCatalogueDialog
+            worldId={worldId}
+            gameSystemId={gameSystemId}
+            open={catalogueOpen}
+            onOpenChange={setCatalogueOpen}
+            onAdded={() => setRefreshTick((current) => current + 1)}
+          />
+        </Suspense>
       ) : null}
     </div>
   );

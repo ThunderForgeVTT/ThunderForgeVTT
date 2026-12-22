@@ -23,7 +23,11 @@
  * pictures and leaves its numbers to the Game Master, exactly as before.
  */
 
-import type { StatBlockSource, StatBlockSummary } from "@thunderforge/host";
+import type {
+  StatBlockCatalogue,
+  StatBlockSource,
+  StatBlockSummary,
+} from "@thunderforge/host";
 
 const DISCOVERED = import.meta.glob<{ default: StatBlockSource }>(
   "../../../../../../packs/systems/*/web/src/StatBlocks.ts",
@@ -69,4 +73,21 @@ export function statBlockForCreature(
       (block) => block.bestiary === bestiarySlug,
     ) ?? null
   );
+}
+
+/**
+ * Spec 126 FR-036: the generated creatures a system ships beside its
+ * curated blocks, loaded on demand; `null` where it ships none or the load
+ * failed (the curated blocks still work).
+ */
+export async function loadStatBlockCatalogue(
+  gameSystemId: string | null | undefined,
+): Promise<StatBlockCatalogue | null> {
+  const source = resolveStatBlocks(gameSystemId);
+  if (!source?.catalogue) return null;
+  try {
+    return await source.catalogue();
+  } catch {
+    return null;
+  }
 }

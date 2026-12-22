@@ -66,3 +66,39 @@ fn an_immunity_line_splits() {
     assert_eq!(traits.conditions, ["exhaustion", "poisoned"]);
     assert!(traits.unknown.is_empty());
 }
+
+#[test]
+fn acid_splash_reads_its_save_or_take_damage() {
+    // p. 107
+    let rules = read(&[
+        "Instantaneous",
+        "You create an acidic bubble at a point within range, where it explodes in a 5-foot-radius Sphere. Each creature in that Sphere must succeed on a Dexterity saving throw or take 1d6 Acid damage.",
+    ]);
+    rules.validate(&manifest()).expect("valid");
+    let save = rules.save.as_ref().expect("a save");
+    assert_eq!(save.ability, "dexterity");
+    assert_eq!(
+        save.on_fail.damage,
+        thunderforge_rules::block::DamageOutcome::Full
+    );
+    assert_eq!(
+        save.on_success.damage,
+        thunderforge_rules::block::DamageOutcome::None
+    );
+}
+
+#[test]
+fn freezing_sphere_reads_on_failed_save_without_its_article() {
+    // p. 134: the SRD prints "on failed save" here.
+    let rules = read(&[
+        "Instantaneous",
+        "Each creature in that area makes a Constitution saving throw, taking 10d6 Cold damage on failed save or half as much damage on a successful one.",
+    ]);
+    rules.validate(&manifest()).expect("valid");
+    let save = rules.save.as_ref().expect("a save");
+    assert_eq!(save.ability, "constitution");
+    assert_eq!(
+        save.on_success.damage,
+        thunderforge_rules::block::DamageOutcome::Half
+    );
+}

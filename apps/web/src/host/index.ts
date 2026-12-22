@@ -319,6 +319,61 @@ export interface StatBlockSource {
    * notes) rather than erase it. Null for a block this source does not have.
    */
   plan(id: string, current: StatBlockSlots | null): StatBlockPlan | null;
+  /**
+   * Spec 126 FR-036: the creatures a pack ships as generated data (the whole
+   * of a reference document), too many to load with the page. Loaded by
+   * dynamic import when a picker opens; absent where a pack ships none.
+   */
+  catalogue?(): Promise<StatBlockCatalogue>;
+}
+
+/**
+ * # Abilities a pack ships as generated data
+ *
+ * Spec 126 FR-036: a system may put an `AbilityCatalogueSource` at
+ * `packs/systems/<id>/web/src/AbilityCatalogue.ts` (5e: the SRD's spells).
+ * `systemAbilityCatalogue.ts` finds it; the compendium offers its entries
+ * for a Game Master to add to the world, each with the rules its text was
+ * read into. `load` is a dynamic import, so the entries are their own chunk.
+ */
+export interface AbilityCatalogueEntry {
+  id: string;
+  name: string;
+  /** A type in the system's ability vocabulary. */
+  classification: string;
+  grade: number | null;
+  /** One line a Game Master picks by. */
+  summary: string;
+  description: string;
+  /** The rules block the text was read into, or null. */
+  rules: unknown;
+}
+
+export interface AbilityCatalogue {
+  /** Where the entries come from, and the licence they are under. */
+  attribution: string;
+  abilities: AbilityCatalogueEntry[];
+}
+
+export interface AbilityCatalogueSource {
+  load(): Promise<AbilityCatalogue>;
+}
+
+/** One creature of a catalogue: its summary, and the line it is drawn from. */
+export interface StatBlockCatalogueEntry extends StatBlockSummary {
+  /** `Large Elemental`: what the bestiary draws a creature it has no
+   * drawing for from. */
+  descriptor: string;
+}
+
+/**
+ * A pack's generated creatures. Their plans carry what was read from the
+ * printed block (numbers and traits); what was not read stays text on the
+ * sheet, for the Game Master.
+ */
+export interface StatBlockCatalogue {
+  creatures: StatBlockCatalogueEntry[];
+  plan(id: string, current: StatBlockSlots | null): StatBlockPlan | null;
 }
 
 /**

@@ -27,6 +27,8 @@
  * |                          | `skill_expertise` when the bonus is doubled        |
  * | saving throws            | `proficiency_data.saving_throw_proficiencies`      |
  * | traits                   | `trait_data.traits`, one line each                 |
+ * | Resistances, Immunities  | `trait_data.resistances`, `vulnerabilities`,       |
+ * |                          | `immunities`, `condition_immunities`               |
  *
  * A skill or save bonus is never stored: the server derives it from the score
  * and the challenge rating, which is why the sheet shows +6 for a goblin's
@@ -79,6 +81,12 @@ export interface StatBlock {
   senses: Record<string, number>;
   languages: string[];
   challenge: string;
+  /** Damage types and conditions, by the manifest's ids, as the SRD
+   * creature of this name was read (`scripts/srd/generate.mjs`). */
+  resistances?: string[];
+  vulnerabilities?: string[];
+  immunities?: string[];
+  conditionImmunities?: string[];
   traits: { name: string; text: string }[];
   attacks: StatBlockAttack[];
   /** The attacks one Multiattack makes, by name, as often as made. */
@@ -181,6 +189,10 @@ export function slotsFor(
       size: block.size,
       ...speeds,
       ...block.senses,
+      resistances: block.resistances ?? [],
+      vulnerabilities: block.vulnerabilities ?? [],
+      immunities: block.immunities ?? [],
+      condition_immunities: block.conditionImmunities ?? [],
       traits: block.traits.map((trait) => `${trait.name}. ${trait.text}`),
     },
   };
@@ -252,6 +264,8 @@ const source: StatBlockSource = {
       attacks: attacksFor(block),
     };
   },
+  // Spec 126 FR-036: the rest of the SRD's creatures, in their own chunk.
+  catalogue: () => import("./srdCreatures").then((module) => module.default),
 };
 
 export default source;

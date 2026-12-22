@@ -1356,7 +1356,7 @@
       "kind": "creature",
       "shape": "anchored",
       "anchor": "Armor Class | AC",
-      "name": { "position": "before", "withinLines": 6, "prefer": "largest" },
+      "name": { "position": "before", "withinLines": 6, "prefer": "nearest" },
       "fields": [
         { "key": "armorClass", "label": "Armor Class | AC", "as": "integer" },
         { "key": "hitPoints", "label": "Hit Points | HP", "as": "integer" },
@@ -1665,6 +1665,8 @@
     { "id": "save-makes", "kind": "spell", "template": "{area} makes a {ability} saving throw", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" } } } },
     { "id": "save-must-make", "kind": "spell", "template": "{area} must make a {ability} saving throw", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" } } } },
     { "id": "save-or-condition", "kind": "spell", "template": "{area} must succeed on a {ability} saving throw or have the {condition} condition {area}", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "conditions": ["{condition}"] } } } },
+    { "id": "save-or-take", "kind": "spell", "template": "{area} must succeed on a {ability} saving throw or take {dice} {damageType} damage", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "damage": "full" } } } },
+    { "id": "save-takes-half-on-failed", "kind": "spell", "template": "{area} makes a {ability} saving throw, taking {dice} {damageType} damage on failed save or half as much damage on a successful one", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "damage": "full" }, "onSuccess": { "damage": "half" } } } },
     { "id": "save-or-condition-plain", "kind": "spell", "template": "{area} must succeed on a {ability} saving throw or have the {condition} condition", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "conditions": ["{condition}"] } } } },
     { "id": "fail-damage", "kind": "spell", "template": "on a failed save, {area} takes {dice} {damageType} damage", "yields": { "save": { "onFail": { "damage": "full" } } } },
     { "id": "half-on-success", "kind": "spell", "template": "on a successful save, {area} takes half as much damage only", "yields": { "save": { "onSuccess": { "damage": "half" } } } },

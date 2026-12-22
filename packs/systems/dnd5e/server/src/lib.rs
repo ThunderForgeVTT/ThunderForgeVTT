@@ -38,6 +38,9 @@ pub mod rules;
 mod rules_phrases_tests;
 pub mod sheet_import;
 pub mod srd;
+pub mod srd_content;
+#[cfg(test)]
+mod srd_content_tests;
 pub mod stat_blocks;
 pub mod validators;
 mod validators_sheet;

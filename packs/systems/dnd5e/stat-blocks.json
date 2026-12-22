@@ -62,7 +62,11 @@
           ],
           "text": "Piercing. Deals an extra 1d4 Piercing if the attack roll had Advantage."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "hobgoblin-warrior",
@@ -121,7 +125,11 @@
           ],
           "text": "1d8+1 Piercing plus 3d4 Poison."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "bugbear-warrior",
@@ -183,7 +191,11 @@
           ],
           "text": "Bludgeoning. Has Advantage if the target is Grappled by the bugbear. Melee reach 10 ft., or thrown."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "kobold-warrior",
@@ -238,7 +250,11 @@
           ],
           "text": "Piercing. Melee, or thrown."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "gnoll-warrior",
@@ -296,7 +312,11 @@
           ],
           "text": "Piercing."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "ogre",
@@ -350,7 +370,11 @@
           ],
           "text": "Piercing. Melee, or thrown."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "troll",
@@ -408,7 +432,11 @@
         "Rend",
         "Rend",
         "Rend"
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "skeleton",
@@ -466,6 +494,17 @@
           ],
           "text": "Piercing."
         }
+      ],
+      "resistances": [],
+      "vulnerabilities": [
+        "bludgeoning"
+      ],
+      "immunities": [
+        "poison"
+      ],
+      "conditionImmunities": [
+        "exhaustion",
+        "poisoned"
       ]
     },
     {
@@ -519,6 +558,15 @@
           "range": null,
           "text": "Bludgeoning."
         }
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [
+        "poison"
+      ],
+      "conditionImmunities": [
+        "exhaustion",
+        "poisoned"
       ]
     },
     {
@@ -578,6 +626,16 @@
       "multiattack": [
         "Bite",
         "Bite"
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [
+        "poison"
+      ],
+      "conditionImmunities": [
+        "charmed",
+        "exhaustion",
+        "poisoned"
       ]
     },
     {
@@ -626,7 +684,11 @@
           "range": null,
           "text": "Piercing. A Large or smaller target has the Prone condition."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "brown-bear",
@@ -681,7 +743,11 @@
       "multiattack": [
         "Bite",
         "Claw"
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "giant-spider",
@@ -737,7 +803,11 @@
           "range": null,
           "text": "1d8+3 Piercing plus 2d6 Poison."
         }
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "owlbear",
@@ -784,7 +854,11 @@
       "multiattack": [
         "Rend",
         "Rend"
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [],
+      "conditionImmunities": []
     },
     {
       "id": "imp",
@@ -849,6 +923,17 @@
           "range": null,
           "text": "1d6+3 Piercing plus 2d6 Poison."
         }
+      ],
+      "resistances": [
+        "cold"
+      ],
+      "vulnerabilities": [],
+      "immunities": [
+        "fire",
+        "poison"
+      ],
+      "conditionImmunities": [
+        "poisoned"
       ]
     },
     {
@@ -918,7 +1003,13 @@
       "multiattack": [
         "Rend",
         "Rend"
-      ]
+      ],
+      "resistances": [],
+      "vulnerabilities": [],
+      "immunities": [
+        "cold"
+      ],
+      "conditionImmunities": []
     }
   ]
 }

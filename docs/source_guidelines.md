@@ -63,7 +63,7 @@ Each string below is pulled directly from `legal.attributionText` in the corresp
 
 **Do not** use "Dungeons & Dragons" as a product/module name. Use "5E Compatible" / "5E System Core" instead.
 
-**The SRD 5.2.1 PDF we generate from** (spec 126): `SRD_CC_v5.2.1.pdf`, 6,031,375 bytes, SHA-256 `8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87`. It lives only in a checkout's gitignored `research/srd-5.2.1/` and is never committed. What ships is the data `scripts/srd/generate.mjs` reads out of it (`packs/systems/dnd5e/srd/*.json`), each file carrying the attribution above and this hash; a file generated from a PDF with any other hash is refused by the 5e pack's content tests.
+**The SRD 5.2.1 PDF we generate from** (spec 126): `SRD_CC_v5.2.1.pdf`, 6,031,375 bytes, SHA-256 `8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87`. It lives only in a checkout's gitignored `research/srd-5.2.1/` and is never committed. What ships is the data `scripts/srd/generate.mjs` reads out of it (`packs/systems/dnd5e/srd-spells.json` and `srd-creatures.json`), each file carrying the attribution above and this hash; a file generated from a PDF with any other hash is refused by the 5e pack's content tests.
 
 ### Pathfinder 2e (ORC License)
 

@@ -1,6 +1,15 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { freshSeed, HeroPreview } from "@thunderforge/hero-builder";
-import { BESTIARY, monsterSpec, type HeroSpec } from "@thunderforge/heroes";
+import {
+  BESTIARY,
+  monsterSpec,
+  type CreatureSource,
+  type HeroSpec,
+} from "@thunderforge/heroes";
+import type {
+  StatBlockCatalogue,
+  StatBlockCatalogueEntry,
+} from "@thunderforge/host";
 import { updateActorSystemData } from "@/api/actorSystemData";
 import { createActor, type ActorImageRecord } from "@/api/actors";
 import { getGameSystemManifest } from "@/api/gameSystems";
@@ -15,6 +24,7 @@ import { Input } from "@thunderforge/ui/input.tsx";
 import { applyStatBlock } from "@/pages/world/actor/applyStatBlock";
 import { saveBuiltHero, savedImages } from "@/pages/world/actor/saveBuiltHero";
 import {
+  loadStatBlockCatalogue,
   resolveStatBlocks,
   statBlockForCreature,
 } from "@/pages/world/actor/systemStatBlocks";
@@ -49,6 +59,12 @@ import { declaredSizesOf, sizeCategoryOf, slotKey } from "@/utils/sizeCategory";
  * with no block for the creature leaves the numbers to the Game Master, as
  * this dialog always did.
  *
+ * Spec 126 FR-036: a system may also ship a catalogue of generated creatures
+ * (5e: the whole SRD 5.2.1), loaded when the dialog opens. A bestiary
+ * creature with no curated block takes the catalogue's creature of its name,
+ * and the catalogue's other creatures are listed after the bestiary's, drawn
+ * from their printed descriptor (`Large Elemental`) as a book import is.
+ *
  * # Why a failure keeps what was made
  *
  * As with Quick NPC: a monster that exists without its art, or without its
@@ -79,19 +95,36 @@ const MAX_NAME = 80;
 /** A pack is an encounter's worth; a horde is made by pressing twice. */
 const MAX_COUNT = 12;
 
+/** The prefix a catalogue creature's choice carries, beside the bestiary's
+ * slugs. */
+const CATALOGUE = "catalogue:";
+
+/** The catalogue creature of a bestiary creature's name, if any. */
+function catalogueNamed(
+  catalogue: StatBlockCatalogue | null,
+  name: string,
+): StatBlockCatalogueEntry | null {
+  const wanted = name.toLowerCase();
+  return (
+    catalogue?.creatures.find((c) => c.name.toLowerCase() === wanted) ?? null
+  );
+}
+
 /**
  * Puts the system's stat block for this creature on the actor, if it has
- * one. `applied` is whether the block's numbers are on the sheet; the size is
- * among them, so the caller need not write it again.
+ * one: the curated block first, else the catalogue's creature. `applied` is
+ * whether the block's numbers are on the sheet; the size is among them, so
+ * the caller need not write it again.
  */
 async function writeStatBlock(
   actor: WorldActorRecord,
   slug: string,
+  generated: { catalogue: StatBlockCatalogue; id: string } | null,
 ): Promise<{ applied: boolean; complaints: string[] }> {
   const block = statBlockForCreature(actor.gameSystemId, slug);
   const plan = block
     ? resolveStatBlocks(actor.gameSystemId)?.plan(block.id, null)
-    : null;
+    : (generated?.catalogue.plan(generated.id, null) ?? null);
   if (!plan || !actor.gameSystemId) {
     return { applied: false, complaints: [] };
   }
@@ -138,10 +171,45 @@ export default function BestiaryDialog({
   const [seed, setSeed] = useState(freshSeed);
   const [creating, setCreating] = useState(false);
   const [problems, setProblems] = useState<string[] | null>(null);
+  const [catalogue, setCatalogue] = useState<StatBlockCatalogue | null>(null);
 
-  const entry = BESTIARY.find((candidate) => candidate.slug === slug)!;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void loadStatBlockCatalogue(gameSystemId).then((loaded) => {
+      if (live) setCatalogue(loaded);
+    });
+    return () => {
+      live = false;
+    };
+  }, [open, gameSystemId]);
+
+  // The catalogue's creatures the bestiary has no drawing of, by name.
+  const extras = useMemo(() => {
+    const drawn = new Set(
+      BESTIARY.map((candidate) => candidate.source.name.toLowerCase()),
+    );
+    return (catalogue?.creatures ?? []).filter(
+      (creature) => !drawn.has(creature.name.toLowerCase()),
+    );
+  }, [catalogue]);
+
+  const fromBestiary = BESTIARY.find((candidate) => candidate.slug === slug);
+  const extra = slug.startsWith(CATALOGUE)
+    ? extras.find((creature) => CATALOGUE + creature.id === slug)
+    : undefined;
+  const entry: { slug: string; source: CreatureSource } = fromBestiary ?? {
+    slug,
+    source: extra
+      ? { name: extra.name, descriptor: extra.descriptor }
+      : BESTIARY[0]!.source,
+  };
   const trimmed = name.trim();
-  const statBlock = statBlockForCreature(gameSystemId, slug);
+  const curated = statBlockForCreature(gameSystemId, slug);
+  const generated = curated
+    ? null
+    : (extra ?? catalogueNamed(catalogue, entry.source.name));
+  const statBlock = curated ?? generated;
 
   // One spec per monster, each from its own seed derived from the shared one
   // (the derivation `monsterPack` uses), so six goblins are six goblins and
@@ -192,7 +260,11 @@ export default function BestiaryDialog({
             }`,
           );
         }
-        const statBlock = await writeStatBlock(actor, slug);
+        const statBlock = await writeStatBlock(
+          actor,
+          slug,
+          generated && catalogue ? { catalogue, id: generated.id } : null,
+        );
         for (const complaint of statBlock.complaints) {
           complaints.push(`${spec.name}: ${complaint}`);
         }
@@ -267,15 +339,18 @@ export default function BestiaryDialog({
                 className="h-9 rounded-md border border-input bg-background px-2 text-sm"
                 value={slug}
                 onChange={(event) => {
-                  const next = BESTIARY.find(
-                    (candidate) => candidate.slug === event.target.value,
-                  )!;
+                  const value = event.target.value;
+                  const nextName =
+                    BESTIARY.find((candidate) => candidate.slug === value)
+                      ?.source.name ??
+                    extras.find((creature) => CATALOGUE + creature.id === value)
+                      ?.name;
                   // The name follows the creature unless it was changed by
                   // hand, which is the Game Master naming their monster.
-                  if (!trimmed || trimmed === entry.source.name) {
-                    setName(next.source.name);
+                  if (nextName && (!trimmed || trimmed === entry.source.name)) {
+                    setName(nextName);
                   }
-                  setSlug(next.slug);
+                  setSlug(value);
                 }}
                 data-testid="bestiary-creature"
               >
@@ -284,6 +359,15 @@ export default function BestiaryDialog({
                     {candidate.source.name}
                   </option>
                 ))}
+                {extras.length > 0 ? (
+                  <optgroup label="From your game system">
+                    {extras.map((creature) => (
+                      <option key={creature.id} value={CATALOGUE + creature.id}>
+                        {creature.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
             </label>
 
@@ -327,7 +411,11 @@ export default function BestiaryDialog({
                 className="text-sm text-muted-foreground"
                 data-testid="bestiary-stat-block"
               >
-                Comes with the {statBlock.name} stat block: {statBlock.summary}.{" "}
+                Comes with the {statBlock.name} stat block: {statBlock.summary}
+                {generated
+                  ? ", with its resistances and immunities. Its actions stay text on the sheet"
+                  : ""}
+                .{" "}
                 {count > 1
                   ? "Each one gets the same numbers, with average hit points."
                   : "Hit points are the average."}{" "}

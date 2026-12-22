@@ -73,6 +73,15 @@ pub fn entries(lines: &[SourceLine], pattern: &Pattern) -> Vec<Entry> {
             .unwrap_or(lines.len());
         let (starts_at, named) =
             name_index(lines, *at, lookback, floor, prefer, position).unwrap_or((*at, false));
+        // An entry spans at most the page it starts on and the next. Without
+        // this the last entry of a kind runs to the end of the book, taking
+        // every later chapter as its text.
+        let last_page = lines
+            .get(starts_at)
+            .map_or(u32::MAX, |line| line.page.saturating_add(1));
+        let ends_at = (starts_at..ends_at)
+            .find(|i| lines[*i].page > last_page)
+            .unwrap_or(ends_at);
         if starts_at >= ends_at {
             continue;
         }
@@ -169,35 +178,14 @@ fn read_one(block: &[SourceLine], named: bool, pattern: &Pattern) -> Option<Entr
             .iter()
             .any(|field| after_label(text, &field.label).is_some())
     };
+    let free = |at: usize, taken: &std::collections::BTreeSet<usize>| {
+        let text = block[at].text.trim();
+        !text.is_empty() && !opens_field(text) && !taken.contains(&at)
+    };
 
-    // Spec 126 FR-035: what is not a field is the entry's text, kept so its
-    // rules can be read at review. A line a field label opens is left out,
-    // read or not, and so is a line that continues a field's list.
-    let mut kept: Vec<&str> = Vec::new();
-    let mut index = 1;
-    while index < block.len() {
-        let text = block[index].text.trim();
-        index += 1;
-        if text.is_empty() {
-            continue;
-        }
-        if !opens_field(text) {
-            kept.push(text);
-            continue;
-        }
-        // A list that ends in a comma carries on to the next line (SRD 5.2.1
-        // sets a long Immunities line over two).
-        let mut last = text;
-        while last.ends_with(',')
-            && index < block.len()
-            && !block[index].text.trim().is_empty()
-            && !opens_field(block[index].text.trim())
-        {
-            last = block[index].text.trim();
-            index += 1;
-        }
-    }
-
+    // Lines a field's value was read from, so the entry's text leaves them
+    // out. A label's own line is always left out, read or not.
+    let mut taken = std::collections::BTreeSet::new();
     for (at, line) in block.iter().enumerate() {
         let text = line.text.trim();
         for field in &pattern.fields {
@@ -210,23 +198,51 @@ fn read_one(block: &[SourceLine], named: bool, pattern: &Pattern) -> Option<Entr
             let Some(rest) = after_label(text, &field.label) else {
                 continue;
             };
-            if rest.is_empty() {
-                continue;
-            }
-            let mut value = rest.to_string();
             let mut next = at + 1;
-            while value.ends_with(',')
-                && next < block.len()
-                && !block[next].text.trim().is_empty()
-                && !opens_field(block[next].text.trim())
-            {
+            let mut value = if rest.is_empty() {
+                // A label set alone takes its value from the next two lines:
+                // the first that starts with a number or is a short value
+                // (SRD 5.2.1 sets AC, HP, CR and some traits so). A sentence
+                // never does: a heading followed by prose reads nothing,
+                // which keeps a rules chapter that names a label from passing
+                // for an entry. A label ending in a colon is waiting for its
+                // value, so it takes the next line whatever it says.
+                let waiting = text.ends_with(':');
+                let chosen = (at + 1..block.len().min(at + 3))
+                    .filter(|i| free(*i, &taken))
+                    .find(|i| {
+                        let next = block[*i].text.trim();
+                        waiting
+                            || leading_number(next).is_some()
+                            || (field.value_kind == FieldKind::Text && is_short_value(next))
+                    });
+                let Some(chosen) = chosen else {
+                    continue;
+                };
+                taken.insert(chosen);
+                next = chosen + 1;
+                block[chosen].text.trim().to_string()
+            } else {
+                rest.to_string()
+            };
+            // A list that ends in a comma carries on to the next line (SRD
+            // 5.2.1 sets a long Immunities line over two).
+            while value.ends_with(',') && next < block.len() && free(next, &taken) {
                 value.push(' ');
                 value.push_str(block[next].text.trim());
+                taken.insert(next);
                 next += 1;
             }
             values.insert(field.key.clone(), read_as(&value, field.value_kind));
         }
     }
+
+    // Spec 126 FR-035: what is not a field is the entry's text, kept so its
+    // rules can be read at review.
+    let kept: Vec<&str> = (1..block.len())
+        .filter(|at| free(*at, &taken))
+        .map(|at| block[at].text.trim())
+        .collect();
 
     // An entry that matched the anchor but read none of its declared fields is
     // a false positive — the anchor's label appearing in ordinary prose.
@@ -247,11 +263,40 @@ fn read_one(block: &[SourceLine], named: bool, pattern: &Pattern) -> Option<Entr
         },
         page: first.page,
         values,
-        text: (!kept.is_empty()).then(|| kept.join(" ")),
+        text: (!kept.is_empty()).then(|| join_lines(&kept)),
         suspect: block.iter().any(|line| line.suspect),
         // Filled by the system pack's refinement, if it has one (FR-016).
         extras: None,
     })
+}
+
+/// A line short enough to be a value set apart from its label (`Fire`,
+/// `Cold, Poison; Exhaustion`) rather than a sentence: at most eight words,
+/// not ending a sentence.
+fn is_short_value(text: &str) -> bool {
+    !text.is_empty() && text.split_whitespace().count() <= 8 && !text.ends_with('.')
+}
+
+/// Lines joined into running text, with a word broken over two lines made
+/// whole again. A syllable break reads as a hyphen set apart from its word
+/// (`Dexter -`) and loses it; a compound's break keeps its hyphen against
+/// the word (`40-foot-`) and joins with no space.
+fn join_lines(lines: &[&str]) -> String {
+    let mut out = String::new();
+    for line in lines {
+        if let Some(stem) = out
+            .strip_suffix(" -")
+            .filter(|s| s.ends_with(char::is_alphabetic))
+        {
+            out.truncate(stem.len());
+        } else if out.ends_with('-') && out[..out.len() - 1].ends_with(char::is_alphabetic) {
+            // A compound broken at its hyphen: keep it, no space.
+        } else if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(line);
+    }
+    out
 }
 
 /// Read one value as the kind its system declared it to be.

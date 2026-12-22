@@ -4,3 +4,30 @@ assertion `left == right` failed: Actions is no anchor
  right: ["Fire Elemental", "GOBLIN"]
 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
 error: test failed, to rerun pass `--lib`
+thread 'anchored_tests::a_bare_label_takes_its_value_from_the_next_lines' (1993207) panicked at crates/thunderforge-content/src/anchored_tests.rs:414:5:
+assertion `left == right` failed
+  left: None
+ right: Some("17 Initiative +0 (10)")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 41 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`
+thread 'anchored_tests::a_bare_text_label_takes_a_number_and_the_last_entry_stops' (2139310) panicked at crates/thunderforge-content/src/anchored_tests.rs:473:5:
+assertion `left == right` failed
+  left: None
+ right: Some("5 (XP 1,800; PB +3)")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`
+thread 'anchored_tests::a_bare_label_with_a_colon_takes_the_next_line' (2144692) panicked at crates/thunderforge-content/src/anchored_tests.rs:514:5:
+assertion `left == right` failed
+  left: None
+ right: Some("Concentration, up to 1 hour")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.00s
+thread 'anchored_tests::a_word_broken_over_two_lines_is_rejoined' (2153669) panicked at crates/thunderforge-content/src/anchored_tests.rs:540:5:
+assertion `left == right` failed
+  left: Some("A creature targeted by this spell makes a Dexter - ity saving throw in a 40-foot- high Cylinder.")
+ right: Some("A creature targeted by this spell makes a Dexterity saving throw in a 40-foot-high Cylinder.")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.00s
+thread 'anchored_tests::a_bare_label_takes_a_short_value_but_never_a_sentence' (2392594) panicked at crates/thunderforge-content/src/anchored_tests.rs:578:5:
+assertion `left == right` failed
+  left: None
+ right: Some("Fire")
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 45 filtered out; finished in 0.00s

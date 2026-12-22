@@ -11,6 +11,7 @@ export default function AbilitiesPage() {
         worldId={world.id}
         isGm={isGm}
         vocabulary={vocabulary}
+        gameSystemId={world.gameSystemId}
       />
     </CompendiumDestination>
   );

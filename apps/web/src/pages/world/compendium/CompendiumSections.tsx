@@ -164,7 +164,11 @@ export function AbilitiesSection({
   worldId,
   isGm,
   vocabulary,
-}: SectionProps & { vocabulary: AbilityVocabulary }) {
+  gameSystemId,
+}: SectionProps & {
+  vocabulary: AbilityVocabulary;
+  gameSystemId?: string | null;
+}) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<WorldAbilityRecord[]>([]);
   const written = useAssistantWrites(worldId, ABILITY_KINDS);
@@ -182,6 +186,7 @@ export function AbilitiesSection({
         vocabulary={vocabulary}
         onCatalogLoaded={setCatalog}
         refreshKey={written}
+        gameSystemId={gameSystemId}
       />
       <AbilityPreviewPanel
         worldId={worldId}

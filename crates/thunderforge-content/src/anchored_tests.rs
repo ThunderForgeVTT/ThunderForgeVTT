@@ -388,3 +388,193 @@ fn alternative_labels_whole_words_and_continued_lists() {
 
     assert_eq!(found[1].values["armorClass"].text(), Some("15"));
 }
+
+/// Spec 126 T067: a label set alone on its line takes its value from the
+/// lines after it, the first that parses as the field's kind within two;
+/// those lines are the field's, not the entry's text. SRD 5.2.1 sets some
+/// stat blocks this way (Oni, p. 312; Pseudodragon, p. 316), quoted under
+/// CC-BY-4.0 from the System Reference Document 5.2.1 by Wizards of the
+/// Coast LLC (https://www.dndbeyond.com/srd).
+#[test]
+fn a_bare_label_takes_its_value_from_the_next_lines() {
+    let lines = vec![
+        line("Oni", 14.0, true),
+        line("Large Fiend, Lawful Evil", 9.0, false),
+        line("AC", 9.0, false),
+        line("17 Initiative +0 (10)", 9.0, false),
+        line("HP 119 (14d10 + 42)", 9.0, false),
+        line("Pseudodragon", 14.0, true),
+        line("AC 14", 9.0, false),
+        line("HP", 9.0, false),
+        line("Initiative +2 (12)", 9.0, false),
+        line("10 (3d4 + 3)", 9.0, false),
+    ];
+    let found = entries(&lines, &pattern_with_alternatives());
+    assert_eq!(found.len(), 2);
+    assert_eq!(
+        found[0].values["armorClass"].text(),
+        Some("17 Initiative +0 (10)")
+    );
+    assert!(matches!(found[0].values["armorClass"], ReadValue::Clear(_)));
+    assert!(
+        !found[0]
+            .text
+            .as_deref()
+            .unwrap_or_default()
+            .contains("17 Initiative")
+    );
+    assert_eq!(found[1].values["hitPoints"].text(), Some("10 (3d4 + 3)"));
+    assert!(
+        found[1]
+            .text
+            .as_deref()
+            .unwrap_or_default()
+            .contains("Initiative +2")
+    );
+}
+
+fn on_page(text: &str, size: f64, bold: bool, page: u32) -> SourceLine {
+    SourceLine {
+        page,
+        ..line(text, size, bold)
+    }
+}
+
+/// Spec 126 T067: a bare text label takes a value that starts with a number
+/// (SRD 5.2.1's `CR` then `5 (XP 1,800; PB +3)`), never a sentence. And the
+/// last entry of a kind stops by the end of the page after it begins, not at
+/// the end of the book: SRD 5.2.1's last spell would otherwise carry every
+/// chapter after it as its text.
+#[test]
+fn a_bare_text_label_takes_a_number_and_the_last_entry_stops() {
+    let mut p = pattern_with_alternatives();
+    p.fields.push(FieldSpec {
+        key: "challenge".into(),
+        label: "Challenge | CR".into(),
+        value_kind: FieldKind::Text,
+    });
+    let lines = vec![
+        on_page("Fire Elemental", 14.0, true, 284),
+        on_page("AC 13", 9.0, false, 284),
+        on_page("HP 93 (11d10 + 33)", 9.0, false, 284),
+        on_page("CR", 9.0, false, 284),
+        on_page("5 (XP 1,800; PB +3)", 9.0, false, 284),
+        on_page(
+            "Fire Aura. Each creature takes 5 (1d10) Fire damage.",
+            9.0,
+            false,
+            285,
+        ),
+        on_page("Glossary", 14.0, true, 286),
+        on_page("Every word a later chapter says.", 9.0, false, 286),
+    ];
+    let found = entries(&lines, &p);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].values["challenge"].text(),
+        Some("5 (XP 1,800; PB +3)")
+    );
+    let text = found[0].text.as_deref().unwrap_or_default();
+    assert!(text.contains("Fire Aura"), "{text}");
+    assert!(!text.contains("later chapter"), "{text}");
+}
+
+/// Spec 126 T067: a label that ends in a colon and stands alone is waiting
+/// for its value, so it takes the next line whatever it says (SRD 5.2.1 sets
+/// some spells' `Duration:` over two lines). A bare label with no colon is
+/// a heading and still reads no sentence.
+#[test]
+fn a_bare_label_with_a_colon_takes_the_next_line() {
+    let mut p = pattern();
+    p.anchor = Some("Casting Time".into());
+    p.fields = vec![
+        FieldSpec {
+            key: "castingTime".into(),
+            label: "Casting Time".into(),
+            value_kind: FieldKind::Text,
+        },
+        FieldSpec {
+            key: "duration".into(),
+            label: "Duration".into(),
+            value_kind: FieldKind::Text,
+        },
+    ];
+    let lines = vec![
+        line("Shield", 14.0, true),
+        line("Casting Time: Reaction", 9.0, false),
+        line("Duration:", 9.0, false),
+        line("1 round", 9.0, false),
+        line("Light", 14.0, true),
+        line("Casting Time: Action", 9.0, false),
+        line("Duration:", 9.0, false),
+        line("Concentration, up to 1 hour", 9.0, false),
+    ];
+    let found = entries(&lines, &p);
+    assert_eq!(found.len(), 2);
+    assert_eq!(
+        found[1].values["duration"].text(),
+        Some("Concentration, up to 1 hour")
+    );
+    assert_eq!(found[1].text, None);
+}
+
+/// Spec 126 T067: a word broken over two lines is rejoined in the entry's
+/// text. A syllable break reads as a hyphen set apart (`Dexter -`), a
+/// compound's as a hyphen against its word (`40-foot-`), which keeps its
+/// hyphen. Quoted from SRD 5.2.1 (CC-BY-4.0, Wizards of the Coast LLC),
+/// Disintegrate and Flame Strike.
+#[test]
+fn a_word_broken_over_two_lines_is_rejoined() {
+    let lines = vec![
+        line("Disintegrate", 14.0, true),
+        line("Armor Class 1", 9.0, false),
+        line(
+            "A creature targeted by this spell makes a Dexter -",
+            9.0,
+            false,
+        ),
+        line("ity saving throw in a 40-foot-", 9.0, false),
+        line("high Cylinder.", 9.0, false),
+    ];
+    let found = entries(&lines, &pattern());
+    assert_eq!(
+        found[0].text.as_deref(),
+        Some(
+            "A creature targeted by this spell makes a Dexterity saving throw in a 40-foot-high Cylinder."
+        ),
+    );
+}
+
+/// Spec 126 T067: SRD 5.2.1 sets some trait labels apart from their value
+/// (`Vulnerabilities`, then `Fire`, as the Ice Mephit's block has it). A
+/// bare label takes a short next line that is not a sentence; a heading
+/// followed by prose still reads nothing.
+#[test]
+fn a_bare_label_takes_a_short_value_but_never_a_sentence() {
+    let mut p = pattern_with_alternatives();
+    p.fields.push(FieldSpec {
+        key: "vulnerabilities".into(),
+        label: "Vulnerabilities".into(),
+        value_kind: FieldKind::Text,
+    });
+    let lines = vec![
+        line("Ice Mephit", 14.0, true),
+        line("AC 11", 9.0, false),
+        line("HP 21 (6d6)", 9.0, false),
+        line("Vulnerabilities", 9.0, false),
+        line("Fire", 9.0, false),
+        line("Immunities Cold, Poison; Exhaustion, Poisoned", 9.0, false),
+        line("Magma Mephit", 14.0, true),
+        line("AC 11", 9.0, false),
+        line("Vulnerabilities", 9.0, false),
+        line(
+            "A creature's vulnerabilities are listed in its stat block entry.",
+            9.0,
+            false,
+        ),
+    ];
+    let found = entries(&lines, &p);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].values["vulnerabilities"].text(), Some("Fire"));
+    assert_eq!(found[1].values["vulnerabilities"].text(), None);
+}

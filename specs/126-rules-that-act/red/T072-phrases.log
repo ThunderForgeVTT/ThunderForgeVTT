@@ -1,0 +1,13 @@
+# T072 phrases red, 2026-12-22: cargo test -p thunderforge-system-dnd5e --lib rules_phrases
+test rules_phrases_tests::acid_splash_reads_its_save_or_take_damage ... FAILED
+test rules_phrases_tests::freezing_sphere_reads_on_failed_save_without_its_article ... FAILED
+---- rules_phrases_tests::acid_splash_reads_its_save_or_take_damage stdout ----
+thread 'rules_phrases_tests::acid_splash_reads_its_save_or_take_damage' (2458541) panicked at packs/systems/dnd5e/server/src/rules_phrases_tests.rs:78:36:
+---- rules_phrases_tests::acid_splash_reads_its_save_or_take_damage stdout ----
+
+thread 'rules_phrases_tests::acid_splash_reads_its_save_or_take_damage' (2458541) panicked at packs/systems/dnd5e/server/src/rules_phrases_tests.rs:78:36:
+--
+---- rules_phrases_tests::freezing_sphere_reads_on_failed_save_without_its_article stdout ----
+
+thread 'rules_phrases_tests::freezing_sphere_reads_on_failed_save_without_its_article' (2458544) panicked at packs/systems/dnd5e/server/src/rules_phrases_tests.rs:98:36:
+test result: FAILED. 156 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s

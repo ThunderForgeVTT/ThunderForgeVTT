@@ -98,6 +98,17 @@ pub struct StatBlock {
     #[serde(default)]
     pub languages: Vec<String>,
     pub challenge: String,
+    /// Damage types, by the manifest's ids, as the generated SRD creature of
+    /// this name reads them (spec 126: `scripts/srd/generate.mjs` writes them).
+    #[serde(default)]
+    pub resistances: Vec<String>,
+    #[serde(default)]
+    pub vulnerabilities: Vec<String>,
+    #[serde(default)]
+    pub immunities: Vec<String>,
+    /// Conditions, by the manifest's ids.
+    #[serde(default)]
+    pub condition_immunities: Vec<String>,
     #[serde(default)]
     pub traits: Vec<StatBlockTrait>,
     pub attacks: Vec<StatBlockAttack>,
