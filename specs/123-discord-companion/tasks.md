@@ -96,7 +96,7 @@ Phase 11 is green.
 
 ## Phase 11: Polish, deploy and the gate
 
-- [ ] T048 Telemetry: counters `thunderforge.discord.requests` (kind, outcome), `.posts` (kind, outcome), `.registrations` (event) following `dndbeyond/telemetry.rs`; attribute keys and `INSTRUMENTS` in `thunderforge-telemetry-policy`; describe them in spec 086 A.2 and `docs/guides/telemetry.md` word for word.
+- [X] T048 Telemetry: counters `thunderforge.discord.requests` (kind, outcome), `.posts` (kind, outcome), `.registrations` (event) following `dndbeyond/telemetry.rs`; attribute keys and `INSTRUMENTS` in `thunderforge-telemetry-policy`; describe them in spec 086 A.2 and `docs/guides/telemetry.md` word for word.
 - [ ] T049 Dockerfile stages `discord-cook` → `discord-build` → `thunderforge-discord` (distroless nonroot) before `server`; Makefile `discord-image`, `push-discord`; `compose.discord.yml` (restart `${RESTART_POLICY:-no}`, role creation init script for the local stack).
 - [ ] T050 [P] `docs/guides/discord-companion.md`: operator (Discord application, bot token, Server Members intent, client id/secret, the database role and a CloudNativePG managed-role example, deploy); Game Master (Connections, invites, role limits, posts); player (linking, rolling); server administrators (commands). Link it from the admin card.
 - [ ] T051 [P] Update `docs/architecture/assistants-mcp-graphql.md` (new tools and the named exceptions) and AGENTS.md's listener section (second channel on the one listener).

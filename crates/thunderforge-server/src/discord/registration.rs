@@ -416,6 +416,7 @@ pub async fn register_seen(
         asked.user_id,
     )
     .await;
+    super::telemetry::registration("registered");
     Ok(registration_of(conn, world_id)
         .await?
         .ok_or(Refused::NotRegistered)?)
@@ -592,6 +593,7 @@ pub async fn unregister(
         actor,
     )
     .await;
+    super::telemetry::registration("unregistered");
     Ok(Unregistered {
         world_name,
         channel_id: registration.channel_id,

@@ -16,6 +16,7 @@ pub mod db;
 pub mod fake;
 pub mod gateway;
 pub mod relay;
+pub mod telemetry;
 pub mod twilight;
 
 #[cfg(test)]

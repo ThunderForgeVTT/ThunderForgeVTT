@@ -152,6 +152,12 @@ pub async fn release_interrupted(
 
 /// Decide one request. Never fails: a failure is refused as `unavailable`.
 pub async fn decide(state: &AppState, request: &Request, flag_on: bool) -> Outcome {
+    let outcome = decide_uncounted(state, request, flag_on).await;
+    super::telemetry::request_decided(&request.kind, &outcome);
+    outcome
+}
+
+async fn decide_uncounted(state: &AppState, request: &Request, flag_on: bool) -> Outcome {
     if !flag_on {
         return Outcome::refused(RefusalReason::FeatureOff);
     }

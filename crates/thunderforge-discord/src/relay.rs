@@ -32,6 +32,7 @@ use crate::db::{Asked, Db, NewRequest, Wakes, run_listener};
 use crate::gateway::{
     DiscordGateway, GatewayEvent, Interaction, LinkButton, Member, OutgoingMessage, Reply,
 };
+use crate::telemetry;
 
 /// The label of an invite's button.
 pub const INVITE_BUTTON: &str = "Join the world";
@@ -392,14 +393,18 @@ impl<G: DiscordGateway> Relay<G> {
                 at = post.id;
                 *cursor = Some(at);
                 if post.kind == Some(PostKind::Invite) {
-                    if let (Some(recipient), Some(text)) = (&post.recipient, &post.text)
-                        && self.send_invite(post.id, recipient, text).await
-                    {
-                        sent += 1;
+                    if let (Some(recipient), Some(text)) = (&post.recipient, &post.text) {
+                        if self.send_invite(post.id, recipient, text).await {
+                            sent += 1;
+                            telemetry::post(post.kind, "sent");
+                        } else {
+                            telemetry::post(post.kind, "undeliverable");
+                        }
                     }
                     continue;
                 }
                 if post.stale {
+                    telemetry::post(post.kind, "stale");
                     continue;
                 }
                 let (Some(channel), Some(text)) = (&post.channel_id, &post.text) else {
@@ -407,6 +412,9 @@ impl<G: DiscordGateway> Relay<G> {
                 };
                 if self.send_post(channel, text).await {
                     sent += 1;
+                    telemetry::post(post.kind, "sent");
+                } else {
+                    telemetry::post(post.kind, "dropped");
                 }
             }
         }

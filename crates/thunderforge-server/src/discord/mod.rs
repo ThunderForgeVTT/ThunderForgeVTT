@@ -32,6 +32,7 @@ pub mod requests;
 pub mod role_limits;
 pub mod rolls;
 pub mod sessions;
+pub mod telemetry;
 
 #[cfg(test)]
 mod companion_state_tests;

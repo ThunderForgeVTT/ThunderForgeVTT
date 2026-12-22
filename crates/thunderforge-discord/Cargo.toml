@@ -15,6 +15,9 @@ workspace = true
 # server crate: the two agree through `thunderforge-discord-protocol`.
 [dependencies]
 thunderforge-discord-protocol = { path = "../thunderforge-discord-protocol" }
+# Spec 123 T048: the companion's post counts; names and labels from the policy.
+opentelemetry = "0.33.0"
+thunderforge-telemetry-policy = { path = "../thunderforge-telemetry-policy" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 # Queries are checked at build time like the server's (`.sqlx/`).

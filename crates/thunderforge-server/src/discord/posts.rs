@@ -33,9 +33,11 @@ pub async fn queue_post(
     let Some(registration) = registration else {
         return Ok(None);
     };
-    if registration.state != "registered"
-        || !PostChoices::from_json(&registration.post_choices).allows(kind)
-    {
+    if registration.state != "registered" {
+        return Ok(None);
+    }
+    if !PostChoices::from_json(&registration.post_choices).allows(kind) {
+        super::telemetry::post(kind, "not_chosen");
         return Ok(None);
     }
 
@@ -56,6 +58,7 @@ pub async fn queue_post(
         sqlx::query!("SELECT pg_notify($1, $2)", channels::POSTS, id.to_string())
             .execute(&mut *conn)
             .await?;
+        super::telemetry::post(kind, "queued");
     }
     Ok(id)
 }

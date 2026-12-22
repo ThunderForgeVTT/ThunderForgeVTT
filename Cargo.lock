@@ -9402,10 +9402,12 @@ dependencies = [
 name = "thunderforge-discord"
 version = "0.1.0"
 dependencies = [
+ "opentelemetry",
  "serde",
  "serde_json",
  "sqlx",
  "thunderforge-discord-protocol",
+ "thunderforge-telemetry-policy",
  "tokio",
  "tracing",
  "twilight-gateway",

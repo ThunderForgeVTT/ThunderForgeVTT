@@ -75,7 +75,9 @@ pub const SERVER_METRIC_ATTRIBUTES: &[&str] = &[
     // from fixed lists.
     "reason",
     // Spec 124 (R5): which kind of connection a refused request asked for,
-    // and the fixed name of the path it came by. Never an id.
+    // and the fixed name of the path it came by. Never an id. Spec 123
+    // (T048): also what a Discord request or post was, from the protocol's
+    // fixed names.
     "kind",
     "path",
 ];
@@ -317,6 +319,17 @@ pub const INSTRUMENTS: &[(&str, InstrumentKind, &str)] = &[
     // Spec 124 (R5): requests for someone else's connection, refused, by
     // kind and path. Never who asked or what they asked for.
     ("thunderforge.connections.refusals", Counter, "{refusal}"),
+    // Spec 123 (T048): the Discord companion's requests by kind and
+    // outcome, its posts by kind and outcome (queued on the server; sent or
+    // dropped in the companion), and registrations by event. No Discord id,
+    // name, channel, world or message.
+    ("thunderforge.discord.requests", Counter, "{request}"),
+    ("thunderforge.discord.posts", Counter, "{post}"),
+    (
+        "thunderforge.discord.registrations",
+        Counter,
+        "{registration}",
+    ),
 ];
 
 /// The gateway's own instruments (contracts/telemetry-gateway.md).
@@ -364,6 +377,10 @@ pub fn attribute_allowed(service: &str, place: Place, key: &str) -> bool {
         ("thunderforge", Place::SpanEvent) => SERVER_SPAN_EVENT_ATTRIBUTES,
         ("thunderforge", Place::LogRecord) => SERVER_ERROR_ATTRIBUTES,
         ("thunderforge", Place::DataPoint) => SERVER_METRIC_ATTRIBUTES,
+        // Spec 123: the Discord companion sends counters only, with the
+        // server's labels and a resource of its name and version.
+        ("thunderforge-discord", Place::Resource) => ANONYMOUS_RESOURCE_ATTRIBUTES,
+        ("thunderforge-discord", Place::DataPoint) => SERVER_METRIC_ATTRIBUTES,
         ("thunderforge-landing" | "thunderforge-demo" | "thunderforge-web", place) => match place {
             Place::Resource => BROWSER_RESOURCE_ATTRIBUTES,
             Place::Span => BROWSER_SPAN_ATTRIBUTES,
@@ -434,7 +451,7 @@ mod tests {
         assert_eq!(BROWSER_RECORD_ATTRIBUTES.len(), 48);
         assert_eq!(BROWSER_SPAN_ATTRIBUTES.len(), 7);
         assert_eq!(GATEWAY_LABELS.len(), 8);
-        assert_eq!(INSTRUMENTS.len(), 42);
+        assert_eq!(INSTRUMENTS.len(), 45);
         assert_eq!(GATEWAY_INSTRUMENTS.len(), 4);
     }
 
@@ -577,6 +594,21 @@ mod tests {
             "thunderforge-demo",
             Place::LogRecord,
             "chat.text"
+        ));
+        assert!(attribute_allowed(
+            "thunderforge-discord",
+            Place::DataPoint,
+            "kind"
+        ));
+        assert!(!attribute_allowed(
+            "thunderforge-discord",
+            Place::DataPoint,
+            "guild_id"
+        ));
+        assert!(!attribute_allowed(
+            "thunderforge-discord",
+            Place::Span,
+            "outcome"
         ));
         assert!(!attribute_allowed(
             "someone-else",

@@ -1662,12 +1662,16 @@ by our endpoint, from the same crate:
   feeds cleared, how many edge walls a map import added, and pictures
   made on local AI suites (by outcome and a fixed reason, how long they
   took, how many are in the making and how many suites are connected;
-  never what was asked for), and characters imported from D&D Beyond (by
+  never what was asked for), characters imported from D&D Beyond (by
   outcome and a fixed reason, and whether a saved sign-in was used; sign-ins
   saved, removed, used or refused, by that word alone; never a username,
-  link or character), and requests refused because they asked for someone
+  link or character), requests refused because they asked for someone
   else's connection (by the kind of connection and a fixed name for the
-  path; never who asked or what they asked for).
+  path; never who asked or what they asked for), and the Discord companion's
+  work (commands from Discord by kind and outcome, with a fixed reason when
+  refused; posts by kind and whether they were queued, not chosen, sent,
+  dropped, not deliverable or too old to send; worlds registered or
+  unregistered; never a Discord id, name, server, channel, world or message).
 - **Versions and coarse environment**: the ThunderForge version, the
   operating system family and CPU architecture, the browser family and
   major version, a mobile flag, and bucketed screen width, memory and core
