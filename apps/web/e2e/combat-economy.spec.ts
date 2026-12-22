@@ -225,7 +225,9 @@ test("a round is an economy, shown on every seat and never refused", async ({
         "Goblin",
       );
       expect(warnings, "nothing to warn about").toEqual([]);
-      expect(said).toMatch(/^Aria → Goblin · Longsword · \d+ vs 13: hit/);
+      expect(said).toMatch(
+        /^Aria → Goblin · Longsword · \d+ vs 13: (?:critical )?hit/,
+      );
       await answerOffer(table.gm, "Goblin", false);
       await openCombatPanel(aria.page);
       await everySeatReads(
@@ -245,7 +247,7 @@ test("a round is an economy, shown on every seat and never refused", async ({
       );
       expect(warnings, "warned before rolling").toEqual(["Overspent"]);
       expect(said, "made, and flagged (C9)").toMatch(
-        /^Aria → Goblin · Longsword · \d+ vs 13: hit · 5 damage offered · overspent$/,
+        /^Aria → Goblin · Longsword · \d+ vs 13: (?:critical )?hit · 5 damage offered · overspent$/,
       );
       await answerOffer(table.gm, "Goblin", false);
       await openCombatPanel(aria.page);

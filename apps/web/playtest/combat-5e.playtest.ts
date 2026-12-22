@@ -554,7 +554,7 @@ test("a Game Master runs a 5e fight for two players", async ({
           "Aria",
         );
         expect(said, "a legendary action is an attack like any other").toMatch(
-          /^Ogre → Aria · Chieftain's Sweep · \d+ vs 16: hit/,
+          /^Ogre → Aria · Chieftain's Sweep · \d+ vs 16: (?:critical )?hit/,
         );
         expect(said, "on another creature's turn, within its pool").not.toMatch(
           /overspent|own turn/,
@@ -619,7 +619,7 @@ test("a Game Master runs a 5e fight for two players", async ({
         said,
         "the attack is rolled against the goblin's armour class and judged",
       ).toMatch(new RegExp(`Aria → Goblin.*vs ${GOBLIN_AC}: (hit|miss)`));
-      const hit = /: hit/.test(said);
+      const hit = /: (?:critical )?hit/.test(said);
 
       // Was FINDING 263 ("Aria's roll should reach the table"): every other
       // seat is shown it, without asking.
@@ -667,7 +667,7 @@ test("a Game Master runs a 5e fight for two players", async ({
           "Goblin",
         );
         swings.push(again);
-        landed = /: hit/.test(again);
+        landed = /: (?:critical )?hit/.test(again);
       }
       testInfo.annotations.push({
         type: "attack",
@@ -790,7 +790,7 @@ test("a Game Master runs a 5e fight for two players", async ({
       }
       // A hit across the room is still a hit the Game Master is offered; they
       // decline it, as a table would.
-      if (/: hit/.test(said)) {
+      if (/: (?:critical )?hit/.test(said)) {
         await answerOffer(table.gm, "Ogre", false);
       }
       testInfo.annotations.push({

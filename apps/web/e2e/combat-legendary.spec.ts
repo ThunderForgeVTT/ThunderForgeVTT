@@ -206,7 +206,7 @@ test("a legendary creature acts between turns, and a lair takes 20", async ({
         );
         expect(said, "it resolves like any other attack (FR-051)").toMatch(
           new RegExp(
-            `^${DRAGON} → ${hero.label} · Tail Swipe · \\d+ vs 14: hit`,
+            `^${DRAGON} → ${hero.label} · Tail Swipe · \\d+ vs 14: (?:critical )?hit`,
           ),
         );
         expect(said, "not its own turn, and not past zero").not.toMatch(
@@ -302,7 +302,9 @@ test("a legendary creature acts between turns, and a lair takes 20", async ({
         "Brom",
       );
       expect(said).toMatch(
-        new RegExp(`^${LAIR} → Brom · Falling Rocks · \\d+ vs 14: hit`),
+        new RegExp(
+          `^${LAIR} → Brom · Falling Rocks · \\d+ vs 14: (?:critical )?hit`,
+        ),
       );
       await answerOffer(table.gm, "Brom", false);
       for (const [who, board] of boards) {

@@ -215,7 +215,7 @@ test("an attack is aimed at something, and the table is told", async ({
       ["Brom", brom.page],
     ] as const;
     const ariasHit = new RegExp(
-      `Aria → Goblin.*Longsword.*vs ${GOBLIN_AC}: hit`,
+      `Aria → Goblin.*Longsword.*vs ${GOBLIN_AC}: (?:critical )?hit`,
     );
     const hitsOn = async (client: Page) =>
       (await attackLogOn(client)).filter((line) => ariasHit.test(line));
@@ -239,7 +239,7 @@ test("an attack is aimed at something, and the table is told", async ({
             { onRoll: () => (rolled = Date.now()) },
           );
           expect(said, "the attack flow reports the hit").toMatch(
-            new RegExp(`Aria → Goblin.*vs ${GOBLIN_AC}: hit`),
+            new RegExp(`Aria → Goblin.*vs ${GOBLIN_AC}: (?:critical )?hit`),
           );
           return rolled;
         },

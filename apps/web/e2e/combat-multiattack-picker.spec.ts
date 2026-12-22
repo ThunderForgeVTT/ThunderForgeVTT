@@ -182,7 +182,10 @@ test("an ogre's multiattack is picked and ordered from the keyboard, and swings 
         targetTokenId: hero.tokenId,
       });
       expect(made.map((a) => a.abilityName)).toEqual(["Fist", "Greatclub"]);
-      expect(made.map((a) => a.outcome)).toEqual(["HIT", "HIT"]);
+      // A natural 20 is a critical hit (spec 126): a hit either way.
+      expect(
+        made.map((a) => (a.outcome === "CRITICAL" ? "HIT" : a.outcome)),
+      ).toEqual(["HIT", "HIT"]);
 
       await expect
         .poll(

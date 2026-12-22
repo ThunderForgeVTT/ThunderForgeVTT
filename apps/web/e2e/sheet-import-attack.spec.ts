@@ -160,7 +160,7 @@ test("an imported weapon is refused in a fight until adopted, and then it swings
     expect(made.codes).toEqual([]);
     expect(made.made).toHaveLength(1);
     expect(made.made![0].abilityName).toBe("Longsword");
-    expect(["HIT", "MISS"]).toContain(made.made![0].outcome);
+    expect(["HIT", "CRITICAL", "MISS"]).toContain(made.made![0].outcome);
   } finally {
     await closeTable(table);
   }

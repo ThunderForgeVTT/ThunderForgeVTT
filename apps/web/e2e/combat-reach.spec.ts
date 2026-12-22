@@ -366,7 +366,7 @@ test("a Large ogre fills four squares, and reach is measured from them", async (
       );
       expect(warnings, "nothing to warn about").toEqual([]);
       expect(said).toMatch(
-        /^Aria → Ogre · Longsword · \d+ vs 11: hit · 5 damage offered$/,
+        /^Aria → Ogre · Longsword · \d+ vs 11: (?:critical )?hit · 5 damage offered$/,
       );
       await answerOffer(table.gm, "Ogre", false);
     });
@@ -385,7 +385,7 @@ test("a Large ogre fills four squares, and reach is measured from them", async (
         "Out of reach: 20 ft, reach 5 ft",
       ]);
       expect(said, "not refused, and flagged").toMatch(
-        /^Aria → Ogre · Longsword · \d+ vs 11: hit · 5 damage offered · out of reach$/,
+        /^Aria → Ogre · Longsword · \d+ vs 11: (?:critical )?hit · 5 damage offered · out of reach$/,
       );
       for (const [who, client] of [
         ["the Game Master", table.gm],
@@ -465,7 +465,7 @@ test("a Large ogre fills four squares, and reach is measured from them", async (
         })
         .toMatch(
           // The log sets each part in its own element, with no separator text.
-          /^Aria → Ogre.*Longsword.*vs 11: hit.*5 damage offered.*no line of sight$/,
+          /^Aria → Ogre.*Longsword.*vs 11: (?:critical )?hit.*5 damage offered.*no line of sight$/,
         );
       expect(
         await tokenHitPointsOf(table.gm, table.sceneId, ogre.tokenId),
