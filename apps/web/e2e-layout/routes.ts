@@ -244,6 +244,8 @@ export const ROUTES: RouteEntry[] = [
     "/world/:id/ability/:abilityId/edit",
     `/world/${ANY}/ability/${ANY}/edit`,
   ),
+  // Spec 126 US4: the rules coverage page, for the Game Master.
+  worldOnMock("/world/:id/rules", `/world/${ANY}/rules`),
   worldOnMock("/world/:id/item/:itemId/view", `/world/${ANY}/item/${ANY}/view`),
   worldOnMock("/world/:id/item/:itemId/edit", `/world/${ANY}/item/${ANY}/edit`),
   player("/shared/actor/:code", false, "/shared/actor/layout-fit-code"),
