@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./fixtures/test";
-import { gridSizeOf, setAbilityScores } from "../playtest/combat-actors";
+import { gridSizeOf } from "../playtest/combat-actors";
 import { grantAbility } from "../playtest/combat-attacks";
 import {
   closeTable,
@@ -162,6 +162,8 @@ test("the fifteen 5e conditions act at the table", async ({
       sheet: {
         scores: { ...SCORES, armor_class: 13 },
         hitPoints: { current: 30, max: 30 },
+        // A rating gives it a proficiency bonus, so it has saves to make.
+        traits: { challenge: "1" },
       },
     });
     const sword = await grantAbility(table, hero.actorId, {
@@ -253,10 +255,6 @@ test("the fifteen 5e conditions act at the table", async ({
     for (const id of ["stunned", "petrified", "unconscious"]) {
       await test.step(`${id}: fails Strength saves; implies Incapacitated`, async () => {
         const p = await pair(1);
-        await setAbilityScores(table, p.goblin.actorId, {
-          ...SCORES,
-          armor_class: 13,
-        });
         await apply(table, p.goblin.actorId, id);
         const save = await check(table, p.goblin.actorId, "saveStrength");
         expect(save.facets).toContain(`condition:${id}:auto_fail`);
