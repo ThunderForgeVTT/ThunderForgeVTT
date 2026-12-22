@@ -133,6 +133,28 @@ fn pausing_refuses_new_requests_and_runs_the_queued() {
             refusals(&c.t.state, c.b).await.last().map(String::as_str),
             Some("share.paused")
         );
+        // Owner, 2026-12-22: Generate stays offered while the share is
+        // paused, and the share reads as paused, so the dialog can say so.
+        let status = data(
+            gql(
+                &c.t.state,
+                c.b,
+                &format!(
+                    r#"{{ imageGenerationStatus(worldId: "{}") {{ available generators {{ shareId state }} }} }}"#,
+                    c.t.world
+                ),
+            )
+            .await,
+        );
+        assert_eq!(status["imageGenerationStatus"]["available"], json!(true));
+        assert!(
+            status["imageGenerationStatus"]["generators"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| g["shareId"] == json!(share) && g["state"] == json!("PAUSED")),
+            "{status}"
+        );
         // The queued one runs; the awaiting one keeps waiting.
         assert_eq!(claim_with(&c.t.state, &c.ka_secret).await, Some(approved));
         let awaiting_request = request_of(&c.t.state, awaiting).await;

@@ -121,7 +121,11 @@ type GeneratorChoice {
 }
 ```
 
-and `available` is true when any choice is ONLINE (own or shared).
+and `available` is true when the caller's own generator is connected or
+any shared choice is listed, whatever its state (owner, 2026-12-22: the
+Generate dialog then says why a listed generator cannot be used now:
+"Limit reached, resets at …", "Paused by {sharer}"). Asking is still
+refused by admission until the choice is ONLINE.
 
 `GenerateImageInput` gains `shareId: ID` (null: own generator, spec 112
 unchanged).

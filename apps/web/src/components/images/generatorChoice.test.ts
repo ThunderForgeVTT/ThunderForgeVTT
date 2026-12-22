@@ -10,6 +10,7 @@ import {
   rememberGeneratorChoice,
   rememberedGeneratorChoice,
   sharedGeneratorLine,
+  unavailableReason,
   type ChoiceStorage,
 } from "./generatorChoice";
 
@@ -157,12 +158,56 @@ describe("the default choice", () => {
     expect(defaultGeneratorChoice([ada, bo], undefined)).toBe("s1");
   });
 
-  it("with nothing usable, is the first offered", () => {
+  // Owner, 2026-12-22: Generate stays offered while a share is listed, so
+  // with nothing usable the dialog opens on a share, to say why it waits.
+  it("with nothing usable, is the last choice if still offered, else the first share", () => {
     const ownOff = { ...own, state: "OFFLINE" as const };
-    expect(
-      defaultGeneratorChoice([ownOff, shared("s1", "Ada", "PAUSED")], "s1"),
-    ).toBeNull();
+    const adaPaused = shared("s1", "Ada", "PAUSED");
+    const boFull = shared("s2", "Bo", "AT_LIMIT");
+    expect(defaultGeneratorChoice([ownOff, adaPaused, boFull], "s2")).toBe(
+      "s2",
+    );
+    expect(defaultGeneratorChoice([ownOff, adaPaused], undefined)).toBe("s1");
+    expect(defaultGeneratorChoice([ownOff, adaPaused], null)).toBe("s1");
+    expect(defaultGeneratorChoice([ownOff], undefined)).toBeNull();
     expect(defaultGeneratorChoice([], undefined)).toBeNull();
+  });
+});
+
+describe("why the chosen generator cannot be used now", () => {
+  it("names when a reached limit resets", () => {
+    expect(
+      unavailableReason(
+        shared("s1", "Ada", "AT_LIMIT", "2026-12-22T18:40:00Z"),
+        { formatTime: () => "18:40" },
+      ),
+    ).toBe("Limit reached, resets at 18:40");
+  });
+
+  it("names who paused it", () => {
+    expect(unavailableReason(shared("s1", "Ada", "PAUSED"))).toBe(
+      "Paused by Ada",
+    );
+  });
+
+  it("says whose generator is offline", () => {
+    expect(unavailableReason(shared("s1", "Ada", "OFFLINE"))).toBe(
+      "Ada's generator is offline",
+    );
+    expect(unavailableReason({ ...own, state: "OFFLINE" })).toBe(
+      "Your generator is offline",
+    );
+  });
+
+  it("says when the share's rules leave this picture out", () => {
+    expect(
+      unavailableReason(shared("s1", "Ada"), { notForThisPicture: true }),
+    ).toBe("Ada's share does not cover this picture");
+  });
+
+  it("is nothing while the generator can be used", () => {
+    expect(unavailableReason(shared("s1", "Ada"))).toBeNull();
+    expect(unavailableReason(own)).toBeNull();
   });
 });
 

@@ -101,7 +101,8 @@ export function offersGeneratorChoice(
 /** The option chosen when the dialog opens: the share id, or null for the
  * caller's own generator. Own while it is online; otherwise the last choice
  * in the world while it is offered and usable; then the first usable share;
- * then the first offered. `usable` defaults to the choice's own state. */
+ * with none usable, the last choice if still offered, else the first share,
+ * else the person's own. `usable` defaults to the choice's own state. */
 export function defaultGeneratorChoice(
   choices: readonly GeneratorChoice[],
   remembered: string | null | undefined,
@@ -115,7 +116,40 @@ export function defaultGeneratorChoice(
   }
   const first = choices.find(usable);
   if (first) return first.shareId;
-  return choices[0]?.shareId ?? null;
+  // Nothing usable (owner, 2026-12-22): open on the share the person last
+  // chose, else the first share, so the dialog can say why it waits.
+  if (remembered) {
+    const last = choices.find((c) => c.shareId === remembered);
+    if (last) return last.shareId;
+  }
+  return choices.find((c) => c.shareId !== null)?.shareId ?? null;
+}
+
+/**
+ * Why the chosen generator cannot make this picture now, in the dialog's
+ * words; null while it can. Owner, 2026-12-22: Generate stays offered while
+ * a generator is listed, and this line explains the wait.
+ */
+export function unavailableReason(
+  choice: GeneratorChoice,
+  context: ChoiceContext = {},
+): string | null {
+  const sharer = sharerNameOf(choice);
+  if (context.notForThisPicture) {
+    return `${sharer ?? "This"}'s share does not cover this picture`;
+  }
+  switch (choice.state) {
+    case "ONLINE":
+      return null;
+    case "OFFLINE":
+      return sharer
+        ? `${sharer}'s generator is offline`
+        : "Your generator is offline";
+    case "PAUSED":
+      return sharer ? `Paused by ${sharer}` : "Paused";
+    case "AT_LIMIT":
+      return generatorStateWords(choice, context);
+  }
 }
 
 /** OD1 (FR-050): the line under the prompt while a shared generator is

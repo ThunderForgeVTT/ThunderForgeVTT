@@ -19,6 +19,7 @@ import {
   offersGeneratorChoice,
   sharedGeneratorLine,
   sharerNameOf,
+  unavailableReason,
 } from "./generatorChoice";
 import { LeaveOutOption } from "./LeaveOutOption";
 import { leaveOutMode, negationIn } from "./promptGuidance";
@@ -127,6 +128,10 @@ export function GenerateImageDialog({
   const chosen = choices.find((c) => c.shareId === chosenId) ?? null;
   const sharerName = chosen ? sharerNameOf(chosen) : null;
   const sharedLine = sharedGeneratorLine(chosen, sharerName);
+  // Owner, 2026-12-22: why the chosen generator cannot be used now.
+  const unavailable = chosen
+    ? unavailableReason(chosen, { notForThisPicture: leftOut(chosen.shareId) })
+    : null;
   const approves =
     chosenId !== null &&
     shareRules[chosenId]?.runMode === "WAITS_FOR_APPROVAL" &&
@@ -185,6 +190,15 @@ export function GenerateImageDialog({
                 notForThisPicture={(c) => leftOut(c.shareId)}
                 disabled={busy}
               />
+            ) : null}
+            {unavailable ? (
+              <p
+                role="status"
+                className="text-sm text-muted-foreground"
+                data-testid="generate-image-unavailable"
+              >
+                {unavailable}
+              </p>
             ) : null}
             <div className="grid gap-1">
               <Label htmlFor="generate-image-prompt">

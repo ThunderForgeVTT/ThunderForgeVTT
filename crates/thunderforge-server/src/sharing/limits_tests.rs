@@ -85,7 +85,7 @@ fn the_daily_cap_refuses_with_when_it_resets_and_counts_only_what_counts() {
                 &c.t.state,
                 c.b,
                 &format!(
-                    r#"{{ imageGenerationStatus(worldId: "{}") {{ generators {{ shareId
+                    r#"{{ imageGenerationStatus(worldId: "{}") {{ available generators {{ shareId
                          state remainingToday resetsAt }} }} }}"#,
                     c.t.world
                 ),
@@ -101,6 +101,9 @@ fn the_daily_cap_refuses_with_when_it_resets_and_counts_only_what_counts() {
             .expect("the share is a choice");
         assert_eq!(choice["state"], json!("AT_LIMIT"));
         assert!(choice["resetsAt"].is_string());
+        // Owner, 2026-12-22: Generate stays offered while a generator is
+        // listed, so the dialog can say why it cannot be used now.
+        assert_eq!(status["imageGenerationStatus"]["available"], json!(true));
     });
 }
 

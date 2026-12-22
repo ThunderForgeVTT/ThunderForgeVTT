@@ -611,7 +611,8 @@ pub struct GeneratorChoice {
 
 /// Adds the caller's choices of generator in `world_id` to their status:
 /// their own, then each share with the world that is not theirs. The
-/// status is available when any choice is ONLINE.
+/// status is available when their own generator is connected or any share
+/// is listed (owner, 2026-12-22).
 pub async fn add_generators(
     state: &crate::state::AppState,
     user: Uuid,
@@ -660,12 +661,10 @@ pub async fn add_generators(
             resets_at: view.resets_at,
         });
     }
-    if !status.available
-        && status
-            .generators
-            .iter()
-            .any(|g| g.state == SharedGeneratorState::Online)
-    {
+    // Owner, 2026-12-22: Generate stays offered while any share is listed,
+    // whatever its state, so the dialog can say why it cannot be used now
+    // (at the limit, paused, offline). Asking is still refused by admission.
+    if !status.available && status.generators.iter().any(|g| g.share_id.is_some()) {
         status.available = true;
         status.reason = None;
         status.message = None;

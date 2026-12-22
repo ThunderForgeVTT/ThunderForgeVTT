@@ -19,8 +19,8 @@ import {
  * Spec 125 US3 and US4: the sharer's limits, pause and stop.
  *
  * US3: a cap of one a day and their own characters only. B's second
- * request is refused, saying when it resets, and the share reads as at
- * the limit (so Generate is not offered); B asking for a lore entry's cover is refused,
+ * request is refused, saying when it resets, and the Generate dialog says
+ * the limit is reached and when it resets; B asking for a lore entry's cover is refused,
  * naming what may be asked for.
  *
  * US4: A pauses: B is refused as paused; A resumes: it works. A stops with
@@ -107,23 +107,20 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
     await dialog.getByTestId("generate-image-accept").click();
     await expect(dialog).toBeHidden();
 
-    // With the only generator at B's limit none is online for B, so the
-    // status says why and Generate is not offered (contracts/graphql.md:
-    // `available` needs an ONLINE choice); the dialog's words for it are
-    // proved by generatorChoice.test.ts.
+    // Owner, 2026-12-22: Generate stays offered while the share is listed,
+    // and the dialog says why it cannot be used now.
     await expect
       .poll(async () => (await generatorOf(player, worldId, shareId)).state, {
         timeout: 15_000,
       })
       .toBe("AT_LIMIT");
-    expect(
-      (await generatorOf(player, worldId, shareId)).resetsAt,
-    ).not.toBeNull();
-    await player.goto(`/world/${worldId}/actor/${actorId}/edit`);
-    await expect(player.getByTestId("actor-imagery-panel")).toBeVisible();
+    const atLimit = await openPortraitGenerate(player, worldId, actorId);
     await expect(
-      player.getByTestId("generate-image-actor-portrait"),
-    ).toHaveCount(0);
+      atLimit.getByTestId("generate-image-unavailable"),
+    ).toContainText(/Limit reached, resets at \d\d:\d\d/);
+    await expect(atLimit.getByTestId("generate-image-submit")).toBeDisabled();
+    await player.keyboard.press("Escape");
+    await expect(atLimit).toBeHidden();
     const answer = await refused(player, GENERATE, {
       input: {
         target: { kind: "ACTOR", id: actorId, role: "portrait" },
@@ -203,6 +200,13 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
         timeout: 15_000,
       })
       .toBe("PAUSED");
+    const paused = await openPortraitGenerate(player, worldId, actorId);
+    await expect(paused.getByTestId("generate-image-unavailable")).toHaveText(
+      `Paused by ${table.sharerName}`,
+    );
+    await expect(paused.getByTestId("generate-image-submit")).toBeDisabled();
+    await player.keyboard.press("Escape");
+    await expect(paused).toBeHidden();
 
     await page.getByTestId(`share-pause-${shareId}`).click();
     await expect(page.getByTestId(`share-pause-${shareId}`)).toHaveText(
