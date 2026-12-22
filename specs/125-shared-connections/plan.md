@@ -57,7 +57,7 @@ lists only (FR-052); refusal records never hold a target id; prompts never
 reach the sharer in ThunderForge except while awaiting approval (FR-050,
 see OD1)
 
-**Scale/Scope**: one shareable kind; ~9 GraphQL fields (all `@mcp`), 1 new
+**Scale/Scope**: one shareable kind; 10 GraphQL fields (all `@mcp`), 1 new
 scope, 3 new reach id kinds; 3 web surfaces (account Connections, Generate
 dialog, world Connections)
 

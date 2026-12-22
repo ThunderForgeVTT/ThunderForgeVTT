@@ -87,8 +87,8 @@ candidates being A's to accept.
    is online, paused or at its limit for them today.
 4. **Given** a shared job, **When** it finishes, **Then** the person who
    asked accepts or discards it, exactly as their own job; the sharer does
-   not see the candidates of a job they did not ask for, unless approval was
-   needed (US2), and only to approve.
+   not see the candidates of a job they did not ask for; when approval is
+   needed (US2) they see only its prompt and target, to decide (FR-013).
 5. **Given** a picture made on a shared generator, **When** anyone allowed
    looks at its provenance, **Then** it names the person who asked and that
    it was made on a generator shared by the sharer.
@@ -365,6 +365,11 @@ change to the sharing code beyond its declaration.
   declined or lapsed request counts nothing.
 - Targets "everything spec 112 lets them change" means a member never gets
   more than they could change in the world anyway.
+- To make a picture, the shared generator receives the asker's description
+  on the sharer's own computer. FR-050 governs what ThunderForge shows (the
+  app and the sharer's assistant); the asker is told in the Generate dialog
+  that the description goes to the sharer's computer. Pending the owner's
+  confirmation (plan research OD1).
 - The Discord companion (spec 123) may later let members ask for shared
   pictures from Discord; that would follow this spec's rules unchanged and
   is not part of it.

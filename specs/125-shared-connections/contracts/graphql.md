@@ -141,17 +141,15 @@ unchanged).
 |---|---|---|---|
 | `shareConnection(input: ShareConnectionInput!): ConnectionShare!` | the connection's owner, a member of the world | `images:share` | `NOT_FOUND` "No such generator" (not yours, revoked, unknown: same words, recorded); `NOT_SHAREABLE`; `SHARING_OFF` "The Game Master turned sharing off in this world"; `ALREADY_SHARED`; `FEATURE_OFF`; world not visible: the world's usual not-found |
 | `updateConnectionShare(shareId: ID!, rules: ConnectionShareRulesInput, paused: Boolean): ConnectionShare!` | the sharer | `images:share` | `NOT_FOUND` "No such share" for anyone else (recorded) |
-| `stopConnectionShare(shareId: ID!): Boolean!` | the sharer, or a Game Master of the share's world | `images:share` (sharer) / `connections:write` (GM) — one field, either scope | `NOT_FOUND` for anyone else (recorded) |
+| `stopConnectionShare(shareId: ID!): Boolean!` | the sharer | `images:share` | `NOT_FOUND` for anyone else (recorded) |
+| `stopWorldConnectionShare(shareId: ID!): Boolean!` | a Game Master of the share's world | `connections:write`, `game_master_only` | `NOT_FOUND` for anyone else (recorded); ends `stopped_by_gm` and tells the sharer |
 | `approveSharedRequest(sharedRequestId: ID!): SharedRequestSummary!` | the sharer | `images:share` | `NOT_FOUND` "No such request" (anyone else's, decided, lapsed: same words; recorded when not the caller's) |
 | `declineSharedRequest(sharedRequestId: ID!, reason: String): SharedRequestSummary!` | the sharer | `images:share` | as approve; `REASON_TOO_LONG` (> 300) |
 | `setWorldConnectionSharing(worldId: ID!, allowed: Boolean!): WorldConnectionSharing!` | a Game Master of the world | `connections:write`, `game_master_only` | `FORBIDDEN` for players; turning off ends every live share (`sharing_turned_off`) |
 | `generateImage(input)` with `shareId` | a member of the share's world | `images:generate` | spec 112's, then: `NOT_FOUND` "No such shared generator" (probe, recorded); `SHARING_OFF`; `SHARE_PAUSED`; `SHARE_TARGET` (names what may be asked for); `SHARED_GENERATOR_OFFLINE`; `SHARE_DAILY_CAP` with `retryAfterSeconds`; spec 112's `ALREADY_GENERATING`, `DAILY_LIMIT` |
 
-`stopConnectionShare` carries two `@mcp` scopes in the sense that the tool
-is offered to a connection holding either; the resolver decides by who the
-caller is. If the directive cannot express "either", it is split into
-`stopConnectionShare` (`images:share`) and `stopWorldConnectionShare`
-(`connections:write`, `game_master_only`), with one resolver behind both.
+The sharer's stop and the Game Master's stop are two fields over one
+resolver (`sharing::end`), so each tool has exactly one scope.
 
 ## Assistant reach (`mcp/reach.rs`)
 

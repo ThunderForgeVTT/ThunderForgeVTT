@@ -34,7 +34,7 @@ only; D is a member of W with their own key `Kd`; G is W's Game Master
 | P2 | same | A's assistant | the unknown-id refusal, word for word | same file, `…the_sharers_assistant_gets_the_unknown_id_answer` |
 | P3 | `myConnectionShares`, `pendingSharedRequests` | B, G, S | empty for them (own only) | `…shares_and_pending_requests_list_only_the_callers` |
 | P4 | `updateConnectionShare`, `approve/declineSharedRequest` | B, G, S | `NOT_FOUND` as a random id; recorded | `…no_one_but_the_sharer_changes_or_decides` |
-| P5 | `stopConnectionShare` | B, S | `NOT_FOUND`; recorded. G: allowed (FR-030) | `…only_the_sharer_or_the_game_master_stops_a_share` |
+| P5 | `stopConnectionShare`, `stopWorldConnectionShare` | B, S (either field); G on `stopConnectionShare` | `NOT_FOUND`; recorded. G on `stopWorldConnectionShare`: allowed (FR-030) | `…only_the_sharer_or_the_game_master_stops_a_share` |
 | P6 | `shareConnection` naming another's `connectionId` | B | `NOT_FOUND` "No such generator", same as a random id; recorded | `…no_one_shares_a_connection_that_is_not_theirs` |
 | P7 | `shareConnection` with a non-shareable kind / a world the sharer is not in | A | `NOT_SHAREABLE` / the world's not-found | `…only_a_declared_kind_and_only_a_members_world` |
 | P8 | `worldConnectionShares` | C (not in W) | the world's usual not-found | `…a_worlds_shares_are_seen_by_its_members_only` |

@@ -296,7 +296,7 @@ checks:
 | See requests awaiting approval; approve; decline | "Waiting for you" | `pendingSharedRequests`, `approveSharedRequest`, `declineSharedRequest` | `images:share` |
 | See the world's shared generators and their state | Generate dialog; world Connections | `worldConnectionShares` | `images:generate` |
 | Ask a shared generator | Generate dialog | `generateImage(shareId)` | `images:generate` |
-| Turn sharing off/on in a world; stop any share in it | world Connections (GM) | `setWorldConnectionSharing`, `stopConnectionShare` | `connections:write` |
+| Turn sharing off/on in a world; stop any share in it | world Connections (GM) | `setWorldConnectionSharing`, `stopWorldConnectionShare` | `connections:write` |
 
 `images:share` is a new scope, asked for and shown on its own (as
 `content:delete` was), because it lends the person's hardware: no
@@ -314,7 +314,8 @@ needed.
 - `connectionId` → `OwnConnection`, account-scoped like collections: reach
   skips it and the resolver checks ownership, recording a miss (D3).
 
-`setWorldConnectionSharing` joins `game_master_only`.
+`setWorldConnectionSharing` and `stopWorldConnectionShare` join
+`game_master_only`.
 
 ### D14 — Flag
 

@@ -60,6 +60,7 @@ facility's record, whatever the kind.
 | `decline_reason` | text, null | ≤ 300 characters |
 | `counts` | boolean | default true; false once declined, lapsed, stopped, failed or interrupted (the cap reads it, D9) |
 | `created_at` | timestamptz | default now() |
+| `created_by`, `updated_by` | uuid, null | Constitution III provenance: the asker, then whoever last decided or ended it; `ON DELETE SET NULL` |
 
 Indexes: `(share_id, asker_id, created_at)` (the cap);
 `(share_id) WHERE approval = 'awaiting'` (the sharer's list; the lapse
