@@ -19,8 +19,8 @@ import {
  * Spec 125 US3 and US4: the sharer's limits, pause and stop.
  *
  * US3: a cap of one a day and their own characters only. B's second
- * request is refused, saying when it resets, and the Generate dialog shows
- * the limit on the choice; B asking for a lore entry's cover is refused,
+ * request is refused, saying when it resets, and the share reads as at
+ * the limit (so Generate is not offered); B asking for a lore entry's cover is refused,
  * naming what may be asked for.
  *
  * US4: A pauses: B is refused as paused; A resumes: it works. A stops with
@@ -47,6 +47,36 @@ test.afterAll(async () => {
   if (restore) await restore();
 });
 
+/** How the share stands for the caller, from imageGenerationStatus. */
+async function generatorOf(
+  page: Parameters<typeof gql>[0],
+  worldId: string,
+  shareId: string,
+): Promise<{ state: string; resetsAt: string | null }> {
+  const { imageGenerationStatus } = await gql<{
+    imageGenerationStatus: {
+      generators: {
+        shareId: string | null;
+        state: string;
+        resetsAt: string | null;
+      }[];
+    };
+  }>(
+    page,
+    `query ($worldId: UUID!) {
+      imageGenerationStatus(worldId: $worldId) {
+        generators { shareId state resetsAt }
+      }
+    }`,
+    { worldId },
+  );
+  const found = imageGenerationStatus.generators.find(
+    (g) => g.shareId === shareId,
+  );
+  if (!found) throw new Error("the share is not among the caller's generators");
+  return found;
+}
+
 const GENERATE = `mutation ($input: GenerateImageInput!) {
   generateImage(input: $input) { id state }
 }`;
@@ -59,7 +89,7 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
   test.setTimeout(240_000);
   const table = await setTable(page, browser, baseURL!, "Limits Table");
   worker = table.worker;
-  const { player, worldId, actorId, sharerName } = table;
+  const { player, worldId, actorId } = table;
   const shareId = await share(page, table.keyId, worldId, {
     runMode: "AT_ONCE",
     dailyCap: 1,
@@ -77,11 +107,23 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
     await dialog.getByTestId("generate-image-accept").click();
     await expect(dialog).toBeHidden();
 
-    const again = await openPortraitGenerate(player, worldId, actorId);
-    await expect(again.getByTestId("generator-choice")).toContainText(
-      /Limit reached, resets at \d\d:\d\d/,
-      { timeout: 15_000 },
-    );
+    // With the only generator at B's limit none is online for B, so the
+    // status says why and Generate is not offered (contracts/graphql.md:
+    // `available` needs an ONLINE choice); the dialog's words for it are
+    // proved by generatorChoice.test.ts.
+    await expect
+      .poll(async () => (await generatorOf(player, worldId, shareId)).state, {
+        timeout: 15_000,
+      })
+      .toBe("AT_LIMIT");
+    expect(
+      (await generatorOf(player, worldId, shareId)).resetsAt,
+    ).not.toBeNull();
+    await player.goto(`/world/${worldId}/actor/${actorId}/edit`);
+    await expect(player.getByTestId("actor-imagery-panel")).toBeVisible();
+    await expect(
+      player.getByTestId("generate-image-actor-portrait"),
+    ).toHaveCount(0);
     const answer = await refused(player, GENERATE, {
       input: {
         target: { kind: "ACTOR", id: actorId, role: "portrait" },
@@ -90,7 +132,6 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
       },
     });
     expect(answer.code).toBe("SHARE_DAILY_CAP");
-    await player.keyboard.press("Escape");
   });
 
   await test.step("US3: a lore entry's cover is not one of B's characters", async () => {
@@ -108,7 +149,7 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
         input: {
           loreEntryId: createLoreEntry.id,
           userId: await idOf(player),
-          level: "Editor",
+          level: "EDITOR",
         },
       },
     );
@@ -157,22 +198,65 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
     });
     expect(answer.code).toBe("SHARE_PAUSED");
     expect(answer.message).toContain("paused");
-    const dialog = await openPortraitGenerate(player, worldId, actorId);
-    await expect(dialog.getByTestId("generator-choice")).toContainText(
-      "Paused",
-    );
-    await player.keyboard.press("Escape");
+    await expect
+      .poll(async () => (await generatorOf(player, worldId, shareId)).state, {
+        timeout: 15_000,
+      })
+      .toBe("PAUSED");
 
     await page.getByTestId(`share-pause-${shareId}`).click();
     await expect(page.getByTestId(`share-pause-${shareId}`)).toHaveText(
       "Pause",
     );
+    const { generateImage } = await gql<{ generateImage: { id: string } }>(
+      player,
+      GENERATE,
+      {
+        input: {
+          target: { kind: "ACTOR", id: actorId, role: "portrait" },
+          prompt: "after resuming",
+          shareId,
+        },
+      },
+    );
+    await expect
+      .poll(
+        async () =>
+          (
+            await gql<{ imageGenerationJob: { state: string } }>(
+              player,
+              `query ($id: UUID!) { imageGenerationJob(id: $id) { state } }`,
+              { id: generateImage.id },
+            )
+          ).imageGenerationJob.state,
+        { timeout: 40_000 },
+      )
+      .toBe("FINISHED");
+    await gql(
+      player,
+      `mutation ($jobId: UUID!) { discardGeneratedImage(jobId: $jobId) { id } }`,
+      { jobId: generateImage.id },
+    );
   });
 
   await test.step("US4: stopped with B's request queued, B is told", async () => {
-    // A's generator goes quiet, so B's request waits in the queue.
-    await stopWorker(worker);
-    worker = null;
+    // A request to an offline generator is refused, so B's request is
+    // kept waiting by approval instead: a waiting job, not yet started.
+    await gql(
+      page,
+      `mutation ($shareId: UUID!, $rules: ConnectionShareRulesInput) {
+        updateConnectionShare(shareId: $shareId, rules: $rules) { id }
+      }`,
+      {
+        shareId,
+        rules: {
+          runMode: "WAITS_FOR_APPROVAL",
+          dailyCap: null,
+          targets: "OWN_CHARACTERS",
+          sharerFirst: true,
+        },
+      },
+    );
     const { generateImage } = await gql<{ generateImage: { id: string } }>(
       player,
       GENERATE,
@@ -203,6 +287,5 @@ test("a share's cap and target scope hold, and pausing and stopping it work", as
     });
   });
 
-  void sharerName;
   await player.context().close();
 });

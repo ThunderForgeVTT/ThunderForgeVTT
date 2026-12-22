@@ -112,7 +112,9 @@ test("the Game Master stops a member's share and switches sharing off", async ({
     await page.reload();
     const toggle = page.getByTestId("world-connection-sharing-switch");
     await expect(toggle).toBeChecked({ timeout: 15_000 });
-    await toggle.uncheck();
+    // The switch is the server's state: it flips once the server answers.
+    await toggle.click();
+    await expect(toggle).not.toBeChecked({ timeout: 15_000 });
     await expect(page.getByTestId("world-shares-none")).toContainText(
       "switched off",
       { timeout: 15_000 },
@@ -140,7 +142,7 @@ test("the Game Master stops a member's share and switches sharing off", async ({
 
   await test.step("the Game Master turns sharing back on; P can share again", async () => {
     const toggle = page.getByTestId("world-connection-sharing-switch");
-    await toggle.check();
+    await toggle.click();
     await expect(toggle).toBeChecked({ timeout: 15_000 });
     const third = await share(sharer, keyId, worldId);
     await page.reload();

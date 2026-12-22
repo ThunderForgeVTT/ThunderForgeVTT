@@ -1288,10 +1288,10 @@
       "paths": [
         "crates/thunderforge-server/src/sharing/**",
         "crates/thunderforge-server/src/image_generation/{shared,admission,worker_routes,sweep,graphql,provenance}.rs",
-        "apps/web/src/api/connectionSharing.ts",
+        "apps/web/src/api/connectionSharing.ts", "apps/web/src/hooks/useConnectionShares.ts",
         "apps/web/src/components/images/{GenerateImageDialog,GeneratorChoice}.tsx",
         "apps/web/src/hooks/useImageGeneration.ts",
-        "apps/web/src/pages/user/connections/{kinds.ts,LocalAiSuitesSection.tsx,ShareConnectionDialog.tsx,ConnectionSharesList.tsx,WaitingForYouSection.tsx}",
+        "apps/web/src/pages/user/connections/{kinds.ts,shareable.ts,LocalAiSuitesSection.tsx,ShareConnectionDialog.tsx,ConnectionSharesList.tsx,WaitingForYouSection.tsx}",
         "apps/web/src/pages/world/connections/{WorldConnectionsSection,SharedGeneratorsCard}.tsx",
         "specs/125-shared-connections/**"
       ]
