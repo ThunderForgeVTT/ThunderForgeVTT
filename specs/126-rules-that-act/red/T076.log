@@ -1,0 +1,226 @@
+[e2e][0m Load at start: 3.53 (5 min 2.57) on 32 CPUs, 17.6 GiB free.
+[e2e][0m Preparing 1 shard.
+[pdf][0m PDF reader is up to date, skipping build...
+[sheet][0m The dnd5e sheet reader is up to date, skipping build...
+[sheet][0m The roll_for_shoes sheet reader is up to date, skipping build...
+[35m[engine][0m Engine is up to date, skipping build...
+[e2e][0m    Compiling tokio v1.54.2
+[e2e][0m warning: failed to parse serde attribute
+[e2e][0m   | 
+[e2e][0m   | transparent 
+[e2e][0m   | 
+[e2e][0m   = note: ts-rs failed to parse this attribute. It will be ignored.
+[e2e][0m    Compiling rmcp v3.14.0
+[e2e][0m    Compiling sqlx-core v0.9.1
+[e2e][0m    Compiling prost v0.14.4
+[e2e][0m    Compiling opentelemetry_sdk v0.33.0
+[e2e][0m    Compiling opentelemetry-appender-tracing v0.33.0
+[e2e][0m    Compiling tracing-opentelemetry v0.34.0
+[e2e][0m    Compiling sqlx-postgres v0.9.1
+[e2e][0m    Compiling opentelemetry-proto v0.33.0
+[e2e][0m    Compiling tokio-util v0.7.19
+[e2e][0m    Compiling tower v0.5.3
+[e2e][0m    Compiling aws-smithy-async v1.3.0
+[e2e][0m    Compiling tokio-rustls v0.26.4
+[e2e][0m    Compiling h2 v0.4.19
+[e2e][0m    Compiling aws-smithy-types v1.6.2
+[e2e][0m    Compiling tokio-stream v0.1.19
+[e2e][0m    Compiling tower-http v0.6.11
+[e2e][0m    Compiling aws-smithy-runtime-api v1.15.0
+[e2e][0m    Compiling aws-smithy-eventstream v0.61.2
+[e2e][0m    Compiling h2 v0.3.27
+[e2e][0m    Compiling tokio-rustls v0.24.1
+[e2e][0m    Compiling tokio-tungstenite v0.29.0
+[e2e][0m    Compiling aws-smithy-schema v0.2.0
+[e2e][0m    Compiling aws-smithy-http v0.64.0
+[e2e][0m    Compiling aws-credential-types v1.3.0
+[e2e][0m    Compiling aws-smithy-observability v0.3.0
+[e2e][0m    Compiling aws-sigv4 v1.5.1
+[e2e][0m    Compiling hyper v1.11.0
+[e2e][0m    Compiling aws-types v1.5.0
+[e2e][0m    Compiling aws-smithy-xml v0.62.0
+[e2e][0m    Compiling hyper v0.14.32
+[e2e][0m    Compiling hyper-util v0.1.20
+[e2e][0m    Compiling aws-smithy-json v0.63.0
+[e2e][0m    Compiling hyper-rustls v0.27.9
+[e2e][0m    Compiling reqwest v0.13.4
+[e2e][0m    Compiling axum v0.8.9
+[e2e][0m    Compiling hyper-rustls v0.24.2
+[e2e][0m    Compiling sqlx-macros-core v0.9.1
+[e2e][0m    Compiling aws-smithy-http-client v1.4.0
+[e2e][0m    Compiling aws-smithy-runtime v1.14.0
+[e2e][0m    Compiling jsonschema v0.52.0
+[e2e][0m    Compiling sqlx-macros v0.9.1
+[e2e][0m    Compiling aws-runtime v1.9.1
+[e2e][0m    Compiling aws-smithy-query v0.62.0
+[e2e][0m    Compiling aws-smithy-checksums v0.65.0
+[e2e][0m    Compiling thunderforge-pg-sockets v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg-sockets)
+[e2e][0m    Compiling mbr-mcp-core v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+[e2e][0m    Compiling async-compression v0.4.43
+[e2e][0m    Compiling thunderforge-pg v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg)
+[e2e][0m    Compiling tower-http v0.7.0
+[e2e][0m    Compiling aws-sdk-s3 v1.144.0
+[e2e][0m    Compiling thunderforge-mcp v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-mcp)
+[e2e][0m    Compiling sqlx v0.9.1
+[e2e][0m    Compiling mbr-mcp-http v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+[e2e][0m    Compiling aws-sdk-sts v1.113.0
+[e2e][0m    Compiling thunderforge-pack-system-spec v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pack-system-spec)
+[e2e][0m    Compiling async-graphql-axum v7.2.1
+[e2e][0m    Compiling thunderforge-crucible v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-crucible)
+[e2e][0m    Compiling thunderforge-imagegen v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-imagegen)
+[e2e][0m    Compiling lettre v0.11.23
+[e2e][0m    Compiling tokio-postgres v0.7.18
+[e2e][0m    Compiling opentelemetry-http v0.33.0
+[e2e][0m    Compiling opentelemetry-otlp v0.33.0
+[e2e][0m    Compiling thunderforge-server v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-server)
+[e2e][0m    Compiling thunderforge-system-roll-for-shoes v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/server)
+[e2e][0m    Compiling thunderforge-system-genie v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/genie/server)
+[e2e][0m    Compiling thunderforge v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/thunderforge)
+[e2e][0m     Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 00s
+[e2e][0m warning: failed to parse serde attribute
+[e2e][0m   | 
+[e2e][0m   | transparent 
+[e2e][0m   | 
+[e2e][0m   = note: ts-rs failed to parse this attribute. It will be ignored.
+[e2e][0m [demo-maps] azheim-meeting: 2048x2048 at 256px, 4 walls, 0 lights
+[e2e][0m [demo-maps] camp-sample: 1024x1024 at 128px, 4 walls, 0 lights
+[e2e][0m [demo-maps] chamber-of-echoing-grief: 1280x1280 at 128px, 4 walls, 0 lights
+[e2e][0m [demo-maps] demo: 4095x2340 at 117px, 33 walls, 12 lights
+[e2e][0m [demo-maps] dungeon-sample: 1408x1024 at 128px, 24 walls, 0 lights
+[e2e][0m [demo-maps] dwarven-forge: 2712x4068 at 113px, 1008 walls, 0 lights
+[e2e][0m [demo-maps] grassy-path-ambush: 4080x2295 at 85px, 4 walls, 0 lights
+[e2e][0m [demo-maps] little-fish-academy: 4080x2295 at 85px, 81 walls, 0 lights
+[e2e][0m [demo-maps] road-side-in: 4080x2295 at 85px, 49 walls, 4 lights
+[e2e][0m [demo-maps] tavern-sample: 1408x1024 at 128px, 12 walls, 0 lights
+[e2e][0m [demo-maps] 10 maps in target/base-maps
+[e2e][0m The demo at data/demo is reused; delete it to rebuild.
+[e2e][0m Stack: tf-agent-ad21e68e764d56543-3d2772.
+[e2e][0m Building the template database (thunderforge_e2e_template)...
+[e2e][0m migrations: applied 200
+[e2e][0m Template ready.
+[gh0][0m github stub listening on http://127.0.0.1:32969
+[oa0][0m oauth stub listening on http://127.0.0.1:44177
+[be0][0m migrations: up to date
+[db0][0m dndbeyond stub listening on http://127.0.0.1:44789
+[be0][0m [Server] 🗄️  Database pool: max_size=8 min_idle=4 connection_timeout=10s
+[be0][0m {"v":0,"name":"thunderforge","msg":"telemetry: off (TELEMETRY=false). Nothing is sent anywhere. See docs/guides/telemetry.md","level":30,"hostname":"pop-os","pid":3340000,"time":"2026-12-22T18:48:10.973807932Z","target":"thunderforge","line":419,"file":"apps/thunderforge/src/main.rs"}
+[be0][0m [Server] 🚀 Materializing environment-configured OAuth providers
+[be0][0m [Server] 🚀 Starting PostgreSQL LISTEN background task
+[be0][0m [Server] 🚀 Starting world-event delivery loop
+[be0][0m [Server] ✅ git is available — lore repository sync can run
+[be0][0m [Server] 🪪 Instance identity 5696d8ff-070d-4adb-8b09-84d5520ae50f
+[be0][0m [Server] 🚀 Starting lore repository sync task
+[be0][0m [Server] 🚀 Starting mail outbox sender task
+[be0][0m [Server] 🚀 Starting feedback delivery task
+[be0][0m [Server] 🚀 Starting account standing task
+[be0][0m [Server] 🚀 Starting presence listener task
+[be0][0m [Server] 🚀 Starting session cleanup task
+[be0][0m [Presence] Presence listener started (polling fallback)
+[be0][0m [PubSub] 👂 Waking on world_events_channel, assistant_connection_ended, discord_requests notifications
+[be0][0m {"v":0,"name":"thunderforge","msg":"the database role this server connects as is a superuser or has BYPASSRLS, so row-level security is off for it: people's stored credentials (user_credentials) are guarded only by the server's own queries. Connect as a role that is neither (ADR-125).","level":40,"hostname":"pop-os","pid":3340000,"time":"2026-12-22T18:48:11.015191322Z","target":"thunderforge_server::db_role","line":47,"file":"crates/thunderforge-server/src/db_role.rs","superuser":true,"bypass_rls":true}
+[be0][0m [Server] 🚀 Starting canvas asset content-hash backfill task
+[be0][0m [mcp] ⚠️  THUNDERFORGE_E2E_MINT_ASSISTANT is set — /api/test/assistant-connection mints assistant connections without consent. Debug builds only.
+[be0][0m [Server] 🤖 Assistants: 192 tools at /mcp
+
+[fe0][0m > @thunderforge/web@1.0.0 dev /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web
+[fe0][0m > vite
+
+
+[fe0][0m [41m[30m ERROR [39m[49m (node:3340147) [DEP0205] DeprecationWarning: [36mmodule.register()[39m is deprecated. Use [36mmodule.registerHooks()[39m instead.
+[fe0][0m (Use `node --trace-deprecation ...` to show where the warning was created)
+
+
+[fe0][0m   [32m[1mVITE[22m v8.0.10[39m  [2mready in [0m[1m408[22m[2m[0m ms[22m
+
+[fe0][0m   [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m45959[22m/[39m
+
+[fe0][0m [43m[30m WARN [39m[49m [36m[vite-plugin-static-copy][39m [33mNo items found.[39m
+
+[e2e][0m Shard 0 up on :45959 (db thunderforge_e2e_0).
+[e2e][0m 1 spec files sharded, 0 measured serially, 0 on the GitHub-applications stack.
+[e2e][0m   shard 0: 1 files, ~0.0 min estimated.
+[sh0][0m DELETE 0
+[sh0][0m DELETE 0
+[sh0][0m DELETE 0
+[sh0][0m DELETE 0
+[sh0][0m INSERT 0 1
+[sh0][0m INSERT 0 1
+[sh0][0m DELETE 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 3
+[be0][0m [auth] ⚠️  THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT is set — login and registration rate limiting is OFF. Debug builds only; never use this for anything reachable from outside this machine.
+
+[sh0][0m [2mRunning [22m1[2m test using [22m1[2m worker[22m
+
+[be0][0m [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=58 (+58), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=0, subs_refused=0, subs_delivered=0, subs_lagged=0
+
+[fe0][0m [43m[30m WARN [39m[49m [2m10:48:21 AM[22m [33m[1m[vite][22m[39m [33m[2m(client)[22m[39m [2m[console.warn] [22mSelect is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+
+[be0][0m [PubSub] 📢 Event id=1 code=24 world=01a29f15-481b-7741-bfb8-7132dd474fc8 → 0 subscriber(s); 0 world(s) currently routed
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=59c82906-a785-4c1a-80fc-0a9eab3b6919, system=dnd5e, data_type=ability_data
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=59c82906-a785-4c1a-80fc-0a9eab3b6919, system=dnd5e, data_type=resource_data
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=59c82906-a785-4c1a-80fc-0a9eab3b6919, system=dnd5e, data_type=trait_data
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=1ea38ccb-ccc6-4372-9338-23826e6f9438, system=dnd5e, data_type=trait_data
+[be0][0m [PubSub] 📊 Metrics [10s]: sent=9 (+9), dropped=7 (+7), polls=141 (+83), cursor=8, errors=0, panics=0, timeouts=0, wakes=18, sockets=1, subs_open=2, subs_opened=20, subs_refused=0, subs_delivered=3, subs_lagged=0
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=4a647014-92a7-499b-b217-26cae2b5f2f7, system=dnd5e, data_type=ability_data
+[be0][0m [PubSub] 📢 Event id=10 code=26 world=01a29f15-481b-7741-bfb8-7132dd474fc8 → 2 subscriber(s); 1 world(s) currently routed
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=4a647014-92a7-499b-b217-26cae2b5f2f7, system=dnd5e, data_type=resource_data
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=4a647014-92a7-499b-b217-26cae2b5f2f7, system=dnd5e, data_type=proficiency_data
+[be0][0m [Phase4.8.1✅] updateActorSystemData complete: actor_id=4a647014-92a7-499b-b217-26cae2b5f2f7, system=dnd5e, data_type=trait_data
+[sh0][0m   [31m✘[39m  [2m1 [22m[31m[chromium] › e2e/rules-resistances.spec.ts:169:5 › damage is adjusted by an SRD creature's traits, with reasons[39m[2m (14.9s)[22m
+
+
+[sh0][0m [31m  1) [chromium] › e2e/rules-resistances.spec.ts:169:5 › damage is adjusted by an SRD creature's traits, with reasons › Fire Bolt on a fire elemental is offered 0, immune to fire [39m
+
+[sh0][0m     TypeError: Cannot read properties of undefined (reading 'amount')
+
+[sh0][0m     [0m [90m 231 |[39m       [36mawait[39m attack(table[33m.[39mgm[33m,[39m mage[33m.[39mtokenId[33m,[39m fireBolt[33m,[39m ember[33m.[39mtokenId)[33m;[39m
+[sh0][0m      [90m 232 |[39m       [36mconst[39m [offer] [33m=[39m [36mawait[39m pendingFor(table[33m,[39m ember[33m.[39mtokenId)[33m;[39m
+[sh0][0m     [31m[1m>[22m[39m[90m 233 |[39m       expect(offer[33m.[39mamount)[33m.[39mtoBe([35m0[39m)[33m;[39m
+[sh0][0m      [90m     |[39m                    [31m[1m^[22m[39m
+[sh0][0m      [90m 234 |[39m       expect(offer[33m.[39mrolledAmount)[33m.[39mtoBe([35m6[39m)[33m;[39m
+[sh0][0m      [90m 235 |[39m       expect(offer[33m.[39mparts[[35m0[39m][33m.[39mreasons)[33m.[39mtoEqual([[32m"immune:fire"[39m])[33m;[39m
+[sh0][0m      [90m 236 |[39m       [36mawait[39m expect(table[33m.[39mgm[33m.[39mgetByTestId([32m"offer-prompt"[39m))[33m.[39mtoContainText([0m
+[sh0][0m     [2m    at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/e2e/rules-resistances.spec.ts:233:20[22m
+[sh0][0m     [2m    at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/e2e/rules-resistances.spec.ts:230:5[22m
+
+[sh0][0m [2m    attachment #1: [1mscreenshot[2m (image/png) [2m──────────────────────────────────────────────────────────[2m[22m
+[sh0][0m [2m    test-results/shard-0/rules-resistances-damage-i-64c02-ature-s-traits-with-reasons-chromium/test-failed-1.png[22m
+[sh0][0m [2m    [2m────────────────────────────────────────────────────────────────────────────────────────────────[2m[22m
+
+[sh0][0m [2m    attachment #2: [1mload-diagnostics[2m (text/plain) [2m───────────────────────────────────────────────────[2m[22m
+[sh0][0m [2m    No open page had an empty #root.[22m
+[sh0][0m [2m    [22m
+[sh0][0m [2m    [console] Failed to load resource: the server responded with a status of 401 (Unauthorized) (http://127.0.0.1:45959/api/authentication/session)[22m
+[sh0][0m [2m    [2m────────────────────────────────────────────────────────────────────────────────────────────────[2m[22m
+
+[sh0][0m [2m    Error Context: test-results/shard-0/rules-resistances-damage-i-64c02-ature-s-traits-with-reasons-chromium/error-context.md[22m
+
+[sh0][0m [31m  1 failed[39m
+[sh0][0m [31m    [chromium] › e2e/rules-resistances.spec.ts:169:5 › damage is adjusted by an SRD creature's traits, with reasons [39m
+[e2e][0m Finished in 0.4 minutes.
+[e2e][0m   parallel lane, shard 0: FAILED (exit 1, 1 test(s) failed)
+[e2e][0m 1 lane run(s) failed: parallel lane, shard 0
+[36m[dev][0m Stopping 5 process(es) with SIGTERM...
+[be0][0m {"v":0,"name":"thunderforge","msg":"signal received, starting graceful shutdown","level":30,"hostname":"pop-os","pid":3340000,"time":"2026-12-22T18:48:34.822129024Z","target":"thunderforge","line":942,"file":"apps/thunderforge/src/main.rs"}
+[fe0][0m /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web:
+[fe0][0m [41m[30m ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL [39m[49m [31m@thunderforge/web@1.0.0 dev: `vite`[39m
+[fe0][0m [31mCommand failed with signal "SIGTERM"[39m
+[e2e][0m Totals: 0 passed, 1 failed, 0 flaky, 0 skipped.
+[e2e][0m Failure digest (1):
+[e2e][0m   - [parallel 0] e2e/rules-resistances.spec.ts:169 › damage is adjusted by an SRD creature's traits, with reasons
+[e2e][0m       TypeError: Cannot read properties of undefined (reading 'amount')
+[e2e][0m       screenshot: apps/web/test-results/shard-0/rules-resistances-damage-i-64c02-ature-s-traits-with-reasons-chromium/test-failed-1.png
+[e2e][0m       errorContext: apps/web/test-results/shard-0/rules-resistances-damage-i-64c02-ature-s-traits-with-reasons-chromium/error-context.md
+[e2e][0m Summary: e2e-summary.json; history: .e2e-history.jsonl (node scripts/e2e-flakes.mjs).
