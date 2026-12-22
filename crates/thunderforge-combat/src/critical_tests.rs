@@ -115,7 +115,8 @@ fn a_condition_makes_a_hit_critical_but_not_a_miss() {
 fn rolling_the_dice_twice_doubles_dice_not_modifiers() {
     let formula =
         critical_damage_formula("2d6+3", CriticalDamage::RollDiceTwice).expect("rewrites");
-    assert_eq!(formula, "4d6+3");
+    // The dice crate prints a rewritten formula canonically, spaced.
+    assert_eq!(formula, "4d6 + 3");
     let both =
         critical_damage_formula("(1d8+2)+(2d6)", CriticalDamage::RollDiceTwice).expect("rewrites");
     let (_, total) = face_of(&both, &[1, 1, 1, 1, 1, 1]);

@@ -107,8 +107,52 @@ impl EffectiveConditions {
 /// The conditions in force, from stored rows: an undeclared row is inert,
 /// implied conditions are added (with a guard against cycles), and a level is
 /// the highest over the condition's rows, capped at its declared maximum.
-pub fn effective(_rows: &[HeldRow], _declared: &[ConditionRules]) -> EffectiveConditions {
-    EffectiveConditions::default()
+pub fn effective(rows: &[HeldRow], declared: &[ConditionRules]) -> EffectiveConditions {
+    let declared: BTreeMap<String, ConditionRules> = declared
+        .iter()
+        .map(|rules| (rules.id.clone(), rules.clone()))
+        .collect();
+    let mut held: BTreeMap<String, InForce> = BTreeMap::new();
+    for row in rows {
+        let Some(rules) = declared.get(&row.condition_id) else {
+            continue;
+        };
+        let entry = held.entry(row.condition_id.clone()).or_default();
+        if !entry.sources.contains(&row.source_key) {
+            entry.sources.push(row.source_key.clone());
+        }
+        if let Some(levels) = rules.levels {
+            let level = row.level.unwrap_or(1).clamp(1, levels.max.max(1));
+            entry.level = Some(entry.level.map_or(level, |l| l.max(level)));
+        }
+    }
+    // Implications, breadth first from what is held directly; a condition
+    // already in force is not walked again, so a cycle ends.
+    let mut queue: Vec<String> = held.keys().cloned().collect();
+    while let Some(id) = queue.pop() {
+        let implies = declared
+            .get(&id)
+            .and_then(|rules| rules.effects.as_ref())
+            .map(|effects| effects.implies.clone())
+            .unwrap_or_default();
+        for implied in implies {
+            if !declared.contains_key(&implied) {
+                continue;
+            }
+            let fresh = !held.contains_key(&implied);
+            let entry = held.entry(implied.clone()).or_default();
+            if !entry.implied_by.contains(&id) {
+                entry.implied_by.push(id.clone());
+            }
+            if fresh {
+                if let Some(levels) = declared.get(&implied).and_then(|r| r.levels) {
+                    entry.level = Some(1u8.min(levels.max.max(1)));
+                }
+                queue.push(implied);
+            }
+        }
+    }
+    EffectiveConditions { held, declared }
 }
 
 /// How far apart attacker and target are, as far as anyone knows (R11).
@@ -184,8 +228,91 @@ pub struct RollModification {
 }
 
 /// What `roller`'s and `target`'s conditions do to one roll.
-pub fn modify(_input: &RollInput<'_>) -> RollModification {
-    RollModification::default()
+pub fn modify(input: &RollInput<'_>) -> RollModification {
+    let mut out = RollModification::default();
+    for (side, conditions) in [
+        (RollSide::RollsBy, input.roller),
+        (RollSide::RollsAgainst, input.target),
+    ] {
+        let Some(conditions) = conditions else {
+            continue;
+        };
+        for (id, in_force) in &conditions.held {
+            let Some(effects) = conditions.rules_of(id).and_then(|r| r.effects.as_ref()) else {
+                continue;
+            };
+            for effect in &effects.rolls {
+                if effect.on != side || !effect.kinds.contains(&input.kind) {
+                    continue;
+                }
+                if input.kind == RollEffectKind::Check {
+                    if !effect.check_groups.is_empty()
+                        && !input
+                            .check_group
+                            .is_some_and(|g| effect.check_groups.iter().any(|x| x == g))
+                    {
+                        continue;
+                    }
+                    if !effect.checks.is_empty()
+                        && !input
+                            .check_id
+                            .is_some_and(|c| effect.checks.iter().any(|x| x == c))
+                    {
+                        continue;
+                    }
+                }
+                if let Some(when) = &effect.when {
+                    if when.source_in_sight == Some(true) && input.source_in_sight == Some(false) {
+                        continue;
+                    }
+                    if when.within_feet.is_some() || when.beyond_feet.is_some() {
+                        let holds = match input.distance {
+                            Distance::Measured(feet) => {
+                                when.within_feet.is_none_or(|n| feet <= n as f64 + 1e-6)
+                                    && when.beyond_feet.is_none_or(|n| feet > n as f64 + 1e-6)
+                            }
+                            Distance::Declared { within } => {
+                                out.distance_declared = true;
+                                (when.within_feet.is_none() || within)
+                                    && (when.beyond_feet.is_none() || !within)
+                            }
+                            Distance::Unknown => {
+                                out.distance_unknown = true;
+                                false
+                            }
+                        };
+                        if !holds {
+                            continue;
+                        }
+                    }
+                }
+                match effect.apply {
+                    Apply::Advantage => out.advantage = true,
+                    Apply::Disadvantage => out.disadvantage = true,
+                    Apply::AutoFail => out.auto_fail = true,
+                    Apply::CritOnHit => {
+                        if out.crit_on_hit.is_none() {
+                            out.crit_on_hit = Some(id.clone());
+                        }
+                    }
+                    Apply::Penalty => {
+                        let level = i32::from(in_force.level.unwrap_or(1));
+                        out.penalty += effect.value.unwrap_or(0)
+                            + effect.per_level.map_or(0, |per| per * level);
+                    }
+                }
+                let reason = ConditionReason {
+                    condition: id.clone(),
+                    apply: effect.apply,
+                    on: side,
+                };
+                if !out.reasons.contains(&reason) {
+                    out.reasons.push(reason);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How advantage ends up, from the roller's own choice and the conditions'.
@@ -199,17 +326,33 @@ pub enum Edge {
 /// The system's rule for combining (R3): `cancel` makes any advantage with
 /// any disadvantage a normal roll. A system with no rule keeps the roller's
 /// choice: its conditions' advantage is still recorded as reasons.
-pub fn combine(
-    _rule: Option<AdvantageRule>,
-    chosen: Edge,
-    _modification: &RollModification,
-) -> Edge {
-    chosen
+pub fn combine(rule: Option<AdvantageRule>, chosen: Edge, modification: &RollModification) -> Edge {
+    match rule {
+        None => chosen,
+        Some(AdvantageRule::Cancel) => {
+            let advantage = chosen == Edge::Advantage || modification.advantage;
+            let disadvantage = chosen == Edge::Disadvantage || modification.disadvantage;
+            match (advantage, disadvantage) {
+                (true, false) => Edge::Advantage,
+                (false, true) => Edge::Disadvantage,
+                _ => Edge::Normal,
+            }
+        }
+    }
 }
 
 /// What a creature's conditions forbid, each with the condition forbidding it.
-pub fn restrictions(_conditions: &EffectiveConditions) -> Vec<(Restriction, String)> {
-    Vec::new()
+pub fn restrictions(conditions: &EffectiveConditions) -> Vec<(Restriction, String)> {
+    let mut out = Vec::new();
+    for id in conditions.held.keys() {
+        let Some(effects) = conditions.rules_of(id).and_then(|r| r.effects.as_ref()) else {
+            continue;
+        };
+        for restriction in &effects.restrict {
+            out.push((*restriction, id.clone()));
+        }
+    }
+    out
 }
 
 /// A creature's speed under its conditions.
@@ -224,12 +367,41 @@ pub struct SpeedOutcome {
 
 /// `base` speed under the creature's conditions: a `set` wins (lowest), then
 /// per-level reductions, never below 0.
-pub fn speed(_conditions: &EffectiveConditions, base: u32) -> SpeedOutcome {
-    SpeedOutcome {
+pub fn speed(conditions: &EffectiveConditions, base: u32) -> SpeedOutcome {
+    let mut out = SpeedOutcome {
         speed: base,
         reasons: Vec::new(),
         stand_up_half: None,
+    };
+    let mut set: Option<u32> = None;
+    let mut minus: u32 = 0;
+    for (id, in_force) in &conditions.held {
+        let Some(effect) = conditions
+            .rules_of(id)
+            .and_then(|r| r.effects.as_ref())
+            .and_then(|e| e.speed)
+        else {
+            continue;
+        };
+        if let Some(value) = effect.set {
+            set = Some(set.map_or(value, |s| s.min(value)));
+            out.reasons.push(id.clone());
+        }
+        if let Some(per) = effect.minus_per_level {
+            minus =
+                minus.saturating_add(per.saturating_mul(u32::from(in_force.level.unwrap_or(1))));
+            out.reasons.push(id.clone());
+        }
+        if effect.stand_up_cost.is_some() && out.stand_up_half.is_none() {
+            out.stand_up_half = Some(id.clone());
+        }
     }
+    out.speed = match set {
+        Some(value) => value.min(base),
+        None => base.saturating_sub(minus),
+    };
+    out.reasons.dedup();
+    out
 }
 
 #[cfg(test)]

@@ -7,7 +7,9 @@
 //! computed is the world's choice: the damage dice twice (modifiers once) or
 //! the whole rolled total doubled.
 
-use thunderforge_dice::{RollResolution, rewrite_dice_terms};
+use thunderforge_dice::{DieSides, RollResolution, TermEdit, rewrite_dice_terms};
+
+use crate::records::{OUTCOME_CRITICAL, OUTCOME_HIT};
 pub use thunderforge_rules::manifest::CriticalDamage;
 
 /// Who widened a critical range.
@@ -46,14 +48,22 @@ pub struct CriticalRange {
 
 /// The widest of several widenings (the lowest `from`); a widening never
 /// narrows, so the caller adds the system's faces on top.
-pub fn widest(_candidates: &[Option<Widening>]) -> Option<Widening> {
-    None
+pub fn widest(candidates: &[Option<Widening>]) -> Option<Widening> {
+    candidates
+        .iter()
+        .flatten()
+        .copied()
+        .reduce(|a, b| if b.from < a.from { b } else { a })
 }
 
 /// The natural face of an attack's die: the first kept numeric die of the
 /// to-hit roll.
-pub fn natural_face(_resolution: &RollResolution) -> Option<i64> {
-    None
+pub fn natural_face(resolution: &RollResolution) -> Option<i64> {
+    resolution
+        .dice
+        .iter()
+        .find(|die| die.kept && matches!(die.sides, DieSides::Numeric(_)))
+        .map(|die| die.final_value)
 }
 
 /// An attack's outcome with criticals: [`crate::attack::judge`]'s, made
@@ -66,23 +76,81 @@ pub fn judge_critical(
     has_target: bool,
     defence: Option<i32>,
     total: f64,
-    _face: Option<i64>,
-    _range: Option<&CriticalRange>,
-    _crit_on_hit: Option<&str>,
+    face: Option<i64>,
+    range: Option<&CriticalRange>,
+    crit_on_hit: Option<&str>,
 ) -> (&'static str, Vec<String>) {
-    (crate::attack::judge(has_target, defence, total), Vec::new())
+    let base = crate::attack::judge(has_target, defence, total);
+    let Some(range) = range else {
+        return (base, Vec::new());
+    };
+    if !has_target {
+        return (base, Vec::new());
+    }
+    if let Some(face) = face
+        && range.natural.iter().any(|n| i64::from(*n) == face)
+    {
+        return (OUTCOME_CRITICAL, vec![format!("critical:natural:{face}")]);
+    }
+    if base != OUTCOME_HIT {
+        return (base, Vec::new());
+    }
+    if let (Some(face), Some(widening)) = (face, range.widening)
+        && face >= i64::from(widening.from)
+    {
+        return (
+            OUTCOME_CRITICAL,
+            vec![format!(
+                "critical:range:{}:{}",
+                widening.from,
+                widening.source.as_str()
+            )],
+        );
+    }
+    if let Some(condition) = crit_on_hit {
+        return (
+            OUTCOME_CRITICAL,
+            vec![format!("condition:{condition}:crit_on_hit")],
+        );
+    }
+    (base, Vec::new())
 }
 
 /// The damage formula a critical rolls in `mode`: with `roll_dice_twice`,
 /// every dice term's count doubled and modifiers left alone (`2d6+3` →
 /// `4d6+3`); with `double_total`, the formula as it is (its total doubles).
-pub fn critical_damage_formula(formula: &str, _mode: CriticalDamage) -> Result<String, String> {
-    rewrite_dice_terms(formula, |_| None).map_err(|e| e.to_string())
+/// A dice count written as anything but a number (`@level d6`) cannot be
+/// doubled here: the error says so and the caller doubles the total instead.
+pub fn critical_damage_formula(formula: &str, mode: CriticalDamage) -> Result<String, String> {
+    match mode {
+        CriticalDamage::DoubleTotal => Ok(formula.to_string()),
+        CriticalDamage::RollDiceTwice => {
+            let mut unwritten = false;
+            let doubled = rewrite_dice_terms(formula, |term| match term.count {
+                Some(count) => Some(TermEdit {
+                    count: Some(count.saturating_mul(2)),
+                    add: Vec::new(),
+                }),
+                None => {
+                    unwritten = true;
+                    None
+                }
+            })
+            .map_err(|e| e.to_string())?;
+            if unwritten {
+                return Err(format!("{formula}: a dice count is not a number"));
+            }
+            Ok(doubled)
+        }
+    }
 }
 
 /// A critical's damage total in `mode`.
-pub fn critical_total(_mode: CriticalDamage, rolled: f64) -> f64 {
-    rolled
+pub fn critical_total(mode: CriticalDamage, rolled: f64) -> f64 {
+    match mode {
+        CriticalDamage::RollDiceTwice => rolled,
+        CriticalDamage::DoubleTotal => rolled * 2.0,
+    }
 }
 
 /// The facet a critical damage roll records: `critical_damage:<mode>`.

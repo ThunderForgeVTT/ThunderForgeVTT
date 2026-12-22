@@ -17,6 +17,18 @@ pub enum StatusKind {
 /// A condition's status (R12): from its effects plus its `ruling` list.
 /// Something expressed and nothing left to people runs; something expressed
 /// and something left is partly; nothing expressed needs a ruling.
-pub fn condition_status(_effects: Option<&ConditionEffects>) -> StatusKind {
-    StatusKind::Ruling
+pub fn condition_status(effects: Option<&ConditionEffects>) -> StatusKind {
+    let Some(effects) = effects else {
+        return StatusKind::Ruling;
+    };
+    let expressed = !effects.rolls.is_empty()
+        || !effects.restrict.is_empty()
+        || effects.speed.is_some()
+        || !effects.implies.is_empty()
+        || effects.damage.is_some();
+    match (expressed, effects.ruling.is_empty()) {
+        (true, true) => StatusKind::Runs,
+        (true, false) => StatusKind::Partly,
+        (false, _) => StatusKind::Ruling,
+    }
 }

@@ -71,11 +71,19 @@ impl Dice {
         source: &str,
         bindings: &PlaceholderBindings,
     ) -> Result<(String, f64), String> {
-        let (resolution, value) = match &mut self.inner {
+        let (resolution, value) = self.resolve(source, bindings)?;
+        Ok((to_json(&resolution), value))
+    }
+
+    fn resolve(
+        &mut self,
+        source: &str,
+        bindings: &PlaceholderBindings,
+    ) -> Result<(thunderforge_dice::RollResolution, f64), String> {
+        Ok(match &mut self.inner {
             DiceKind::Seeded(d) => attack::roll(source, bindings, d)?,
             DiceKind::Scripted(d) => attack::roll(source, bindings, d)?,
-        };
-        Ok((to_json(&resolution), value))
+        })
     }
 }
 
@@ -100,19 +108,71 @@ struct PartIn {
     bindings: PlaceholderBindings,
     has_target: bool,
     defence: Option<i32>,
+    /// Spec 126: the system's critical rule, absent when it has none.
+    #[serde(default)]
+    critical: Option<CriticalIn>,
+    /// The condition that makes a hit critical, if any.
+    #[serde(default)]
+    crit_on_hit: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CriticalIn {
+    natural: Vec<u8>,
+    #[serde(default)]
+    widen_from: Option<u8>,
+    #[serde(default)]
+    widen_source: Option<String>,
+    #[serde(default)]
+    damage: Option<String>,
 }
 
 /// One part of an attack, in the server's order: to-hit, judged against the
-/// defence, then damage only on a hit. `{ toHit, toHitTotal, outcome,
-/// damage, amount }`, `damage` and `amount` null on anything but a hit.
+/// defence (and the system's critical rule, spec 126), then damage only on a
+/// hit or a critical. `{ toHit, toHitTotal, outcome, reasons, damage,
+/// amount }`, `damage` and `amount` null on anything but a hit.
 #[wasm_bindgen(js_name = attackPart)]
 pub fn attack_part(dice: &mut Dice, part_json: &str) -> Result<String, String> {
+    use crate::critical::{self, CriticalDamage, CriticalRange, Widening, WideningSource};
     let part: PartIn = parse("attack part", part_json)?;
-    let (to_hit, total) = dice.roll(&part.to_hit, &part.bindings)?;
-    let outcome = attack::judge(part.has_target, part.defence, total);
+    let (to_hit, total) = dice.resolve(&part.to_hit, &part.bindings)?;
+    let range = part.critical.as_ref().map(|c| CriticalRange {
+        natural: c.natural.clone(),
+        widening: c.widen_from.map(|from| Widening {
+            from,
+            source: match c.widen_source.as_deref() {
+                Some("ability") => WideningSource::Ability,
+                Some("item") => WideningSource::Item,
+                _ => WideningSource::Actor,
+            },
+        }),
+    });
+    let (outcome, reasons) = critical::judge_critical(
+        part.has_target,
+        part.defence,
+        total,
+        critical::natural_face(&to_hit),
+        range.as_ref(),
+        part.crit_on_hit.as_deref(),
+    );
+    let mode = part
+        .critical
+        .as_ref()
+        .and_then(|c| c.damage.as_deref())
+        .and_then(CriticalDamage::from_str_opt)
+        .unwrap_or(CriticalDamage::RollDiceTwice);
     let damage = match attack::damage_source(&part.damage) {
         Some(source) if outcome == crate::records::OUTCOME_HIT => {
             Some(dice.roll(&source, &part.bindings)?)
+        }
+        Some(source) if outcome == crate::records::OUTCOME_CRITICAL => {
+            let (formula, mode) = match critical::critical_damage_formula(&source, mode) {
+                Ok(formula) => (formula, mode),
+                Err(_) => (source.clone(), CriticalDamage::DoubleTotal),
+            };
+            let (resolution, value) = dice.roll(&formula, &part.bindings)?;
+            Some((resolution, critical::critical_total(mode, value)))
         }
         _ => None,
     };
@@ -121,9 +181,11 @@ pub fn attack_part(dice: &mut Dice, part_json: &str) -> Result<String, String> {
         None => ("null".to_string(), "null".to_string()),
     };
     Ok(format!(
-        "{{\"toHit\":{to_hit},\"toHitTotal\":{},\"outcome\":{},\"damage\":{damage},\"amount\":{amount}}}",
+        "{{\"toHit\":{},\"toHitTotal\":{},\"outcome\":{},\"reasons\":{},\"damage\":{damage},\"amount\":{amount}}}",
+        to_json(&to_hit),
         to_json(&total),
-        to_json(&outcome)
+        to_json(&outcome),
+        to_json(&reasons)
     ))
 }
 
