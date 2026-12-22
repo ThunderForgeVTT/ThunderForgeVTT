@@ -1,0 +1,13 @@
+$ THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 node ./scripts/e2e-parallel.mjs --shards=1 --only=rules-conditions,rules-criticals   (server on the stubs, before T028-T035)
+[sh0]   ✘  1 [chromium] › e2e/rules-conditions.spec.ts:129:5 › the fifteen 5e conditions act at the table (15.1s)
+[sh0]   -  2 [chromium] › e2e/rules-conditions.spec.ts:316:6 › Petrified: resistance to all damage on a damage offer (US3)
+[sh0]   1) [chromium] › e2e/rules-conditions.spec.ts:129:5 › the fifteen 5e conditions act at the table › Prone: advantage up close, disadvantage at 30 ft, clear is normal 
+[sh0]     Error: mutation ($actorId: UUID!, $conditionId: String!, $level: Int) { was refused: [{"message":"Unknown argument \"level\" on field \"applyActorCondition\" of type \"AppMutationRoot\".","locations":[{"line":2,"column":73}]}]
+[sh0]         at apply (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/e2e/rules-conditions.spec.ts:49:3)
+[sh0]         at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/e2e/rules-conditions.spec.ts:184:7
+[sh0]         at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/e2e/rules-conditions.spec.ts:182:5
+[sh0]     Error: mutation ($input: AttackInput!) { was refused: [{"message":"Unknown field \"reasons\" on type \"Attack\".","locations":[{"line":3,"column":17}]}]
+[sh0]   2 failed
+[sh0]     [chromium] › e2e/rules-conditions.spec.ts:129:5 › the fifteen 5e conditions act at the table ───
+[sh0]   1 skipped
+[sh0]   1 passed (43.3s)

@@ -1,0 +1,35 @@
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- actor_conditions combat::offers combat::attack_conditions_tests combat::critical_tests"
+# lines for actor_conditions::tests (the run covered T020, T021, T023 together)
+test actor_conditions::tests::applying_a_levelled_condition_raises_its_level_up_to_the_maximum ... FAILED
+test actor_conditions::tests::implied_conditions_are_held_without_a_source_and_say_what_implies_them ... FAILED
+test actor_conditions::tests::clearing_removes_the_manual_source_only ... FAILED
+test actor_conditions::tests::a_check_under_exhaustion_takes_the_penalty_and_names_it ... FAILED
+---- actor_conditions::tests::applying_a_levelled_condition_raises_its_level_up_to_the_maximum stdout ----
+
+thread 'actor_conditions::tests::applying_a_levelled_condition_raises_its_level_up_to_the_maximum' (3921364) panicked at crates/thunderforge-server/src/actor_conditions_tests.rs:51:5:
+assertion `left == right` failed
+  left: None
+ right: Some(1)
+
+---- actor_conditions::tests::implied_conditions_are_held_without_a_source_and_say_what_implies_them stdout ----
+
+thread 'actor_conditions::tests::implied_conditions_are_held_without_a_source_and_say_what_implies_them' (3921366) panicked at crates/thunderforge-server/src/actor_conditions_tests.rs:105:5:
+assertion `left == right` failed
+  left: []
+ right: ["manual"]
+
+---- actor_conditions::tests::clearing_removes_the_manual_source_only stdout ----
+
+thread 'actor_conditions::tests::clearing_removes_the_manual_source_only' (3921365) panicked at crates/thunderforge-server/src/actor_conditions_tests.rs:87:5:
+assertion `left == right` failed
+  left: []
+ right: ["manual", "01a29c9b-fa41-74e0-a130-887974773d84"]
+
+---- actor_conditions::tests::a_check_under_exhaustion_takes_the_penalty_and_names_it stdout ----
+
+thread 'actor_conditions::tests::a_check_under_exhaustion_takes_the_penalty_and_names_it' (3921363) panicked at crates/thunderforge-server/src/actor_conditions_tests.rs:146:5:
+assertion `left == right` failed
+  left: 16.0
+ right: 10.0
+
+test result: FAILED. 18 passed; 16 failed; 0 ignored; 0 measured; 2851 filtered out; finished in 2.99s

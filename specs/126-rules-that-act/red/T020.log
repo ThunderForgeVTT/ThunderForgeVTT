@@ -1,0 +1,41 @@
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- actor_conditions combat::offers combat::attack_conditions_tests combat::critical_tests"
+# lines for combat::attack_conditions_tests (the run covered T020, T021, T023 together)
+test combat::attack_conditions_tests::an_unmeasured_distance_is_declared_or_unknown ... FAILED
+test combat::attack_conditions_tests::an_incapacitated_attacker_is_flagged_not_refused ... FAILED
+test combat::attack_conditions_tests::a_clear_target_is_attacked_normally ... ok
+test combat::attack_conditions_tests::a_paralyzed_target_hit_up_close_takes_a_critical ... FAILED
+test combat::attack_conditions_tests::a_poisoned_attacker_attacks_with_disadvantage ... FAILED
+test combat::attack_conditions_tests::a_prone_target_is_easier_to_hit_up_close_and_harder_from_afar ... FAILED
+---- combat::attack_conditions_tests::an_unmeasured_distance_is_declared_or_unknown stdout ----
+
+thread 'combat::attack_conditions_tests::an_unmeasured_distance_is_declared_or_unknown' (3921372) panicked at crates/thunderforge-server/src/combat/attack_conditions_tests.rs:164:5:
+assertion `left == right` failed
+  left: Unknown
+ right: Measured(5.0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- combat::attack_conditions_tests::an_incapacitated_attacker_is_flagged_not_refused stdout ----
+
+thread 'combat::attack_conditions_tests::an_incapacitated_attacker_is_flagged_not_refused' (3921371) panicked at crates/thunderforge-server/src/combat/attack_conditions_tests.rs:142:5:
+["no_reach_declared"]
+
+---- combat::attack_conditions_tests::a_paralyzed_target_hit_up_close_takes_a_critical stdout ----
+
+thread 'combat::attack_conditions_tests::a_paralyzed_target_hit_up_close_takes_a_critical' (3921368) panicked at crates/thunderforge-server/src/combat/attack_conditions_tests.rs:112:5:
+assertion `left == right` failed
+  left: "hit"
+ right: "critical"
+
+---- combat::attack_conditions_tests::a_poisoned_attacker_attacks_with_disadvantage stdout ----
+
+thread 'combat::attack_conditions_tests::a_poisoned_attacker_attacks_with_disadvantage' (3921369) panicked at crates/thunderforge-server/src/combat/attack_conditions_tests.rs:127:5:
+[]
+
+---- combat::attack_conditions_tests::a_prone_target_is_easier_to_hit_up_close_and_harder_from_afar stdout ----
+
+thread 'combat::attack_conditions_tests::a_prone_target_is_easier_to_hit_up_close_and_harder_from_afar' (3921370) panicked at crates/thunderforge-server/src/combat/attack_conditions_tests.rs:86:5:
+assertion `left == right` failed
+  left: "1d20+100"
+ right: "2d20kh1 + 100"
+
+test result: FAILED. 18 passed; 16 failed; 0 ignored; 0 measured; 2851 filtered out; finished in 2.99s

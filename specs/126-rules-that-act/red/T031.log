@@ -1,0 +1,80 @@
+$ pnpm vitest run src/components/world/__tests__/conditionFacets.test.ts
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+(node:3703361) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ RUN  v4.1.11 /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web
+ ❯ src/components/world/__tests__/conditionFacets.test.ts (6 tests | 5 failed) 7ms
+     × names the condition behind advantage and disadvantage 5ms
+     × names a condition's critical, failure and penalty 0ms
+     × falls back to the condition's id when the system has no label 0ms
+     × says why a hit is critical 0ms
+     × says how critical damage was rolled 0ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/components/world/__tests__/conditionFacets.test.ts > describeRulesFacet > names the condition behind advantage and disadvantage
+AssertionError: expected null to be 'advantage: prone' // Object.is equality
+- Expected:
+"advantage: prone"
++ Received:
+null
+ ❯ src/components/world/__tests__/conditionFacets.test.ts:18:70
+     16| describe("describeRulesFacet", () => {
+     17|   it("names the condition behind advantage and disadvantage", () => {
+     18|     expect(describeRulesFacet("condition:prone:advantage", labelOf)).t…
+       |                                                                      ^
+     19|       "advantage: prone",
+     20|     );
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+ FAIL  src/components/world/__tests__/conditionFacets.test.ts > describeRulesFacet > names a condition's critical, failure and penalty
+AssertionError: expected null to be 'critical: paralyzed' // Object.is equality
+- Expected:
+"critical: paralyzed"
++ Received:
+null
+ ❯ src/components/world/__tests__/conditionFacets.test.ts:27:76
+     25|
+     26|   it("names a condition's critical, failure and penalty", () => {
+     27|     expect(describeRulesFacet("condition:paralyzed:crit_on_hit", label…
+       |                                                                            ^
+     28|       "critical: paralyzed",
+     29|     );
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/5]⎯
+ FAIL  src/components/world/__tests__/conditionFacets.test.ts > describeRulesFacet > falls back to the condition's id when the system has no label
+AssertionError: expected null to be 'disadvantage: bogged down' // Object.is equality
+- Expected:
+"disadvantage: bogged down"
++ Received:
+null
+ ❯ src/components/world/__tests__/conditionFacets.test.ts:39:70
+     37|
+     38|   it("falls back to the condition's id when the system has no label", …
+     39|     expect(describeRulesFacet("condition:bogged_down:disadvantage")).t…
+       |                                                                      ^
+     40|       "disadvantage: bogged down",
+     41|     );
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/5]⎯
+ FAIL  src/components/world/__tests__/conditionFacets.test.ts > describeRulesFacet > says why a hit is critical
+AssertionError: expected null to be 'critical: natural 20' // Object.is equality
+- Expected:
+"critical: natural 20"
++ Received:
+null
+ ❯ src/components/world/__tests__/conditionFacets.test.ts:45:55
+     43|
+     44|   it("says why a hit is critical", () => {
+     45|     expect(describeRulesFacet("critical:natural:20")).toBe(
+       |                                                       ^
+     46|       "critical: natural 20",
+     47|     );
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/5]⎯
+ FAIL  src/components/world/__tests__/conditionFacets.test.ts > describeRulesFacet > says how critical damage was rolled
+AssertionError: expected null to be 'critical damage: dice rolled twice' // Object.is equality
+- Expected:
+"critical damage: dice rolled twice"
++ Received:
+null
+ ❯ src/components/world/__tests__/conditionFacets.test.ts:57:67
+     55|
+     56|   it("says how critical damage was rolled", () => {
+     57|     expect(describeRulesFacet("critical_damage:roll_dice_twice")).toBe(
+       |                                                                   ^
+     58|       "critical damage: dice rolled twice",

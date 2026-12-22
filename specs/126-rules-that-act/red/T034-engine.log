@@ -1,0 +1,16 @@
+$ cargo test -p thunderforge-engine --lib condition_markers   (T034 engine level pips, test first)
+557 |         bright: f32,
+test plugins::condition_markers::tests::badges_run_along_the_bottom_edge_and_wrap_upward ... ok
+test plugins::condition_markers::tests::a_token_under_no_condition_draws_nothing ... ok
+test plugins::condition_markers::tests::a_glyph_or_colour_this_build_does_not_know_still_draws ... ok
+test plugins::condition_markers::tests::a_culled_token_has_no_badges_and_gets_them_back_in_view ... ok
+test plugins::condition_markers::tests::each_condition_draws_a_backing_and_its_glyph_in_its_colour ... ok
+test plugins::condition_markers::tests::it_is_drawn_from_identifier_and_marker_alone ... ok
+test plugins::condition_markers::tests::an_update_that_repeats_the_conditions_redraws_nothing ... ok
+test plugins::condition_markers::tests::clearing_the_last_condition_removes_its_badge ... ok
+test plugins::condition_markers::tests::the_report_lists_what_was_drawn ... ok
+test plugins::condition_markers::tests::a_levelled_condition_draws_a_pip_per_level_and_reports_it ... FAILED
+thread 'plugins::condition_markers::tests::a_levelled_condition_draws_a_pip_per_level_and_reports_it' (4018782) panicked at crates/thunderforge-engine/src/plugins/condition_markers_tests.rs:208:5:
+  left: 2
+ right: 5
+test result: FAILED. 9 passed; 1 failed; 0 ignored; 0 measured; 402 filtered out; finished in 0.01s

@@ -1,0 +1,77 @@
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- actor_conditions combat::offers combat::attack_conditions_tests combat::critical_tests"
+# lines for combat::critical_tests (the run covered T020, T021, T023 together)
+test combat::critical_tests::the_switch_is_kept_from_assistants_and_the_setting_is_readable ... FAILED
+test combat::critical_tests::a_system_without_criticals_answers_no_criticals ... FAILED
+test combat::critical_tests::a_game_master_switches_the_world_to_doubled_totals_and_back ... FAILED
+test combat::critical_tests::a_natural_twenty_is_critical_and_rolls_the_dice_twice ... FAILED
+test combat::critical_tests::a_paralyzed_target_hit_up_close_takes_the_world_s_critical_damage ... FAILED
+test combat::critical_tests::an_ability_s_range_crits_for_its_own_attacks_only ... FAILED
+test combat::critical_tests::a_sheet_s_widened_range_crits_on_nineteen_and_an_unwidened_one_does_not ... FAILED
+---- combat::critical_tests::the_switch_is_kept_from_assistants_and_the_setting_is_readable stdout ----
+
+thread 'combat::critical_tests::the_switch_is_kept_from_assistants_and_the_setting_is_readable' (3921379) panicked at crates/thunderforge-server/src/combat/critical_tests.rs:320:5:
+updateWorldCriticalDamage is a world setup switch (R7)
+
+---- combat::critical_tests::a_system_without_criticals_answers_no_criticals stdout ----
+
+thread 'combat::critical_tests::a_system_without_criticals_answers_no_criticals' (3921377) panicked at crates/thunderforge-server/src/combat/critical_tests.rs:307:5:
+Error { message: "not yet", extensions: None }
+
+---- combat::critical_tests::a_game_master_switches_the_world_to_doubled_totals_and_back stdout ----
+
+thread 'combat::critical_tests::a_game_master_switches_the_world_to_doubled_totals_and_back' (3921373) panicked at crates/thunderforge-server/src/combat/critical_tests.rs:246:6:
+the Game Master changes it: Error { message: "not yet", extensions: None }
+
+---- combat::critical_tests::a_natural_twenty_is_critical_and_rolls_the_dice_twice stdout ----
+
+thread 'combat::critical_tests::a_natural_twenty_is_critical_and_rolls_the_dice_twice' (3921374) panicked at crates/thunderforge-server/src/combat/critical_tests.rs:120:5:
+assertion `left == right` failed
+  left: "hit"
+ right: "critical"
+
+---- combat::critical_tests::a_paralyzed_target_hit_up_close_takes_the_world_s_critical_damage stdout ----
+
+thread 'combat::critical_tests::a_paralyzed_target_hit_up_close_takes_the_world_s_critical_damage' (3921375) panicked at crates/thunderforge-server/src/combat/critical_tests.rs:205:5:
+assertion `left == right` failed
+  left: "hit"
+ right: "critical"
+
+---- combat::critical_tests::an_ability_s_range_crits_for_its_own_attacks_only stdout ----
+
+thread 'combat::critical_tests::an_ability_s_range_crits_for_its_own_attacks_only' (3921378) panicked at crates/thunderforge-server/src/combat/critical_tests.rs:169:5:
+assertion `left == right` failed
+  left: "hit"
+ right: "critical"
+
+---- combat::critical_tests::a_sheet_s_widened_range_crits_on_nineteen_and_an_unwidened_one_does_not stdout ----
+
+thread 'combat::critical_tests::a_sheet_s_widened_range_crits_on_nineteen_and_an_unwidened_one_does_not' (3921376) panicked at crates/thunderforge-server/src/combat/critical_tests.rs:147:5:
+assertion `left == right` failed
+  left: "hit"
+ right: "critical"
+
+
+failures:
+    actor_conditions::tests::a_check_under_exhaustion_takes_the_penalty_and_names_it
+    actor_conditions::tests::applying_a_levelled_condition_raises_its_level_up_to_the_maximum
+    actor_conditions::tests::clearing_removes_the_manual_source_only
+    actor_conditions::tests::implied_conditions_are_held_without_a_source_and_say_what_implies_them
+    combat::attack_conditions_tests::a_paralyzed_target_hit_up_close_takes_a_critical
+    combat::attack_conditions_tests::a_poisoned_attacker_attacks_with_disadvantage
+    combat::attack_conditions_tests::a_prone_target_is_easier_to_hit_up_close_and_harder_from_afar
+    combat::attack_conditions_tests::an_incapacitated_attacker_is_flagged_not_refused
+    combat::attack_conditions_tests::an_unmeasured_distance_is_declared_or_unknown
+    combat::critical_tests::a_game_master_switches_the_world_to_doubled_totals_and_back
+    combat::critical_tests::a_natural_twenty_is_critical_and_rolls_the_dice_twice
+    combat::critical_tests::a_paralyzed_target_hit_up_close_takes_the_world_s_critical_damage
+    combat::critical_tests::a_sheet_s_widened_range_crits_on_nineteen_and_an_unwidened_one_does_not
+    combat::critical_tests::a_system_without_criticals_answers_no_criticals
+    combat::critical_tests::an_ability_s_range_crits_for_its_own_attacks_only
+    combat::critical_tests::the_switch_is_kept_from_assistants_and_the_setting_is_readable
+
+test result: FAILED. 18 passed; 16 failed; 0 ignored; 0 measured; 2851 filtered out; finished in 2.99s
+
+error: test failed, to rerun pass `-p thunderforge-server --lib`
+make: *** [Makefile:391: test-rust] Error 101
+exit=2
+test result: FAILED. 18 passed; 16 failed; 0 ignored; 0 measured; 2851 filtered out; finished in 2.99s

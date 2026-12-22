@@ -12,6 +12,7 @@ fn payload(id: &str, glyph: &str, color: &str) -> ConditionPayload {
         id: id.to_string(),
         glyph: glyph.to_string(),
         color: color.to_string(),
+        level: None,
     }
 }
 
@@ -190,4 +191,28 @@ fn the_report_lists_what_was_drawn() {
 
     set(&mut app, token, &[]);
     assert_eq!(report_of(drawn(&mut app)), "[]");
+}
+
+/// Spec 126 (R4): a levelled condition shows its level as pips on its
+/// badge, one per level, in the marker's colour; the report says the level.
+#[test]
+fn a_levelled_condition_draws_a_pip_per_level_and_reports_it() {
+    let mut app = app();
+    let token = spawn_token(&mut app, &[payload("tired", "bar", "warning")]);
+    app.update();
+    let unlevelled = pieces(&mut app).len();
+
+    let mut tired = payload("tired", "bar", "warning");
+    tired.level = Some(3);
+    set(&mut app, token, &[tired]);
+    assert_eq!(pieces(&mut app).len(), unlevelled + 3, "three pips");
+
+    let report: serde_json::Value =
+        serde_json::from_str(&report_of(drawn(&mut app))).expect("the report is JSON");
+    assert_eq!(report[0]["conditions"][0]["level"], 3);
+
+    let mut deeper = payload("tired", "bar", "warning");
+    deeper.level = Some(5);
+    set(&mut app, token, &[deeper]);
+    assert_eq!(pieces(&mut app).len(), unlevelled + 5, "raised to five");
 }
