@@ -207,14 +207,30 @@ test("the menu's Connections, above Your account, opens one page with both kinds
 test("the menu entry works from the keyboard", async ({ page }) => {
   await withConnections(page, "e2econnkey");
   await page.goto("/settings/account");
+  await expect(page.getByTestId("account-settings")).toBeVisible();
   const trigger = page.getByRole("button", { name: "Menu" });
   await trigger.focus();
+  await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menu")).toBeVisible();
-  const entry = page.getByRole("menuitem", { name: "Connections" });
-  for (let i = 0; i < 8; i++) {
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  // The menu takes focus a frame or more after it opens. A key pressed
+  // before that goes to the trigger and is lost, so wait for focus to be in
+  // the menu, and after each ArrowDown wait for it to move, rather than
+  // pressing on a guess (this failed under load once).
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      const inMenu = !!el?.closest('[role="menu"]');
+      return inMenu ? (el?.textContent ?? "") : null;
+    });
+  await expect.poll(focused).not.toBeNull();
+  const entry = menu.getByRole("menuitem", { name: "Connections" });
+  for (let i = 0; i < 12; i++) {
     if (await entry.evaluate((el) => el === document.activeElement)) break;
+    const before = await focused();
     await page.keyboard.press("ArrowDown");
+    await expect.poll(focused).not.toBe(before);
   }
   await expect(entry).toBeFocused();
   await page.keyboard.press("Enter");
