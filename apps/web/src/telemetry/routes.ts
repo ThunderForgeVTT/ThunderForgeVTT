@@ -116,6 +116,8 @@ export const ROUTE_TEMPLATES = [
   "/world/:id/settings/connections",
   "/world/:id/play",
   "/join/:code",
+  // Spec 123 US4: a Discord invite's link (the token never reported).
+  "/join/discord/:token",
 ] as const;
 
 /** What a path that matches no route reports. */

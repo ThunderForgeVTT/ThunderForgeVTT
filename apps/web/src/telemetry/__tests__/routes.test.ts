@@ -16,6 +16,7 @@ describe("routeTemplate", () => {
     );
     expect(routeTemplate("/invite/ABC123")).toBe("/invite/:code");
     expect(routeTemplate("/join/xyz")).toBe("/join/:code");
+    expect(routeTemplate("/join/discord/secret")).toBe("/join/discord/:token");
   });
 
   it("prefers a static segment over a parameter", () => {
