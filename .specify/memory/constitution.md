@@ -1,5 +1,22 @@
 <!--
 Sync Impact Report
+- Version change: 1.9.0 → 1.10.0 (MINOR: a principle materially expanded)
+- Modified principles: VIII "Assistants and the App Do the Same Things"
+  (title unchanged). Two more deliberate exception kinds: running the table
+  (rolls, saves, offers and their resolution stay app-only, because
+  assistants never run the table; ADR-051, never an AI Game Master), and
+  world setup switches that decide how the table runs (for example
+  auto-apply NPC damage, players roll their own saves), app-only and listed
+  as NOT_EXPOSED with the reason. Each exception is still named in the spec
+  that makes it. Decided by the project owner on 2026-12-21 (spec 126 O4).
+- Added sections: none
+- Removed sections: none
+- Templates: none changed (plan/spec/tasks templates read the constitution
+  at runtime).
+- Deferred TODOs: spec 126 drops its Complexity Tracking violation and
+  points its constitution check (T090) at 1.10.0.
+
+Prior report (v1.9.0):
 - Version change: 1.8.0 → 1.9.0 (MINOR: a principle added)
 - Modified principles: none
 - Added sections: Principle VIII "Assistants and the App Do the Same
@@ -345,9 +362,19 @@ for that person, under the same role checks: an assistant never gets more
 than its person, and never less without a reason written down.
 
 Exceptions are deliberate and MUST be named, with the reason, in the spec
-that makes them. Only these kinds qualify: sign-in and account security
-(passwords, sessions, OAuth consent, connecting and revoking assistants)
-and secrets. An interaction that only makes sense by hand, such as dragging
+that makes them. Only these kinds qualify:
+
+- sign-in and account security (passwords, sessions, OAuth consent,
+  connecting and revoking assistants);
+- secrets;
+- running the table: rolls, saves, offers and their resolution stay
+  app-only, because assistants never run the table (ADR-051, never an AI
+  Game Master);
+- world setup switches that decide how the table runs (for example
+  auto-apply NPC damage, or players roll their own saves): app-only, and
+  listed as `NOT_EXPOSED` with the reason.
+
+An interaction that only makes sense by hand, such as dragging
 a token on the canvas, is not an exception: its mutation is the shared
 path.
 
@@ -358,7 +385,10 @@ spec, or build it there. Review checks both directions.
 convenience, never the only way to do something, which keeps the table
 human (no AI Game Master). The reverse matters as much: when the app can
 do something the assistant cannot, a job the owner handed to an assistant
-stops half done, as a sheet-import rollback did that day.
+stops half done, as a sheet-import rollback did that day. The owner
+added the two table exceptions on 2026-12-21: an assistant that could roll,
+resolve a save or flip how the table runs would be running the game, which
+ADR-051 rules out; reading what happened stays open to assistants.
 
 ## Technology & Architecture Constraints
 
@@ -475,4 +505,4 @@ Compliance is reviewed at PR/change-review time. Any deviation from
 Principle I (ECS owns simulation) or Principle III (ownership enforcement)
 requires explicit justification recorded in the associated ADR or spec.
 
-**Version**: 1.9.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-20
+**Version**: 1.10.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-21
