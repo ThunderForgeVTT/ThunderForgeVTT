@@ -41,7 +41,10 @@ Scenarios it proves (spec Independent Tests):
 
 1. **US1** Prone goblin: melee attack card shows "advantage: target is
    prone"; from 30 ft "disadvantage"; Paralyzed + hit within 5 ft →
-   critical; clearing returns rolls to normal.
+   critical; clearing returns rolls to normal. A fighter with critical
+   range 19 crits on a natural 19; after the GM switches Campaign settings
+   → Critical damage to "Double the rolled total", the next critical's card
+   says so and the offer is the doubled total.
 2. **US2** Hold Person (Wis, DC 15) on a bandit: save rolled with Wis
    modifier, Paralyzed offered on failure, taken, end-of-turn repeat save,
    success offers the ending. With "players roll their own saves" on, the

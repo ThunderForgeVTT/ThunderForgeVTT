@@ -17,9 +17,10 @@ declares none of it validates and behaves exactly as today (FR-042).
 | V6 | `combat.saves.checks` values exist in `checks`; `dcFrom` and every `damageTraits` path exist in `data_types` | the path |
 | V7 | `rulesPhrases` templates unique, each with a literal word; slots from the closed list | phrase id |
 | V8 | `ruling[].id` unique per condition | condition id |
+| V9 | `critical.natural` faces and a `RulesBlock.critical.from` lie within the attack die's faces; `critical.rangeFrom` exists in `data_types`; `critical.damage` is `roll_dice_twice` or `double_total` | the value or path |
 
 Tests: `crates/thunderforge-rules/src/manifest_tests.rs` (one failing
-manifest per rule), and `bundled_manifests_tests.rs` keeps validating every
+manifest per rule, V1–V9), and `bundled_manifests_tests.rs` keeps validating every
 shipped pack.
 
 ## 5e conditions (SRD 5.2.1), as declared (FR-006, SC-001)
@@ -52,7 +53,7 @@ row acts.
 ## 5e combat additions
 
 ```json
-"critical": { "natural": [20], "damage": "double_dice" },
+"critical": { "natural": [20], "rangeFrom": "trait_data.critical_range", "damage": "roll_dice_twice" },
 "advantage": "cancel",
 "saves": {
   "checks": { "strength": "saveStrength", "dexterity": "saveDexterity", "constitution": "saveConstitution",
@@ -68,8 +69,12 @@ row acts.
 }
 ```
 
-`critical.natural` ships only if the owner agrees (research O1); otherwise
-`"natural": []`.
+Owner decision O1 (2026-12-21): a natural 20 crits by default; a creature
+widens the range through `trait_data.critical_range` (the lowest natural
+roll that crits, its source in `trait_data.critical_range_source`), an
+ability or item through its `rules.critical.from`; `damage` is the default
+mode, which a world's Game Master may switch to `double_total` (research
+R7b).
 
 ## 5e rulesPhrases (first set; the reader's tests own the list)
 

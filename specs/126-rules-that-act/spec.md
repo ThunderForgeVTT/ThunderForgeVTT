@@ -13,6 +13,36 @@ saves, then resistances; and give every rules entry an honest status (runs
 fully, runs partly, needs a GM ruling) with a coverage number per kind of
 entry, so progress is measured rather than claimed.
 
+## Clarifications
+
+### Session 2026-12-21
+
+- Q: Is a natural 20 a critical hit, and how is critical damage worked out
+  (research O1)? → A: The owner: "Conditional typically a nat 20 crits but
+  some feats or abilities let you crit on 19 and its up to the dm if its
+  double damage (straight x2) or roll for damage twice". The pack declares
+  the default critical range (5e: a natural 20); a creature's features or
+  an ability can widen it (for example 19–20) as data on the actor or the
+  ability; conditions can make a hit critical (Paralyzed, Unconscious
+  within 5 feet); how critical damage is computed is a per-world Game
+  Master setting: roll the damage dice twice (the default, as SRD 5.2.1
+  does) or double the rolled total. The setting is a world setup switch:
+  app-only, listed as `NOT_EXPOSED` with its reason (Constitution VIII,
+  1.10.0).
+- Q: Does a duration that runs out end on its own or is it offered
+  (research O2)? → A: Not put to the owner; the recommendation stands as
+  the default unless the owner objects: it ends on its own and the log
+  announces it, naming the effect. Repeated saves and lost concentration
+  stay offers.
+- Q: Ship the whole SRD 5.2.1 spells and creatures (research O3)? → A:
+  Yes, all of them, generated from the official PDF by the product's own
+  book reader (research R16), never hand-edited, with the CC-BY-4.0
+  attribution, loaded lazily in the browser.
+- Q: Constitution VIII lists no exception for running the table (research
+  O4)? → A: The owner amended it (constitution 1.10.0, 2026-12-21): running
+  the table (rolls, saves, offers and their resolution) and world setup
+  switches that decide how the table runs are named exception kinds.
+
 ## Context
 
 ### What exists, and is not respecified here
@@ -85,6 +115,16 @@ condition: rolls return to normal.
    such (Charmed's "can't attack the charmer", Frightened's "can't move
    closer"), **When** it would matter, **Then** the product reminds the
    people involved of the rule text instead of deciding.
+7. **Given** a fighter whose features widen their critical range to 19–20,
+   **When** their attack rolls a natural 19 and hits, **Then** it is a
+   critical hit and the roll says "critical: natural 19 (range 19–20, from
+   {feature})"; the same roll by a creature without the widening is an
+   ordinary hit.
+8. **Given** a world whose Game Master chose "double the rolled total",
+   **When** any hit is critical (a natural 20, a widened range or a
+   condition), **Then** the damage is rolled once and the whole total
+   doubled, and the roll says so; with the default, the damage dice are
+   rolled twice and modifiers added once.
 
 ---
 
@@ -249,9 +289,23 @@ spell's text beside it.
 - **FR-004**: Implied conditions MUST act and MUST end with the condition
   that implied them, without ending the same condition applied separately.
 - **FR-005**: Condition durations MUST end at the turn boundary they name
-  when a turn order is running.
+  when a turn order is running: the end happens on its own (the rule's own
+  clock is not an adjudication) and the log MUST announce it, naming the
+  effect. A GM can reapply it.
 - **FR-006**: 5e's fifteen conditions (SRD 5.2.1) MUST be declared with
   their effects in the 5e pack.
+- **FR-007**: A game system MUST be able to declare its default critical
+  range as data (5e: a natural 20). A creature's features and an ability
+  MUST be able to widen it as data on the actor or on the ability (for
+  example 19–20); the widest range that applies wins. A condition MUST be
+  able to make a hit critical (Paralyzed, Unconscious within 5 feet). A
+  critical roll MUST say why it is critical (the natural roll, the widened
+  range and its source, or the condition).
+- **FR-008**: How critical damage is computed MUST be a per-world setting
+  of the Game Master's, offered only where the system declares criticals:
+  roll the damage dice twice, modifiers once (the default, as SRD 5.2.1
+  does), or double the whole rolled total. Every critical in the world,
+  whatever made it critical, MUST use it, and the roll MUST show which.
 
 **Saving throws (US2)**
 
@@ -299,6 +353,11 @@ spell's text beside it.
   numbers the project already publishes.
 - **FR-035**: Importing a source book (spec 049) MUST compute and show the
   status of each imported entry in its review, before the GM keeps it.
+- **FR-036**: The 5e pack MUST ship every SRD 5.2.1 spell and creature,
+  generated from the official PDF by the product's own book reader, never
+  edited by hand (a fix is a reader or phrase change and a regeneration),
+  carrying the CC-BY-4.0 attribution, and loaded lazily in the browser,
+  never in the initial bundle.
 
 **Across the spec**
 
@@ -313,7 +372,10 @@ spell's text beside it.
 - **FR-043**: Everything here MUST be reachable by a Game Master's
   assistant as it is in the app (Constitution VIII), within the existing
   rules: assistants never roll at the table (TABLE_RUNNING), so they may
-  read statuses and coverage and edit entries' data, not make saves.
+  read statuses and coverage and edit entries' data, not make saves. World
+  setup switches (players roll their own saves, how critical damage is
+  computed) are app-only and listed as `NOT_EXPOSED` with their reason.
+  Both are exception kinds Constitution VIII (1.10.0) names.
 - **FR-044**: Telemetry MUST count saves rolled, offers made and taken by
   kind, and coverage shares, by fixed reasons only (Constitution VII).
 
@@ -321,6 +383,8 @@ spell's text beside it.
 
 - **Condition effect**: what a condition does, declared by the system
   (modifiers, restrictions, implications, durations, rule text).
+- **Critical rule**: the system's default critical range, widenings on a
+  creature or an ability, and the world's critical damage mode.
 - **Save**: ability, DC rule, outcomes on failure and success, repeat
   timing, concentration.
 - **Damage traits**: a creature's resistances, vulnerabilities and
@@ -351,11 +415,13 @@ spell's text beside it.
 ## Assumptions
 
 - 5e first (a full-time system); the format is generic for later systems.
-- SRD 5.2.1 (CC-BY-4.0) is the reference text for the shipped content and
-  for coverage numbers; uploaded books are measured only in the world they
+- SRD 5.2.1 (CC-BY-4.0) is the reference text for the shipped content
+  (all of its spells and creatures, FR-036) and for coverage numbers; uploaded books are measured only in the world they
   were imported into and are never shared.
 - "Players roll their own saves" is a world setting, off by default (the
   server rolls, as it does for attacks).
+- Critical damage defaults to rolling the dice twice; a world that never
+  touches the setting plays as SRD 5.2.1 does.
 - Flag, never refuse: conditions inform; the GM rules.
 - Differential testing against other VTT systems and hidden test chapters
   are out of scope (raised with the owner 2026-12-21; later).

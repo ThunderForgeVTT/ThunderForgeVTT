@@ -76,21 +76,43 @@ conditions as data.
 
 ### R2 — Critical hits are a declared rule
 
-**Decision**: `combat.critical: { natural: [20], damage: "double_dice" }`
-declares what a critical is. `crit_on_hit` from a condition (Paralyzed,
-Unconscious within 5 feet) and a natural roll in `natural` both make a hit
-critical; `double_dice` rolls the damage formula's dice twice (modifiers
-once) through `thunderforge-dice`'s rewrite. `world_attacks.outcome` gains
-`critical`. A system that declares no `critical` has none (genie, today's
-behaviour).
+**Decision** (owner decision O1, 2026-12-21):
+`combat.critical: { natural: [20], rangeFrom: "trait_data.critical_range", damage: "roll_dice_twice" }`
+declares what a critical is.
+
+- **Range**: `natural` is the system's default faces (5e: 20). A creature
+  widens it through the actor field `rangeFrom` names (5e
+  `trait_data.critical_range`: the lowest natural roll that crits, e.g.
+  19, set by a feature such as Improved Critical and its source named in
+  `trait_data.critical_range_source`); an ability or item widens it for its
+  own attacks through `RulesBlock.critical: { from, source? }`. The faces
+  that crit are `natural` ∪ `from..=die max` for the lowest `from` that
+  applies; a widening never narrows the default.
+- **Conditions**: `crit_on_hit` (Paralyzed, Unconscious within 5 feet)
+  makes any hit critical.
+- **Damage**: the pack's `damage` is the default mode; a world may choose
+  the other with `worlds.critical_damage` (R7b). `roll_dice_twice` rolls
+  the formula's dice twice, modifiers once, through `thunderforge-dice`'s
+  rewrite (`2d6+3` → `4d6+3`); `double_total` rolls once and doubles the
+  whole total, modifiers included (`2d6+3` rolled 10 → 20, the owner's
+  "straight x2").
+- **Reasons**: the attack record's facets say why it crit:
+  `critical:natural:<face>`, `critical:range:<from>:<actor|ability|item>`,
+  `condition:<id>:crit_on_hit`, plus `critical_damage:<mode>`.
+
+`world_attacks.outcome` gains `critical`. A system that declares no
+`critical` has none and shows no setting (genie, today's behaviour).
 
 **Rationale**: US1's "a melee hit within 5 feet is a critical hit" has no
 meaning without a critical, and none exists today (grep finds no crit in
-the combat crate or server). Whether natural 20s also crit is an owner
-decision (O1).
+the combat crate or server). The owner: "Conditional typically a nat 20
+crits but some feats or abilities let you crit on 19 and its up to the dm
+if its double damage (straight x2) or roll for damage twice".
 
 **Alternatives**: auto-crit only, no natural crits — internally odd and not
-SRD; hard-coding 20 — 5e-shaped.
+SRD; hard-coding 20 — 5e-shaped; a per-system setting for the damage mode —
+the owner put it in the GM's hands per world; a widened range as a
+condition — it is a standing feature, not a state.
 
 ### R3 — Applying conditions to rolls: one evaluator, server-side
 
@@ -197,6 +219,27 @@ fixes the default.
 **Alternatives**: a `world_system_settings` key — per-system for a generic
 rule; per-character — the spec says a world setting.
 
+### R7b — Critical damage mode: a world column, the pack's default
+
+**Decision**: `worlds.critical_damage TEXT NULL CHECK (critical_damage IN
+('roll_dice_twice','double_total'))`; null means the pack's
+`combat.critical.damage` (5e: `roll_dice_twice`). Set by
+`updateWorldCriticalDamage(worldId, mode)` (GM; `mode` null resets to the
+default) from `CampaignSettingsPanel` beside NPC auto-apply and players
+roll their own saves, shown only when the world's system declares
+`combat.critical`. Every critical damage roll in the world reads it,
+whatever made the hit critical. Listed `NOT_EXPOSED` with R7's reason: a
+world setup switch that decides how the table runs, app-only under
+Constitution VIII 1.10.0.
+
+**Rationale**: mirrors R7; a nullable column keeps "the system's default"
+distinct from "the GM chose the default", so a pack can change its default
+without overwriting a GM's choice.
+
+**Alternatives**: a `world_system_settings` key — the rule is generic to
+any system that declares criticals; not null with a default — loses the
+distinction above.
+
 ### R8 — The save declaration on an entry
 
 **Decision**: abilities and items get a `rules JSONB NULL` column holding a
@@ -238,7 +281,10 @@ Conditions imposed by the effect carry its id as `source_key` (R4).
   `effects::turn_boundary_pg(conn, combat, ended, started)` in the same
   transaction: repeated saves at the end of the ended creature's turn are
   rolled (R6) and a success offers `condition_end`; durations that end at
-  that boundary end (O2).
+  that boundary end on their own, emit `EFFECT_CHANGED` with
+  `ended_reason = duration`, and the play log (`AttackLog`) announces it
+  from the ended row, naming the effect
+  (O2, the recommendation, recorded as the default 2026-12-21).
 - **Concentration**: when a damage offer to a concentrating caster is taken
   or applied, `settle` rolls the declared concentration save
   (`combat.saves.concentration: { ability, dc: { base: 10, halfDamage: true, max: 30 } }`);
@@ -393,7 +439,9 @@ reader and "no hand edits" is literally true:
 4. The web side loads `srd/*.json` with a dynamic import (lazy), never in
    the initial bundle; the server compiles them in like `stat-blocks.json`.
 
-Whether the whole SRD ships is the owner's (O3).
+The whole SRD ships (owner decision O3, 2026-12-21): every SRD 5.2.1 spell
+and creature, generated as above, never hand-edited, with the CC-BY-4.0
+attribution, loaded lazily in the browser.
 
 **Alternatives**: hand-authoring JSON — every entry would be a hand edit
 and SC-002/SC-003 would measure typing; measuring only the 16 creatures —
@@ -466,12 +514,16 @@ edits `setAbilityRules`/`setItemRules` are tagged `items:write` (as
 `items:write` (the GM's own judgement about content, which an assistant may
 record for its GM). `callForSave`, `rollSave`, `answerSaveModifier`,
 `endActiveEffect` join `TABLE_RUNNING` with R0; `updateWorldPlayersRollSaves`
-joins `NOT_EXPOSED` with R7 like `updateWorldAutoApplyNpcDamage`. The
+and `updateWorldCriticalDamage` join `NOT_EXPOSED` with R7 like
+`updateWorldAutoApplyNpcDamage` (world setup switches). The
 creature's traits are edited through the existing `updateActorSystemData`
 tool. The rolls being app-only is the existing ADR-051 boundary, named in
-FR-043 (see O4).
+FR-043; both it and the world setup switches are exception kinds
+Constitution VIII names since 1.10.0 (O4).
 
 ## Owner decisions
+
+All four decided on 2026-12-21 (spec Clarifications, Session 2026-12-21).
 
 - **O1 — Natural 20s.** Spec 126 needs critical hits for conditions
   (Paralyzed, Unconscious). Should a natural 20 also be a critical hit for
@@ -479,6 +531,14 @@ FR-043 (see O4).
   *Recommendation*: yes; the pack declares `critical.natural: [20]`, which
   is SRD 5.2.1, and a critical that exists only through conditions would
   surprise everyone at the table.
+  **Decided** (owner, 2026-12-21), wider than asked: "Conditional typically
+  a nat 20 crits but some feats or abilities let you crit on 19 and its up
+  to the dm if its double damage (straight x2) or roll for damage twice".
+  The pack declares the default range (5e natural 20); a creature's
+  features or an ability widen it as data; conditions make hits critical;
+  the damage mode (dice twice by default, or double the total) is a
+  per-world GM setting, app-only and `NOT_EXPOSED` (R2, R7b; FR-007,
+  FR-008).
 - **O2 — Durations that run out.** FR-005 says a duration "MUST end" at its
   turn boundary, while FR-041 makes every outcome on a creature an offer.
   Does a duration's end happen on its own, or is it offered?
@@ -486,6 +546,8 @@ FR-043 (see O4).
   effect named, because the rule's own clock is not an adjudication; a GM
   can reapply. Repeated saves and lost concentration stay offers (FR-012,
   FR-013).
+  **Decided** as recommended: not put to the owner; recorded as the
+  default unless the owner objects (FR-005, R9).
 - **O3 — Ship the SRD's spells and creatures.** SC-002 and SC-003 measure
   shipped content, and today only 16 creatures and no spells ship. Ship all
   SRD 5.2.1 spells (~340) and creatures (~330), generated from the official
@@ -493,6 +555,8 @@ FR-043 (see O4).
   *Recommendation*: yes, generated as in R16; it is CC-BY-4.0 with the
   attribution the manifest already carries, and it gives SC-002/SC-003 an
   honest denominator.
+  **Decided** (owner, 2026-12-21): yes, the whole SRD 5.2.1, as R16
+  (FR-036).
 - **O4 — Constitution VIII's exception list.** VIII allows exceptions only
   for sign-in, account security and secrets, yet `TABLE_RUNNING` (ADR-051:
   assistants never run the table) keeps rolls, saves and offers app-only,
@@ -503,3 +567,6 @@ FR-043 (see O4).
   `NOT_EXPOSED` R7 (`updateWorldAutoApplyNpcDamage` today,
   `updateWorldPlayersRollSaves` here). Spec 126 does not edit the
   constitution itself.
+  **Decided** (owner, 2026-12-21): constitution 1.10.0 amends VIII to name
+  running the table and world setup switches as exception kinds; the plan's
+  violation is dropped.

@@ -14,7 +14,8 @@ spec 046's: the players bound to the token's actor, or a GM.
 | `sceneSaves(sceneId, before)` | world members, redacted per visibility | not exposed (R5, play-time) | saves newest first, as `sceneAttacks` |
 | `ActorConditions.held` | world members | existing | gains `sources: [{ sourceKey, effectName? }]`, `level`, `implied: [conditionId]` |
 | `Offer` | existing | existing | gains `kind` values, `rolledAmount`, `parts`, `conditionId`, `level`, `save { ability, dc, total, outcome, reasons }` |
-| `Attack` | existing | existing | `outcome: CRITICAL`, `reasons` from facets |
+| `Attack` | existing | existing | `outcome: CRITICAL`, `reasons` from facets (why it crit, and the damage mode) |
+| `World.criticalDamage` | world members | `world:read` (on `world`) | `{ mode, isDefault }`, null when the system declares no criticals |
 
 ## Mutations
 
@@ -29,6 +30,7 @@ spec 046's: the players bound to the token's actor, or a GM.
 | `applyActorCondition(actorId, conditionId, level?)` | existing (GM) | existing | `level` for levelled conditions; source `manual` |
 | `clearActorCondition(actorId, conditionId)` | existing | existing | removes the `manual` source only; effect-held sources stay (edge case) |
 | `updateWorldPlayersRollSaves(worldId, enabled)` | GM | `NOT_EXPOSED` R7 | as `updateWorldAutoApplyNpcDamage` |
+| `updateWorldCriticalDamage(worldId, mode: CriticalDamage)` (`ROLL_DICE_TWICE`\|`DOUBLE_TOTAL`\|null = the system's default) | GM | `NOT_EXPOSED` R7 (world setup switch; Constitution VIII 1.10.0) | refused with `NO_CRITICALS` when the world's system declares none; `World.criticalDamage` answers the effective mode and whether it is the default |
 | `setAbilityRules(abilityId, rules: JSON)` / `setItemRules(itemId, rules: JSON)` | who may edit the entry | `items:write` | validated against `RulesBlock` and the system's manifest; answers the entry with its new `rulesStatus` |
 | `setAbilityEffectDamageType(effectId, damageType)` / `setItemEffectDamageType` | as above | `items:write` | type must be declared |
 | `setRulesMark(worldId, entryKind, entryId, note?)` / `clearRulesMark(...)` | GM | `items:write` | emits `RULES_MARK_CHANGED`; never raises a status (FR-032) |
@@ -37,7 +39,7 @@ spec 046's: the players bound to the token's actor, or a GM.
 
 `SAVE_NOT_DECLARED`, `TARGET_LIMIT`, `SAVE_NOT_AWAITING`, `NOT_TARGET_CONTROLLER`,
 `UNKNOWN_DAMAGE_TYPE`, `RULES_INVALID` (with the validation path),
-`EFFECT_ALREADY_ENDED`.
+`EFFECT_ALREADY_ENDED`, `NO_CRITICALS`.
 
 ## Events
 
@@ -59,5 +61,8 @@ TS mirrors beside `ATTACK_MADE_EVENT_CODE` in
 | Edit an entry's save/rules and damage types | ability/item editors' Rules section | `setAbilityRules`, `setItemRules`, `set*EffectDamageType` |
 | Mark "needs a ruling" | status panel's "Needs a ruling" | `setRulesMark` / `clearRulesMark` |
 | Creature resistances | 5e sheet's defences (existing) | `updateActorSystemData` (existing) |
-| Call, roll, answer saves; end effects; take offers | PlayDock save flow, offer prompt | none: `TABLE_RUNNING` (ADR-051; research O4) |
-| Players roll their own saves | Campaign settings | none: R7, as NPC auto-apply |
+| Call, roll, answer saves; end effects; take offers | PlayDock save flow, offer prompt | none: `TABLE_RUNNING` (ADR-051; Constitution VIII 1.10.0, running the table) |
+| Players roll their own saves | Campaign settings | none: `NOT_EXPOSED` R7 (world setup switch, VIII 1.10.0) |
+| Critical damage mode | Campaign settings | read `World.criticalDamage`; write none: `NOT_EXPOSED` R7 (world setup switch, VIII 1.10.0) |
+| A creature's widened critical range | 5e sheet (`trait_data.critical_range`) | `updateActorSystemData` (existing) |
+| An ability's or item's widened critical range | ability/item editors' Rules section | `setAbilityRules`, `setItemRules` |

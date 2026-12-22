@@ -17,7 +17,10 @@ derived status with a coverage view and a test-suite gate.
   server's attack, save and check paths; every shaped roll records the
   condition as a facet. Conditions gain sources (manual or an active
   effect) and levels; implied conditions are derived. Critical hits become
-  a declared combat rule (needed for "hits within 5 feet crit").
+  a declared combat rule (owner decision O1): the pack's default range
+  (5e natural 20), widened by data on a creature or an ability, made by
+  conditions, with the damage mode (dice twice by default, or double the
+  total) a per-world GM setting, `worlds.critical_damage`.
 - **Saves (US2)**: abilities and items gain a typed `rules` block (save,
   outcomes, repeat, concentration, duration). `callForSave` resolves every
   target's save on the server beside attacks and offers outcomes through
@@ -38,7 +41,7 @@ derived status with a coverage view and a test-suite gate.
   `marketing/rules-coverage.json`.
 
 Details and alternatives: [research.md](research.md) R1–R20; owner
-decisions O1–O4 at its end.
+decisions O1–O4 at its end, all decided 2026-12-21.
 
 ## Technical Context
 
@@ -72,8 +75,8 @@ web units; the coverage gate test in the 5e pack crate
 event payloads; telemetry by fixed labels only (VII); generated SRD
 content only from the official PDF (`docs/source_guidelines.md`)
 
-**Scale/Scope**: 15 conditions; ~340 SRD spells and ~330 SRD creatures if
-O3 is accepted (16 creatures today); 4 kinds of entry in coverage; 3 new
+**Scale/Scope**: 15 conditions; all SRD 5.2.1 spells (~340) and creatures
+(~330), generated (O3, decided; 16 creatures today); 4 kinds of entry in coverage; 3 new
 event codes; 3 telemetry instruments
 
 ## Constitution Check
@@ -89,11 +92,12 @@ event codes; 3 telemetry instruments
 | V. Verify before claiming done | Native `cargo check` for server/rules, wasm32 check for rules/content/combat, `tsc` for web; UI in a dev instance | ✓ |
 | VI. Every feature proven by its own slice | New slice **`rules`** (`pnpm e2e:rules`): own prefix `rules-` (`rules-conditions`, `rules-saves`, `rules-resistances`, `rules-coverage`); neighbours `combat-attack.spec.ts` (attacks shaped by conditions), `combat-hit-points.spec.ts` (offers applied), `combat-turn-order.spec.ts` (end-of-turn saves), `system-conditions.spec.ts` (condition rows and markers), `book-import-review.spec.ts` (statuses in review), `genie-conditions.spec.ts` (another system unchanged). No standalone half: every behaviour crosses the server; the pure rules are proven stack-free by `cargo test -p thunderforge-rules`. The migrations touch existing tables (`world_actor_conditions` PK, `world_offers`), so the batch-end gate adds the `combat` and `game-systems` slices; not the full suite | ✓ |
 | VII. Telemetry on, anonymous | `thunderforge.saves`, `thunderforge.offers`, `thunderforge.rules_coverage` with fixed values of allowed labels; no ids, names or roll values | ✓ |
-| VIII. Assistants and the app do the same | Reads, entry rules edits and GM marks are tools; rolling, saves, offers and effects stay `TABLE_RUNNING` (ADR-051), and `updateWorldPlayersRollSaves` sits with `updateWorldAutoApplyNpcDamage` under R7 — both pre-existing exception classes the constitution's list does not name (research O4) | ⚠ justified, owner decision O4 |
+| VIII. Assistants and the app do the same (constitution 1.10.0) | Reads, entry rules edits (including an ability's widened critical range) and GM marks are tools; rolling, saves, offers and effects stay `TABLE_RUNNING` (ADR-051) — VIII's "running the table" exception; `updateWorldPlayersRollSaves` and `updateWorldCriticalDamage` sit with `updateWorldAutoApplyNpcDamage` under `NOT_EXPOSED` R7 — VIII's "world setup switches" exception; each named in FR-043 | ✓ (amended 2026-12-21, O4) |
 
 **Post-design re-check**: unchanged. The design adds no pack code, no
-client authority and no second listener; the only open point is O4,
-recorded in Complexity Tracking.
+client authority and no second listener. O4 was resolved by the
+constitution 1.10.0 amendment, so VIII no longer needs a Complexity
+Tracking row.
 
 ## Project Structure
 
@@ -183,4 +187,3 @@ gains `e2e:rules` and `e2e:rules:integration`.
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
 | A new crate, `thunderforge-rules` | Status must be computed identically in the browser (import review, FR-035), the server and the 5e coverage test; condition and trait evaluation are shared by attack and save paths | Putting it in `thunderforge-combat` would make `thunderforge-content` (the importer) depend on the whole combat crate |
-| Rolls, saves and offers kept off the assistant surface (VIII) | ADR-051: assistants never run the table; FR-043 names it | Exposing them would let an assistant adjudicate; the constitution amendment is the owner's (O4) |

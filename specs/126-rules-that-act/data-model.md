@@ -33,7 +33,7 @@ unless it is an append-only record that names its actor in another column.
 
 | Field | Type | Notes |
 |---|---|---|
-| `critical` | `{ natural: [u8], damage: "double_dice" }?` | R2 |
+| `critical` | `{ natural: [u8], rangeFrom?: field path, damage: "roll_dice_twice"\|"double_total" }?` | R2 (O1): `natural` the default faces; `rangeFrom` the actor field holding the lowest natural roll that crits; `damage` the default mode a world may override (R7b) |
 | `advantage` | `"cancel"`? | R3; absent = attacker's choice only |
 | `saves` | `{ checks: {ability → check id}, dcFrom: field path, modifiersFrom?: field path, concentration?: { ability, dc: { base, halfDamage, max } } }?` | R6, R9; check ids exist |
 | `damageTraits` | `{ resistances, vulnerabilities, immunities, conditionImmunities: field path; rounding: "down"|"up"; order: [step] }?` | R10; field paths exist in `data_types` |
@@ -45,7 +45,7 @@ Slots: `{ability}`, `{dc}`, `{condition}`, `{damageType}`, `{damageTypes}`, `{di
 
 ### 5e values (FR-006)
 
-`packs/systems/dnd5e/system.json` gets effects for all 15 conditions per SRD 5.2.1, `levels` on Exhaustion (`max: 6`, `penalty perLevel: 2` on d20 tests, `speed minusPerLevel: 5`), `combat.critical`, `combat.advantage: "cancel"`, `combat.saves` (`saveStrength` … `saveCharisma`, `spell_data.spell_save_dc`, concentration Constitution DC max(10, half damage) ≤ 30), `combat.damageTraits` (`trait_data.*`, rounding down, order half → resistance → vulnerability) and `rulesPhrases` for the save and trait sentences SRD 5.2.1 uses. The full table is [contracts/pack-manifest.md](contracts/pack-manifest.md).
+`packs/systems/dnd5e/system.json` gets effects for all 15 conditions per SRD 5.2.1, `levels` on Exhaustion (`max: 6`, `penalty perLevel: 2` on d20 tests, `speed minusPerLevel: 5`), `combat.critical` (`natural: [20]`, `rangeFrom: "trait_data.critical_range"`, `damage: "roll_dice_twice"`; `trait_data` gains `critical_range` (integer 2–20, optional) and `critical_range_source` (text, optional) in `data_types`), `combat.advantage: "cancel"`, `combat.saves` (`saveStrength` … `saveCharisma`, `spell_data.spell_save_dc`, concentration Constitution DC max(10, half damage) ≤ 30), `combat.damageTraits` (`trait_data.*`, rounding down, order half → resistance → vulnerability) and `rulesPhrases` for the save and trait sentences SRD 5.2.1 uses. The full table is [contracts/pack-manifest.md](contracts/pack-manifest.md).
 
 ## Entry data
 
@@ -58,6 +58,7 @@ Slots: `{ability}`, `{dc}`, `{condition}`, `{damageType}`, `{damageTypes}`, `{di
 | `concentration` | `bool` | default false |
 | `duration` | `{ rounds } \| { until: end_of_next_turn\|start_of_next_turn } \| { minutes }?` | |
 | `parts` | `[{ text, expressedBy: PartRef?, guessed: bool, missingKind?: MissingKind }]` | R12; covers the whole rule text in order |
+| `critical` | `{ from: u8, source?: text }?` | R2 (O1): widens the critical range for this ability's or item's own attacks (e.g. `from: 19`); `from` within the attack die's faces; never narrows |
 
 `Outcome`: `{ damage: full|half|none, conditions: [condition id], ruling?: text }`.
 `MissingKind`: `save_with_condition`, `area`, `difficult_terrain`, `forced_movement`, `summon`, `healing_rider`, `sight_rule`, `other`.
@@ -139,10 +140,15 @@ State: `awaiting_roll` / `needs_modifier` → `rolled` (via `rollSave` /
 ### worlds
 
 `players_roll_saves BOOLEAN NOT NULL DEFAULT false` (R7).
+`critical_damage TEXT NULL CHECK (critical_damage IN ('roll_dice_twice','double_total'))`
+(R7b, O1): null = the pack's `combat.critical.damage`. Both are world setup
+switches: GM-only, app-only, `NOT_EXPOSED`.
 
 ### world_attacks
 
-`outcome` check gains `critical`; new flags (text values in `flags`):
+`outcome` check gains `critical`; facets say why (`critical:natural:<face>`,
+`critical:range:<from>:<actor|ability|item>`, `condition:<id>:crit_on_hit`)
+and how damage was computed (`critical_damage:<mode>`); new flags (text values in `flags`):
 `condition_forbids_action`, `condition_forbids_reaction`,
 `condition_forbids_movement`, `distance_declared`, `distance_unknown`.
 
