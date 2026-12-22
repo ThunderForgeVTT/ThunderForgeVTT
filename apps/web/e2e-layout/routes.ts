@@ -274,6 +274,9 @@ export const ROUTES: RouteEntry[] = [
       "The play screen is the engine's board with chrome over it; it waits on spec 104's engine phase (R7: full tier only, canvas ignored), not yet wired.",
   },
   player("/join/:code", false, "/join/layout-fit-code"),
+  // Spec 123: a Discord invite's link (any token: an unknown one is refused
+  // on the page, which is what is measured).
+  player("/join/discord/:token", false, "/join/discord/layout-fit-token"),
 ];
 
 export const covered = (): CoveredRoute[] =>
