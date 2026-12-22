@@ -9341,6 +9341,7 @@ dependencies = [
  "serde_json",
  "thunderforge-canvas-core",
  "thunderforge-dice",
+ "thunderforge-rules",
  "wasm-bindgen",
 ]
 
@@ -9558,6 +9559,7 @@ dependencies = [
  "serde_json",
  "thunderforge-canvas-core",
  "thunderforge-combat",
+ "thunderforge-rules",
  "thunderforge-system-dnd5e",
 ]
 

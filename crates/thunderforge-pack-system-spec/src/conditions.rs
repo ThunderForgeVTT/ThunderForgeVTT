@@ -18,6 +18,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use thunderforge_rules::manifest::{ConditionEffects, ConditionLevels};
 
 /// One state a character may be in.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Eq)]
@@ -32,6 +33,12 @@ pub struct SystemCondition {
     pub description: Option<String>,
     /// What the board draws on the character's token.
     pub marker: ConditionMarker,
+    /// What the condition does (spec 126 R1). Absent: a label, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<ConditionEffects>,
+    /// Levels, for a condition applied again to deepen it (spec 126 R4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub levels: Option<ConditionLevels>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]

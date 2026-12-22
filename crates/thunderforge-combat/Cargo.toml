@@ -26,7 +26,7 @@ graphql = ["dep:async-graphql"]
 schema = ["dep:schemars"]
 # The browser façade, as `thunderforge-pdf` has it. Off by default so the
 # server does not carry `wasm-bindgen` for a target it never builds.
-wasm = ["dep:wasm-bindgen"]
+wasm = ["dep:wasm-bindgen", "thunderforge-rules/wasm"]
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
@@ -34,6 +34,7 @@ serde_json = "1.0.151"
 rand_core = "0.10"
 thunderforge-canvas-core = { path = "../thunderforge-canvas-core", default-features = false }
 thunderforge-dice = { path = "../thunderforge-dice" }
+thunderforge-rules = { path = "../thunderforge-rules" }
 async-graphql = { version = "7.2.1", optional = true, default-features = false }
 schemars = { version = "1.2.2", features = ["derive"], optional = true }
 wasm-bindgen = { version = "0.2.127", optional = true }

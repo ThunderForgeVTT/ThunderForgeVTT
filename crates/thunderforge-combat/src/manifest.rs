@@ -40,6 +40,20 @@ pub struct SystemCombat {
     /// Where a creature's legendary actions per round are stored.
     #[serde(default)]
     pub legendary: Option<SystemFieldRef>,
+    /// What a critical hit is (spec 126 R2, owner decision O1). Absent: the
+    /// system has no critical hits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub critical: Option<thunderforge_rules::manifest::CombatCritical>,
+    /// How advantage and disadvantage combine (spec 126 R3). Absent: the
+    /// attacker's own choice only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advantage: Option<thunderforge_rules::manifest::AdvantageRule>,
+    /// How saves are rolled (spec 126 R6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saves: Option<thunderforge_rules::manifest::CombatSaves>,
+    /// Where damage traits are read and how they adjust damage (spec 126 R10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_traits: Option<thunderforge_rules::manifest::DamageTraitsRule>,
 }
 
 /// Where a creature's hit points live.

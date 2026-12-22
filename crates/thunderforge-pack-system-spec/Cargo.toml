@@ -17,3 +17,4 @@ schemars = { version = "1.2.2", features = ["derive"] }
 jsonschema = "0.52.0"
 thunderforge-canvas-core = { path = "../thunderforge-canvas-core" }
 thunderforge-combat = { path = "../thunderforge-combat", features = ["schema"] }
+thunderforge-rules = { path = "../thunderforge-rules" }

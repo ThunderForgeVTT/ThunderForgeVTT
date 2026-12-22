@@ -143,6 +143,11 @@ pub struct SystemManifest {
     /// Absent means items, boons and written rewards only; see `rewards.rs`.
     #[serde(default)]
     pub rewards: Option<rewards::SystemRewards>,
+
+    /// The sentence forms the book reader turns into rules data (spec 126
+    /// R17). Absent: imported rule text is kept as text and needs a ruling.
+    #[serde(default)]
+    pub rules_phrases: Option<Vec<thunderforge_rules::manifest::RulesPhrase>>,
 }
 
 /// A system's `vision` block, mirroring
@@ -298,7 +303,15 @@ pub fn validate_system_manifest(json_string: &str) -> Result<(), String> {
     settings::validate_settings_content(&instance)?;
     conditions::validate_conditions_content(&instance)?;
     rewards::validate_rewards_content(&instance)?;
-    content_patterns::validate_content_patterns(&instance)
+    content_patterns::validate_content_patterns(&instance)?;
+    // Spec 126 V1–V9: every effect, critical, save and phrase points at
+    // something this manifest declares.
+    let rules = thunderforge_rules::manifest::validate_rules_content(&instance);
+    if rules.is_empty() {
+        Ok(())
+    } else {
+        Err(rules.join("\n"))
+    }
 }
 
 /// Spec 045: a `vision` block that is present must be usable.
