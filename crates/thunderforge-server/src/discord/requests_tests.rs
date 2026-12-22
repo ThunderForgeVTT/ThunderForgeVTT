@@ -85,7 +85,7 @@ async fn every_request_is_refused_while_the_flag_is_off_and_the_companion_is_tol
 }
 
 #[tokio::test]
-async fn unknown_malformed_and_unhandled_kinds_are_refused() {
+async fn unknown_and_malformed_kinds_are_refused() {
     let state = test_app_state();
     for (kind, body, expected) in [
         ("summon_dragon", json!({}), RefusalReason::UnknownKind),
@@ -94,12 +94,8 @@ async fn unknown_malformed_and_unhandled_kinds_are_refused() {
             json!({"no_expression": true}),
             RefusalReason::Invalid,
         ),
-        // A kind a later phase decides: refused, not left pending.
-        (
-            "invite",
-            json!({"member_discord_user_id": "42"}),
-            RefusalReason::NotYetAvailable,
-        ),
+        // Every kind this build names now has its handler (US4, US5 and US7
+        // joined), so no kind is left to be refused as not yet available.
     ] {
         let id = ask(kind, body).await;
         assert_eq!(
