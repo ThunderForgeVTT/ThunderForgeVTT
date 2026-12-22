@@ -68,7 +68,7 @@ pub fn entries(lines: &[SourceLine], pattern: &Pattern) -> Vec<Entry> {
             .get(position_in_list + 1)
             .map(|next| {
                 name_index(lines, *next, lookback, next_floor, prefer, position)
-                    .map_or(*next, |(i, _)| i)
+                    .map_or(*next, |(i, _)| first_of_repeats(lines, i, next_floor))
             })
             .unwrap_or(lines.len());
         let (starts_at, named) =
@@ -90,6 +90,16 @@ pub fn entries(lines: &[SourceLine], pattern: &Pattern) -> Vec<Entry> {
         }
     }
     out
+}
+
+/// A book that prints a name twice (a shadow layer under the heading) gives
+/// identical lines in a row; the next entry starts at the first of them, so
+/// the entry before never ends with that name.
+fn first_of_repeats(lines: &[SourceLine], mut at: usize, floor: usize) -> usize {
+    while at > floor && lines[at - 1].text.trim() == lines[at].text.trim() {
+        at -= 1;
+    }
+    at
 }
 
 /// Walk from an anchor to the entry's name.

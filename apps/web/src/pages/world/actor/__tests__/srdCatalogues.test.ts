@@ -21,7 +21,16 @@ describe("the SRD catalogues a pack ships", () => {
       trait_data: { notes: "kept" },
     })!;
     expect(plan.attacks).toEqual([]);
-    expect(plan.slots.ability_data).toEqual({ strength: 10, armor_class: 13 });
+    // The six scores as printed (STR 10 … CHA 7), and the armour class.
+    expect(plan.slots.ability_data).toEqual({
+      strength: 10,
+      dexterity: 17,
+      constitution: 16,
+      intelligence: 6,
+      wisdom: 10,
+      charisma: 7,
+      armor_class: 13,
+    });
     expect(plan.slots.resource_data).toMatchObject({
       max_hp: 93,
       current_hp: 93,
@@ -37,6 +46,16 @@ describe("the SRD catalogues a pack ships", () => {
       immunities: ["fire", "poison"],
     });
     expect(plan.slots.trait_data?.condition_immunities).toContain("poisoned");
+  });
+
+  it("writes no ability scores where the book's text lost one", async () => {
+    // The Raven's DEX prints as "DEX +2 +2": the score itself is not in the
+    // text, and a modifier does not say which of two scores it came from.
+    const catalogue = (await loadStatBlockCatalogue("dnd5e"))!;
+    const raven = catalogue.creatures.find((c) => c.name === "Raven")!;
+    const plan = catalogue.plan(raven.id, null)!;
+    expect(plan.slots.ability_data).toBeUndefined();
+    expect(plan.slots.resource_data).toMatchObject({ max_hp: 2 });
   });
 
   it("puts a curated block's traits on the sheet too", () => {

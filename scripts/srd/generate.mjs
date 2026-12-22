@@ -77,7 +77,10 @@ const named = (name) => {
   if (flat.length < 4 || flat !== flat.toUpperCase()) return flat;
   return flat
     .toLowerCase()
-    .replace(/(^|[\s/-])(\p{L})/gu, (_, at, letter) => at + letter.toUpperCase());
+    .replace(
+      /(^|[\s/-])(\p{L})/gu,
+      (_, at, letter) => at + letter.toUpperCase(),
+    );
 };
 const valueOf = (entry, key) => {
   const v = entry.values[key];
@@ -167,6 +170,37 @@ const isStatBlock = ({ entry }) => {
   return all;
 };
 
+// The six scores as the block prints them: `STR 10 +0 +0`, sometimes
+// letter-spaced (`S TR21`) or in mixed case (`Con22`). Written only when all
+// six were printed: a text layer that lost a score (`DEX +2 +2`) leaves the
+// modifier, which cannot say which of two scores it came from.
+const ABILITIES = {
+  STR: "strength",
+  DEX: "dexterity",
+  CON: "constitution",
+  INT: "intelligence",
+  WIS: "wisdom",
+  CHA: "charisma",
+};
+const SCORE =
+  /\b(S ?T ?R|D ?E ?X|C ?O ?N|I ?N ?T|W ?I ?S|C ?H ?A)\s*(\d{1,2})\s+[+−-]\d+\s+[+−-]\d+/gi;
+const unreadScores = [];
+function scoresOf(name, text) {
+  const scores = {};
+  for (const [, label, score] of text.matchAll(SCORE)) {
+    const key = ABILITIES[label.replace(/ /g, "").toUpperCase()];
+    if (key in scores) return unread();
+    scores[key] = Number(score);
+  }
+  return Object.keys(scores).length === 6
+    ? { abilityScores: scores }
+    : unread();
+  function unread() {
+    unreadScores.push(name);
+    return {};
+  }
+}
+
 const creatures = unique(
   read.entries
     .filter(({ entry }) => entry.kind === "creature")
@@ -179,6 +213,7 @@ const creatures = unique(
       hitPoints: valueOf(entry, "hitPoints"),
       speed: valueOf(entry, "speed"),
       challenge: valueOf(entry, "challenge"),
+      ...scoresOf(named(entry.name), entry.text ?? ""),
       ...traitsOf(traits),
       text: entry.text,
       rules,
@@ -217,6 +252,9 @@ console.error(
 );
 console.error(
   `not stat blocks (no AC, HP and CR): ${notStatBlocks.join(" | ") || "none"}`,
+);
+console.error(
+  `ability scores not all printed (none written): ${unreadScores.join(" | ") || "none"}`,
 );
 console.error(
   `${spells.length} spells, ${creatures.length} creatures; stat blocks without a generated match: ${missing.join(", ") || "none"}`,

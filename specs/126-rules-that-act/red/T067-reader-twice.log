@@ -1,0 +1,11 @@
+# Spec 126 T067 follow-up: a name printed twice stays with its own entry (red, before the fix)
+# cargo test -p thunderforge-content --lib anchored
+test anchored_tests::a_name_printed_twice_stays_with_its_own_entry ... FAILED
+thread 'anchored_tests::a_name_printed_twice_stays_with_its_own_entry' (3127625) panicked at crates/thunderforge-content/src/anchored_tests.rs:600:5:
+  left: Some("Burn. Fire damage. Fire Giant")
+ right: Some("Burn. Fire damage.")
+test result: FAILED. 22 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p thunderforge-content --lib`
+exit=0
+
+[exited with code 0]

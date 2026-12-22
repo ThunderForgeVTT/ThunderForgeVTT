@@ -13,7 +13,8 @@
  *
  * | Printed                         | Stored                                       |
  * |---------------------------------|----------------------------------------------|
- * | AC 13                           | `ability_data.armor_class`                   |
+ * | STR 10 … CHA 7, all six printed | `ability_data.strength` … `charisma`         |
+ * | AC 13                           | `ability_data.armor_class`, beside the scores |
  * | HP 93 (11d10 + 33)              | `resource_data.max_hp`, `current_hp`; `hit_dice` |
  * | CR 5 (XP 1,800; PB +3)          | `trait_data.challenge` = `"5"`               |
  * | Large Elemental                 | `trait_data.size`, `creature_type`           |
@@ -21,9 +22,11 @@
  * | Resistances, Immunities, …      | `trait_data.resistances`, `vulnerabilities`, `immunities`, `condition_immunities` |
  * | everything else                 | `trait_data.traits`: the printed text, for the Game Master |
  *
- * Ability scores and attacks are not read from the block yet, so they are
- * not written: the sheet keeps what it has, and the attacks stay text a
- * Game Master reads. A curated block in `stat-blocks.json` is always
+ * A sheet's ability data needs all six scores, so a creature whose text
+ * lost one (17 of them: `DEX +2 +2`) writes no ability data at all, armour
+ * class included, unless the actor already has scores to put it beside.
+ * Attacks are not read from the block yet: they stay text a Game Master
+ * reads. A curated block in `stat-blocks.json` is always
  * preferred where one exists.
  */
 
@@ -47,6 +50,8 @@ export interface SrdCreature {
   immunities: string[];
   conditionImmunities: string[];
   unreadTraits?: string[];
+  /** All six, as printed; absent when the text lost one. */
+  abilityScores?: Record<string, number>;
   text: string;
 }
 
@@ -116,11 +121,19 @@ export function slotsFor(
     ?.replace(/\s+/g, "");
   const challenge = /^\s*([\d/]+)/.exec(creature.challenge ?? "")?.[1];
   const [size, type] = descriptorOf(creature).toLowerCase().split(" ");
+  const scores = creature.abilityScores ?? null;
+  const abilities =
+    scores || current?.ability_data
+      ? {
+          ability_data: {
+            ...(current?.ability_data ?? {}),
+            ...(scores ?? {}),
+            ...(ac === null ? {} : { armor_class: ac }),
+          },
+        }
+      : {};
   return {
-    ability_data: {
-      ...(current?.ability_data ?? {}),
-      ...(ac === null ? {} : { armor_class: ac }),
-    },
+    ...abilities,
     resource_data: {
       ...(current?.resource_data ?? {}),
       ...(hp === null ? {} : { max_hp: hp, current_hp: hp, temporary_hp: 0 }),

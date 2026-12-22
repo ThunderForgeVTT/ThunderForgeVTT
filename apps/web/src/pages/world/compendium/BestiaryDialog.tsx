@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { freshSeed, HeroPreview } from "@thunderforge/hero-builder";
 import {
   BESTIARY,
@@ -172,11 +172,17 @@ export default function BestiaryDialog({
   const [creating, setCreating] = useState(false);
   const [problems, setProblems] = useState<string[] | null>(null);
   const [catalogue, setCatalogue] = useState<StatBlockCatalogue | null>(null);
+  // The load itself, so Create can wait for a catalogue still on its way: a
+  // drawn creature can be picked and created before it arrives.
+  const loading = useRef<Promise<StatBlockCatalogue | null>>(
+    Promise.resolve(null),
+  );
 
   useEffect(() => {
     if (!open) return;
     let live = true;
-    void loadStatBlockCatalogue(gameSystemId).then((loaded) => {
+    loading.current = loadStatBlockCatalogue(gameSystemId);
+    void loading.current.then((loaded) => {
       if (live) setCatalogue(loaded);
     });
     return () => {
@@ -232,6 +238,10 @@ export default function BestiaryDialog({
     setProblems(null);
     const made: BestiaryMonster[] = [];
     const complaints: string[] = [];
+    const loaded = catalogue ?? (await loading.current);
+    const fromCatalogue = curated
+      ? null
+      : (extra ?? catalogueNamed(loaded, entry.source.name));
     try {
       for (const spec of specs) {
         let actor: WorldActorRecord;
@@ -263,7 +273,9 @@ export default function BestiaryDialog({
         const statBlock = await writeStatBlock(
           actor,
           slug,
-          generated && catalogue ? { catalogue, id: generated.id } : null,
+          fromCatalogue && loaded
+            ? { catalogue: loaded, id: fromCatalogue.id }
+            : null,
         );
         for (const complaint of statBlock.complaints) {
           complaints.push(`${spec.name}: ${complaint}`);

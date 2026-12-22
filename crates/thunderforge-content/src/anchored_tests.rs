@@ -578,3 +578,25 @@ fn a_bare_label_takes_a_short_value_but_never_a_sentence() {
     assert_eq!(found[0].values["vulnerabilities"].text(), Some("Fire"));
     assert_eq!(found[1].values["vulnerabilities"].text(), None);
 }
+
+/// A book that prints a name twice (a shadow layer over the heading) gives
+/// two identical lines. The entry before it ends above both, so it never
+/// carries the next creature's name as its last words.
+#[test]
+fn a_name_printed_twice_stays_with_its_own_entry() {
+    let mut p = pattern();
+    p.name.prefer = Some(NamePreference::Nearest);
+    let lines = vec![
+        line("Fire Elemental", 14.0, true),
+        line("Armor Class 13", 9.0, false),
+        line("Burn. Fire damage.", 9.0, false),
+        line("Fire Giant", 14.0, true),
+        line("Fire Giant", 14.0, true),
+        line("Armor Class 18", 9.0, false),
+    ];
+    let found = entries(&lines, &p);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].name, "Fire Elemental");
+    assert_eq!(found[0].text.as_deref(), Some("Burn. Fire damage."));
+    assert_eq!(found[1].name, "Fire Giant");
+}

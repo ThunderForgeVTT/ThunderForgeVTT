@@ -1,0 +1,12 @@
+# Spec 126 T076/T080 follow-up: generated creatures carry their printed ability scores (red, before the fix)
+# The e2e (rules-resistances) found the server refusing a catalogue creature's sheet:
+#   'ability_data.strength: must be an integer' - the 5e sheet needs all six scores.
+# npx vitest run src/pages/world/actor/__tests__/srdCatalogues.test.ts
+     × writes a generated creature's numbers and traits, and no guess 7ms
+     × writes no ability scores where the book's text lost one 1ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/pages/world/actor/__tests__/srdCatalogues.test.ts > the SRD catalogues a pack ships > writes a generated creature's numbers and traits, and no guess
+AssertionError: expected { strength: 10, armor_class: 13 } to deeply equal { strength: 10, dexterity: 17, …(5) }
+ FAIL  src/pages/world/actor/__tests__/srdCatalogues.test.ts > the SRD catalogues a pack ships > writes no ability scores where the book's text lost one
+AssertionError: expected { armor_class: 12 } to be undefined
+      Tests  2 failed | 3 passed (5)
