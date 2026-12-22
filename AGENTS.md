@@ -374,6 +374,14 @@ it is a wake, never a delivery guarantee: the cursor poll is what makes every
 event arrive. A listener that cannot connect logs once and the server keeps
 delivering on the timer. Do not add a second listener beside it.
 
+The same connection also listens on `discord_requests` (spec 123): the
+Discord companion notifies it when it writes a request, and the wake goes to
+the request adjudicator (`discord::requests`) instead of the delivery loop,
+which has its own one-second poll as the net. A further channel is another
+`listen` on this connection, never a second listener. The companion is a
+separate process with its own single listener, on `discord_outcomes` and
+`discord_posts`.
+
 ##### 2. Respect 8KB Payload Limit
 
 PostgreSQL restricts NOTIFY payloads to 8,000 bytes. Send only the ID:

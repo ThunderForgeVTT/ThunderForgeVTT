@@ -226,9 +226,43 @@ Where this lives:
   `crates/thunderforge-server/src/graphql/mcp_surface_tests.rs` and, for the schema merged
   with packs, `apps/thunderforge/src/mcp_surface_tests.rs`.
 - Tool count: `apps/thunderforge/src/mcp_mount.rs`,
-  `the_merged_schema_makes_the_read_tools` asserts 173 tools: the two adopt decisions
-  on staged content are tools (spec 121 US7), declining and revisiting are not; and
-  `rollBackActor` is a tool (spec 121 T039).
+  `the_merged_schema_makes_the_read_tools` asserts 181 tools: the two adopt decisions
+  on staged content are tools (spec 121 US7), declining and revisiting are not;
+  `rollBackActor` is a tool (spec 121 T039); and spec 123's eight Discord tools (below).
+
+### Spec 123: a world's connections to Discord
+
+Two scopes of their own, because they reach beyond the world, to a Discord server
+and channel: `connections:read` (`worldDiscordConnection`) and `connections:write`
+(`registerDiscordServer`, `unregisterDiscordServer`, `startWorldSession`,
+`endWorldSession`, `setDiscordPostChoices`, `postRecapToDiscord`,
+`setDiscordRoleLossChoice`). The named exceptions, each in its table with its
+reason:
+
+- `GAME_MASTER_ONLY` (`mcp/reach.rs`): all eight. A Trusted Player's assistant, or a
+  Game Master's character connection, is refused; the refusal names what was asked.
+- `WRITES_UNTAGGED` (`mcp_surface_tables.rs`): the seven writes. A registration, a
+  session's start or end, a post choice, a recap posted as it stands and the
+  role-loss choice are not content, so nothing is marked AI-assisted.
+- `NOT_WORLD_SCOPED` (`play_pause_surface_tables.rs`): the same writes, and the
+  invite and role-limit mutations, are the Game Master's setup and stay allowed in a
+  paused world; `joinWithDiscordInvite` refuses a paused world in its own joining
+  transaction.
+- `NOT_EXPOSED` and `ACCOUNT_AND_ADMIN`: a person's own Discord link
+  (`myDiscordLink`, `unlinkDiscord`), the companion's operator card
+  (`discordCompanion`), and invites and role limits (`sendDiscordInvite`,
+  `revokeDiscordInvite`, `joinWithDiscordInvite`, `discordInvites`,
+  `discordGuildMembers`, `discordInvite`, `discordRoleLimits`, `setDiscordRoleLimit`,
+  `clearDiscordRoleLimit`, `dismissDiscordRoleLoss`): account and membership
+  administration, never a tool. The session and post reads (`worldSession`,
+  `worldPostsToDiscord`) are not offered yet.
+- `BRANCH_SITES` (`mcp/branch_sites.rs`): `graphql/mutations_roll.rs` labels a roll made through an
+  assistant as from the assistant, so a Discord channel can say where it came from.
+  Attribution only.
+
+Requests from Discord itself are not MCP calls: the companion writes them to
+Postgres and the server decides them with the linked person's identity through the
+same functions the app uses (`discord::requests`).
 
 ## 4. A tool call
 

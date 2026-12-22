@@ -8,6 +8,10 @@ import {
 } from "@/api/discord";
 import { SectionSettings } from "./SectionSettings";
 
+/** How to run the companion, and what the GM, players and server admins do. */
+export const GUIDE_URL =
+  "https://github.com/ThunderForgeVTT/ThunderForgeVTT/blob/main/docs/guides/discord-companion.md";
+
 const dateTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
@@ -138,6 +142,17 @@ export function DiscordSection() {
             ) : null}
           </>
         )}
+        <p className="text-sm">
+          <a
+            className="underline"
+            href={GUIDE_URL}
+            target="_blank"
+            rel="noreferrer"
+            data-testid="admin-discord-guide"
+          >
+            Setting up the Discord companion
+          </a>
+        </p>
       </Card>
       <Card surface="parchment" className="grid gap-4 p-6">
         <SectionSettings
