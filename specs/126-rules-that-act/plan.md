@@ -133,10 +133,10 @@ crates/thunderforge-pack-system-spec/src/     # re-export + validate_rules_conte
 crates/thunderforge-combat/src/               # critical, per-part damage
 crates/thunderforge-content/src/phrases.rs    # rulesPhrases reader
 crates/thunderforge-server/
-├── migrations/202612241000000000_condition_sources.{up,down}.sql
-├── migrations/202612241000010000_entry_rules.{up,down}.sql
-├── migrations/202612241000020000_saves_and_effects.{up,down}.sql
-├── migrations/202612241000030000_rules_marks.{up,down}.sql
+├── migrations/202612261000000000_condition_sources.{up,down}.sql
+├── migrations/202612261000010000_entry_rules.{up,down}.sql
+├── migrations/202612261000020000_saves_and_effects.{up,down}.sql
+├── migrations/202612261000030000_rules_marks.{up,down}.sql
 ├── src/actor_conditions.rs                   # sources, levels, effective set
 ├── src/combat/attack_pg.rs, attack_hit.rs    # conditions, criticals, typed parts, traits
 ├── src/combat/save.rs, save_pg.rs            # NEW callForSave / rollSave

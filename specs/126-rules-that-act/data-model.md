@@ -63,7 +63,7 @@ Slots: `{ability}`, `{dc}`, `{condition}`, `{damageType}`, `{damageTypes}`, `{di
 `Outcome`: `{ damage: full|half|none, conditions: [condition id], ruling?: text }`.
 `MissingKind`: `save_with_condition`, `area`, `difficult_terrain`, `forced_movement`, `summon`, `healing_rider`, `sight_rule`, `other`.
 
-### Columns added (migration `202612241000010000_entry_rules`)
+### Columns added (migration `202612261000010000_entry_rules`)
 
 | Table | Column | Type |
 |---|---|---|
@@ -75,7 +75,7 @@ Slots: `{ability}`, `{dc}`, `{condition}`, `{damageType}`, `{damageTypes}`, `{di
 
 ## Creatures
 
-### world_actor_conditions (migration `202612241000000000_condition_sources`)
+### world_actor_conditions (migration `202612261000000000_condition_sources`)
 
 | Column | Change |
 |---|---|
@@ -90,7 +90,7 @@ Level = max over rows for that condition.
 Damage traits are read from the fields `combat.damageTraits` names (5e
 `trait_data.*`, already declared and filled by sheet import); no column.
 
-## Play records (migration `202612241000020000_saves_and_effects`)
+## Play records (migration `202612261000020000_saves_and_effects`)
 
 ### world_active_effects
 
@@ -170,7 +170,7 @@ Taking `condition` inserts a `world_actor_conditions` row with
 `condition_end` deletes that row; taking `effect_end` ends the effect (R9).
 `applied` (auto-apply) behaves the same. Status transitions are spec 046's.
 
-## GM marks (migration `202612241000030000_rules_marks`)
+## GM marks (migration `202612261000030000_rules_marks`)
 
 ### world_rules_marks
 

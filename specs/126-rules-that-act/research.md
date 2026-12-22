@@ -485,14 +485,16 @@ names are what the tasks fix.
 ### R19 — Migrations
 
 Every name is later than `202612231100000000_picture_reports` and unique
-across local branches (checked 2026-12-21; re-checked at T001):
+across local branches (checked 2026-12-21; re-checked at T001, which moved
+them from `20261224…` to `20261226…` so they also sort after spec 125's
+planned `202612251000000000_connection_sharing`):
 
 | Migration | Contents |
 |---|---|
-| `202612241000000000_condition_sources` | `world_actor_conditions.source_key` (default `'manual'`), `level`; new PK |
-| `202612241000010000_entry_rules` | `world_abilities.rules`, `world_items.rules`, `world_ability_effects.damage_type`, `world_item_effects.damage_type`, `compendium_entries.rules` |
-| `202612241000020000_saves_and_effects` | `world_active_effects`, `world_saves`, `worlds.players_roll_saves`, `world_attacks` outcome `critical`, `world_offers` kinds + columns |
-| `202612241000030000_rules_marks` | `world_rules_marks` |
+| `202612261000000000_condition_sources` | `world_actor_conditions.source_key` (default `'manual'`), `level`; new PK |
+| `202612261000010000_entry_rules` | `world_abilities.rules`, `world_items.rules`, `world_ability_effects.damage_type`, `world_item_effects.damage_type`, `compendium_entries.rules` |
+| `202612261000020000_saves_and_effects` | `world_active_effects`, `world_saves`, `worlds.players_roll_saves`, `world_attacks` outcome `critical`, `world_offers` kinds + columns |
+| `202612261000030000_rules_marks` | `world_rules_marks` |
 
 ### R20 — Telemetry and MCP
 
