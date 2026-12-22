@@ -53,6 +53,23 @@ describe("worldAreas", () => {
     expect(ids({ playerAskedForSettings: true })).not.toContain("connections");
   });
 
+  // Spec 125 T034: while sharing generators is on, every member may see
+  // what is shared with the world there.
+  it("offers a player the world's connections while sharing is open", () => {
+    const areas = worldAreas({
+      worldId: W,
+      isGm: false,
+      managesContent: false,
+      abilitiesLabel: "Spells",
+      sharingOpen: true,
+    });
+    const connections = areas.find((a) => a.id === "connections");
+    expect(connections?.href).toBe("/world/w1/settings/connections");
+    expect(connections?.navTestId).toBe("world-nav-connections");
+    expect(connections?.group).toBeUndefined();
+    expect(ids({ isGm: true, sharingOpen: true })).toContain("connections");
+  });
+
   it("keeps the adopt queue for a Trusted Player who manages content", () => {
     expect(ids({ managesContent: true })).toContain("brought");
   });

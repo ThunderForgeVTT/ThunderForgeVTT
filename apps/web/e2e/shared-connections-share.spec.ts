@@ -120,7 +120,9 @@ test("a shared generator makes a player's portrait, and only the player uses it"
     await share.click();
     const dialog = page.getByTestId("share-connection-dialog");
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("World").selectOption({ label: worldName });
+    await dialog
+      .getByLabel("World", { exact: true })
+      .selectOption({ label: worldName });
     await dialog.getByLabel("Run at once").check();
     // The defaults: no cap, own characters only, A's pictures first.
     await expect(
@@ -201,9 +203,10 @@ test("a shared generator makes a player's portrait, and only the player uses it"
       }`,
       { actorId },
     );
-    expect(actorImages.find((i) => i.role === "portrait")?.generation).toEqual(
-      { requestedByName: askerName, sharedBy: sharerName },
-    );
+    expect(actorImages.find((i) => i.role === "portrait")?.generation).toEqual({
+      requestedByName: askerName,
+      sharedBy: sharerName,
+    });
   });
 
   await test.step("W's Connections page shows B the shared generator", async () => {

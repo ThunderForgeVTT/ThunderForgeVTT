@@ -147,3 +147,15 @@ export async function fetchWorldConnectionShares(
   );
   return data.worldConnectionShares;
 }
+
+/** The worlds a person may share with: every world they belong to, by name. */
+export async function fetchShareableWorlds(): Promise<WorldSummary[]> {
+  const data = await postGraphQL<{
+    myWorldsWithRole: { world: WorldSummary }[];
+  }>(
+    `query ShareableWorlds {
+      myWorldsWithRole { world { id name } }
+    }`,
+  );
+  return data.myWorldsWithRole.map((entry) => entry.world);
+}

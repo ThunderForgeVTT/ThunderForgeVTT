@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import {
   Dialog,
@@ -11,6 +11,15 @@ import {
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import { Textarea } from "@thunderforge/ui/textarea.tsx";
+import { GeneratorChoice } from "./GeneratorChoice";
+import {
+  defaultGeneratorChoice,
+  generatorUsable,
+  notForThisPicture,
+  offersGeneratorChoice,
+  sharedGeneratorLine,
+  sharerNameOf,
+} from "./generatorChoice";
 import { LeaveOutOption } from "./LeaveOutOption";
 import { leaveOutMode, negationIn } from "./promptGuidance";
 import type {
@@ -27,6 +36,11 @@ import {
  * Spec 112: describe a picture, watch it being made on your own local AI
  * suite, then use it or try again. Nothing on the slot changes until
  * "Use this".
+ *
+ * Spec 125: with more than one generator to choose from (one's own and
+ * those shared with the world), the dialog offers the choice; a shared one
+ * says, under the prompt, that the sharer's computer receives the
+ * description (OD1).
  */
 export interface GenerateImageDialogProps {
   open: boolean;
@@ -74,8 +88,20 @@ export function GenerateImageDialog({
   onAccepted,
   initial,
 }: GenerateImageDialogProps) {
-  const { status, job, refusal, busy, start, cancel, accept, discard, reset } =
-    generation;
+  const {
+    status,
+    shareRules,
+    rememberedChoice,
+    rememberChoice,
+    job,
+    refusal,
+    busy,
+    start,
+    cancel,
+    accept,
+    discard,
+    reset,
+  } = generation;
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
   const [negative, setNegative] = useState(initial?.negativePrompt ?? "");
   const [shape, setShape] = useState<ImageShape>(defaultShape);
@@ -87,6 +113,29 @@ export function GenerateImageDialog({
   const making = inMaking(job);
   const elapsed = useElapsed(job?.createdAt ?? null, making);
 
+  const choices = useMemo(() => status?.generators ?? [], [status]);
+  const leftOut = (shareId: string | null) =>
+    shareId !== null && notForThisPicture(shareRules[shareId], target);
+  // Chosen here, in this dialog; until then the default stands.
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const chosenId =
+    picked !== undefined && choices.some((c) => c.shareId === picked)
+      ? picked
+      : defaultGeneratorChoice(choices, rememberedChoice, (c) =>
+          generatorUsable(c, { notForThisPicture: leftOut(c.shareId) }),
+        );
+  const chosen = choices.find((c) => c.shareId === chosenId) ?? null;
+  const sharerName = chosen ? sharerNameOf(chosen) : null;
+  const sharedLine = sharedGeneratorLine(chosen, sharerName);
+  const approves =
+    chosenId !== null &&
+    shareRules[chosenId]?.runMode === "WAITS_FOR_APPROVAL" &&
+    sharerName !== null;
+  const choose = (shareId: string | null) => {
+    setPicked(shareId);
+    rememberChoice(shareId);
+  };
+
   const submit = () => {
     const parsed = seed.trim() === "" ? null : Number(seed);
     void start({
@@ -96,6 +145,7 @@ export function GenerateImageDialog({
       negativePrompt: mode === "tips" ? null : negative.trim() || null,
       shape,
       seed: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+      shareId: chosenId,
     });
   };
 
@@ -119,13 +169,23 @@ export function GenerateImageDialog({
         <DialogHeader>
           <DialogTitle>Generate a {slotLabel}</DialogTitle>
           <DialogDescription>
-            Made on your own local AI suite. Nothing changes until you choose
-            Use this.
+            {chosenId === null
+              ? "Made on your own local AI suite. Nothing changes until you choose Use this."
+              : "Nothing changes until you choose Use this."}
           </DialogDescription>
         </DialogHeader>
 
         {job === null || job.state === "DISCARDED" ? (
           <div className="grid gap-3">
+            {offersGeneratorChoice(choices) ? (
+              <GeneratorChoice
+                choices={choices}
+                value={chosenId}
+                onChange={choose}
+                notForThisPicture={(c) => leftOut(c.shareId)}
+                disabled={busy}
+              />
+            ) : null}
             <div className="grid gap-1">
               <Label htmlFor="generate-image-prompt">
                 Describe the picture
@@ -137,6 +197,22 @@ export function GenerateImageDialog({
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
+              {sharedLine ? (
+                <p
+                  className="text-xs text-muted-foreground"
+                  data-testid="generate-image-shared-line"
+                >
+                  {sharedLine}
+                </p>
+              ) : null}
+              {approves ? (
+                <p
+                  className="text-xs text-muted-foreground"
+                  data-testid="generate-image-shared-approval"
+                >
+                  {sharerName} approves each request.
+                </p>
+              ) : null}
               {negation ? (
                 <p
                   className="text-xs text-muted-foreground"
@@ -200,8 +276,12 @@ export function GenerateImageDialog({
 
         {making && job ? (
           <p role="status" data-testid="generate-image-working">
-            {STAGES[job.stage ?? ""] ?? "Waiting on your generator"} · {elapsed}
-            s
+            {job.sharedRequest?.approval === "AWAITING"
+              ? `Waiting for ${job.sharedRequest.sharerName} to approve`
+              : job.sharedRequest && !job.stage
+                ? `Waiting on ${job.sharedRequest.sharerName}'s generator`
+                : (STAGES[job.stage ?? ""] ?? "Waiting on your generator")}{" "}
+            · {elapsed}s
           </p>
         ) : null}
 
@@ -219,7 +299,13 @@ export function GenerateImageDialog({
         job.state !== "FINISHED" &&
         job.state !== "DISCARDED" ? (
           <p role="status" data-testid="generate-image-ended">
-            {job.reasonMessage ?? "This picture was not made."}
+            {job.sharedRequest?.approval === "DECLINED"
+              ? `${job.sharedRequest.sharerName} declined${
+                  job.sharedRequest.declineReason
+                    ? `: ${job.sharedRequest.declineReason}`
+                    : "."
+                }`
+              : (job.reasonMessage ?? "This picture was not made.")}
           </p>
         ) : null}
 
@@ -248,7 +334,14 @@ export function GenerateImageDialog({
           {job === null || job.state === "DISCARDED" ? (
             <Button
               type="button"
-              disabled={busy || prompt.trim() === ""}
+              disabled={
+                busy ||
+                prompt.trim() === "" ||
+                (chosen !== null &&
+                  !generatorUsable(chosen, {
+                    notForThisPicture: leftOut(chosen.shareId),
+                  }))
+              }
               onClick={submit}
               data-testid="generate-image-submit"
             >

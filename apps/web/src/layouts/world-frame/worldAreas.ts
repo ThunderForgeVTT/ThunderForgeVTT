@@ -46,6 +46,9 @@ export interface WorldAreasInput {
   abilitiesLabel: string;
   /** A player who asked for the settings' address sees that section. */
   playerAskedForSettings?: boolean;
+  /** Spec 125 T034: image generation and sharing generators are on, so
+   * every member may see what is shared with the world. */
+  sharingOpen?: boolean;
 }
 
 export const WORLD_NAV_GROUPS = [
@@ -59,6 +62,7 @@ export function worldAreas({
   managesContent,
   abilitiesLabel,
   playerAskedForSettings = false,
+  sharingOpen = false,
 }: WorldAreasInput): WorldArea[] {
   const base = `/world/${worldId}`;
   const compendium = (tab: string) => `${base}/compendium?tab=${tab}`;
@@ -168,18 +172,27 @@ export function worldAreas({
         ? "What this world runs on, how it looks at the table, and who may add to it."
         : undefined,
     },
-    // Spec 123 US3 (FR-035): the Game Master's only; a player's
-    // navigation never offers it (`forPlayer` leaves it out).
-    isGm && {
-      id: "connections",
-      href: `${base}/settings/connections`,
-      label: "Connections",
-      icon: "connections",
-      group: "admin",
-      navTestId: "world-nav-connections",
-      description:
-        "What this world is connected to outside the app, and which map tools each player may use.",
-    },
+    // Spec 123 US3 (FR-035): the Game Master's. Spec 125 T034: while
+    // sharing generators is on, every member's, to see what is shared.
+    isGm
+      ? {
+          id: "connections",
+          href: `${base}/settings/connections`,
+          label: "Connections",
+          icon: "connections",
+          group: "admin",
+          navTestId: "world-nav-connections",
+          description:
+            "What this world is connected to outside the app, and which map tools each player may use.",
+        }
+      : sharingOpen && {
+          id: "connections",
+          href: `${base}/settings/connections`,
+          label: "Connections",
+          icon: "connections",
+          navTestId: "world-nav-connections",
+          description: "The generators members share with this world.",
+        },
   ];
   const areas = list.filter((area): area is WorldArea => !!area);
   return isGm ? areas : forPlayer(base, areas);
@@ -246,6 +259,7 @@ function forPlayer(base: string, areas: WorldArea[]): WorldArea[] {
     // Spec 048: a Trusted Player manages content, so their queue stays.
     by("brought"),
     by("settings"),
+    by("connections"),
   ];
   return [...own, ...rest].filter((area): area is WorldArea => !!area);
 }

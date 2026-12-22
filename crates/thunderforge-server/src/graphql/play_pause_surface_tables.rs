@@ -181,6 +181,10 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "revokeLocalAiKey",
     "cancelImageGeneration",
     "discardGeneratedImage",
+    // Spec 125: sharing one's own generator with a world is the person's
+    // setup of their own connection, like the keys above; it changes nothing
+    // in the world. Asking a shared generator is `generateImage`, gated.
+    "shareConnection",
     // Spec 118: a person's own D&D Beyond connection and sign-in, and their
     // own import jobs: following one, stopping one. Accepting a review only
     // queues it; the job's apply is spec 048's, which refuses a paused world

@@ -1,7 +1,11 @@
 import { Suspense, lazy, useId, type ReactNode } from "react";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
-import { FEATURE_DISCORD_COMPANION } from "@/api/featureFlags";
+import {
+  FEATURE_CONNECTION_SHARING,
+  FEATURE_DISCORD_COMPANION,
+  FEATURE_IMAGE_GENERATION,
+} from "@/api/featureFlags";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useWorldRole } from "@/hooks/useWorldRole";
 import { useKnownWorld } from "@/hooks/world-chrome-context";
@@ -18,6 +22,7 @@ export const CONNECTIONS_ANCHORS = {
   discord: "discord",
   loreRepository: "lore-repository",
   authoringTools: "authoring-tools",
+  sharedGenerators: "shared-generators",
 } as const;
 
 /**
@@ -59,6 +64,25 @@ function ConnectionSection({
 /** Spec 123 US2/US3: loaded only while the feature is on. */
 const WorldDiscordCard = lazy(retryImport(() => import("./WorldDiscordCard")));
 
+/** Spec 125: loaded only while image generation and sharing are on. */
+const SharedGeneratorsCard = lazy(
+  retryImport(() => import("./SharedGeneratorsCard")),
+);
+
+function SharedGeneratorsSection({ worldId }: { worldId: string }) {
+  return (
+    <ConnectionSection
+      anchor={CONNECTIONS_ANCHORS.sharedGenerators}
+      title="Shared generators"
+      description="Image generators members share with this world, and how each stands for you now."
+    >
+      <Suspense fallback={<Loader label="Loading shared generators" />}>
+        <SharedGeneratorsCard worldId={worldId} />
+      </Suspense>
+    </ConnectionSection>
+  );
+}
+
 /**
  * Spec 123 US3 (FR-035, research D8): the world's links to the outside, in
  * one place, for its Game Masters. Each section keeps its own rule: the lore
@@ -66,21 +90,36 @@ const WorldDiscordCard = lazy(retryImport(() => import("./WorldDiscordCard")));
  * 034 FR-002); authoring tool grants are open to any Game Master (spec 031
  * FR-046). The world's assistant policy stays in its settings: assistants
  * are connected to a person's account, not to a world.
+ *
+ * Spec 125 T034 (research D10): while image generation and sharing are on,
+ * the page is every member's. A member who is not a Game Master sees only
+ * the shared generators; a Game Master sees them beside the rest.
  */
 export function WorldConnectionsSection({ worldId }: { worldId: string }) {
   const { world, known } = useKnownWorld(worldId);
   const { isGm, role, loading: roleLoading } = useWorldRole(worldId, world);
   // FR-001: with the feature off, no Discord section at all.
   const discordOn = useFeatureFlag(FEATURE_DISCORD_COMPANION);
+  const imageGenerationOn = useFeatureFlag(FEATURE_IMAGE_GENERATION);
+  const connectionSharingOn = useFeatureFlag(FEATURE_CONNECTION_SHARING);
+  const sharingOpen = imageGenerationOn && connectionSharingOn;
 
   if (!known || roleLoading) {
     return <Loader label="Loading connections" />;
   }
   if (!world) return null;
-  // The area is offered to Game Masters only; a Player who types the
-  // address in is told, as on the settings page.
+  // With sharing off the area is offered to Game Masters only; a Player
+  // who types the address in is told, as on the settings page.
   if (!isGm) {
-    return <GameMastersSideOfTheTable worldId={worldId} />;
+    if (!sharingOpen) return <GameMastersSideOfTheTable worldId={worldId} />;
+    return (
+      <div
+        className="grid w-full max-w-5xl gap-10"
+        data-testid="world-connections-member-page"
+      >
+        <SharedGeneratorsSection worldId={worldId} />
+      </div>
+    );
   }
 
   return (
@@ -109,6 +148,8 @@ export function WorldConnectionsSection({ worldId }: { worldId: string }) {
           <LoreRepositoryCard worldId={worldId} />
         </ConnectionSection>
       ) : null}
+
+      {sharingOpen ? <SharedGeneratorsSection worldId={worldId} /> : null}
 
       <ConnectionSection
         anchor={CONNECTIONS_ANCHORS.authoringTools}

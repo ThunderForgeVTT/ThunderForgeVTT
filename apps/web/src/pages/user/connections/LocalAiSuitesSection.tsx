@@ -1,11 +1,26 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
+import { FEATURE_CONNECTION_SHARING } from "@/api/featureFlags";
+import { useConnectionShares } from "@/hooks/useConnectionShares";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useLocalAiKeys } from "@/hooks/useLocalAiKeys";
 import { leaveOutLabel } from "@/components/images/promptGuidance";
+import { ConnectionSharesList } from "./ConnectionSharesList";
+import { CONNECTION_KINDS } from "./kinds";
 import { useReportConnection } from "./useReportConnection";
+
+const ShareConnectionDialog = lazy(
+  retryImport(() => import("./ShareConnectionDialog")),
+);
+
+/** Spec 125 (FR-040): how this kind is shared, from its declaration. */
+const SHAREABLE = CONNECTION_KINDS.find(
+  (kind) => kind.anchor === "local-ai",
+)?.shareable;
 
 const GUIDE_URL =
   "https://github.com/mbround18/ThunderForgeVTT/blob/main/docs/guides/local-ai-suite.md";
@@ -23,6 +38,9 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
  *
  * The page shows this section only while image generation is switched on
  * (FR-005), so it has no flag check of its own.
+ *
+ * Spec 125: while connection sharing is on, each generator can be shared
+ * with a world, and lists its shares and their recent requests.
  */
 export function LocalAiSuitesSection() {
   const { keys, error, refetch, create, revoke } = useLocalAiKeys();
@@ -30,6 +48,13 @@ export function LocalAiSuitesSection() {
   const [secret, setSecret] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
+  const sharingOn = useFeatureFlag(FEATURE_CONNECTION_SHARING);
+  const canShare = sharingOn && SHAREABLE !== undefined;
+  const sharing = useConnectionShares(canShare);
+  const [sharingKey, setSharingKey] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   // US9 (FR-134, FR-135): a paired generator is connected whether or not
   // its computer is on right now; the summary says how many are running.
@@ -208,17 +233,56 @@ export function LocalAiSuitesSection() {
                 : " · never seen"}
             </p>
           </div>
-          <Button
-            variant="secondary"
-            className="min-h-11 min-w-11"
-            data-testid="local-ai-key-revoke"
-            aria-label={`Disconnect ${key.name}`}
-            onClick={() => void disconnect(key.id, key.name)}
-          >
-            Disconnect
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canShare ? (
+              <Button
+                variant="secondary"
+                className="min-h-11 min-w-11"
+                data-testid={`share-connection-${key.id}`}
+                aria-label={`Share ${key.name} with a world`}
+                onClick={() => setSharingKey({ id: key.id, name: key.name })}
+              >
+                Share with a world
+              </Button>
+            ) : null}
+            <Button
+              variant="secondary"
+              className="min-h-11 min-w-11"
+              data-testid="local-ai-key-revoke"
+              aria-label={`Disconnect ${key.name}`}
+              onClick={() => void disconnect(key.id, key.name)}
+            >
+              Disconnect
+            </Button>
+          </div>
+          {canShare ? (
+            <div className="basis-full">
+              <ConnectionSharesList
+                shares={(sharing.shares ?? []).filter(
+                  (share) =>
+                    share.connectionId === key.id &&
+                    share.kind === SHAREABLE?.kind,
+                )}
+              />
+            </div>
+          ) : null}
         </Card>
       ))}
+      {canShare && SHAREABLE && sharingKey ? (
+        <Suspense fallback={null}>
+          <ShareConnectionDialog
+            open
+            onOpenChange={(next) => {
+              if (!next) setSharingKey(null);
+            }}
+            kind={SHAREABLE.kind}
+            connectionId={sharingKey.id}
+            connectionName={sharingKey.name}
+            loadWorlds={sharing.loadWorlds}
+            onShare={sharing.share}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

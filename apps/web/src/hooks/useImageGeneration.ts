@@ -9,10 +9,24 @@
  *
  * The status is a plain fetch with `refetch()`, asked again every few
  * seconds: there is no push for it.
+ *
+ * Spec 125: the status lists the generators the person may choose (their
+ * own and those shared with the world). The last choice is remembered per
+ * world in `localStorage` (`tf.generator.<worldId>`), and the rules of the
+ * shared ones are read once from `worldConnectionShares`.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GraphQLRequestError } from "@/api/graphqlClient";
+import {
+  fetchWorldConnectionShares,
+  type ConnectionShareRules,
+} from "@/api/connectionSharing";
+import {
+  rememberGeneratorChoice,
+  rememberedGeneratorChoice,
+  type ChoiceStorage,
+} from "@/components/images/generatorChoice";
 import {
   FINAL_STATES,
   acceptGeneratedImage,
@@ -89,8 +103,25 @@ export async function followJob(
   return current;
 }
 
+/** The browser's `localStorage`, or null where there is none. */
+function choiceStorage(): ChoiceStorage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface UseImageGenerationResult {
   status: ImageGenerationStatus | null;
+  /** Spec 125: the rules of each generator shared with the world, by
+   * share id; empty until read. */
+  shareRules: Record<string, ConnectionShareRules>;
+  /** Spec 125: the last generator chosen in this world: a share id, null
+   * for one's own, undefined when none is remembered. */
+  rememberedChoice: string | null | undefined;
+  /** Spec 125: remember a choice for this world. */
+  rememberChoice: (shareId: string | null) => void;
   job: ImageGenerationJob | null;
   refusal: ImageGenerationRefusal | null;
   busy: boolean;
@@ -112,6 +143,47 @@ export function useImageGeneration(
   const [refusal, setRefusal] = useState<ImageGenerationRefusal | null>(null);
   const [busy, setBusy] = useState(false);
   const following = useRef<string | null>(null);
+  const [shareRules, setShareRules] = useState<
+    Record<string, ConnectionShareRules>
+  >({});
+  const [rememberedChoice, setRememberedChoice] = useState<
+    string | null | undefined
+  >(() => {
+    const storage = choiceStorage();
+    return storage ? rememberedGeneratorChoice(storage, worldId) : undefined;
+  });
+
+  const rememberChoice = useCallback(
+    (shareId: string | null) => {
+      const storage = choiceStorage();
+      if (storage) rememberGeneratorChoice(storage, worldId, shareId);
+      setRememberedChoice(shareId);
+    },
+    [worldId],
+  );
+
+  // The shared generators' rules, read again only when the set of shares
+  // changes: they say which pictures a share reaches.
+  const shareIds = (status?.generators ?? [])
+    .map((g) => g.shareId)
+    .filter((id): id is string => id !== null)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (!enabled || shareIds === "") return;
+    let live = true;
+    fetchWorldConnectionShares(worldId)
+      .then((sharing) => {
+        if (!live) return;
+        const rules: Record<string, ConnectionShareRules> = {};
+        for (const share of sharing.shares) rules[share.id] = share.rules;
+        setShareRules(rules);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [worldId, enabled, shareIds]);
 
   const refetch = useCallback(async () => {
     if (!enabled) return;
@@ -219,6 +291,9 @@ export function useImageGeneration(
 
   return {
     status,
+    shareRules,
+    rememberedChoice,
+    rememberChoice,
     job,
     refusal,
     busy,

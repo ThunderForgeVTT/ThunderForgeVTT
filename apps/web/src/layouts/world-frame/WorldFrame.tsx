@@ -13,6 +13,11 @@ import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { WorldAppearance } from "@/appearance/WorldAppearance";
 import { useViewAs } from "@/hooks/useViewAs";
+import {
+  FEATURE_CONNECTION_SHARING,
+  FEATURE_IMAGE_GENERATION,
+} from "@/api/featureFlags";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useWorldRole } from "@/hooks/useWorldRole";
 import { ViewAsBanner } from "@/pages/world/home/ViewAsControl";
 import { useKnownWorld, WorldVisitContext } from "@/hooks/world-chrome-context";
@@ -101,6 +106,11 @@ function WorldFrameBody() {
     setAskedForSettings(id);
   }
 
+  // Spec 125 T034: what is shared with the world is every member's to see.
+  const imageGenerationOn = useFeatureFlag(FEATURE_IMAGE_GENERATION);
+  const connectionSharingOn = useFeatureFlag(FEATURE_CONNECTION_SHARING);
+  const sharingOpen = imageGenerationOn && connectionSharingOn;
+
   const areas = useMemo(
     () =>
       worldAreas({
@@ -109,8 +119,9 @@ function WorldFrameBody() {
         managesContent,
         abilitiesLabel: vocabulary.umbrella.pluralLabel,
         playerAskedForSettings: askedForSettings === id,
+        sharingOpen,
       }),
-    [id, isGm, managesContent, vocabulary, askedForSettings],
+    [id, isGm, managesContent, vocabulary, askedForSettings, sharingOpen],
   );
 
   // The home's stream, while the home shows; set as a callback ref.
