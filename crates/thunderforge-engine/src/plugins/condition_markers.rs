@@ -120,6 +120,8 @@ pub struct Marker {
     pub id: String,
     pub glyph: Glyph,
     pub tone: Tone,
+    /// Spec 126 (R4): a levelled condition's level, drawn as pips.
+    pub level: Option<u8>,
 }
 
 /// The conditions a token's character is under, in the order to draw them.
@@ -135,6 +137,7 @@ impl TokenConditions {
                     id: condition.id.clone(),
                     glyph: Glyph::parse(&condition.glyph),
                     tone: Tone::parse(&condition.color),
+                    level: condition.level,
                 })
                 .collect(),
         )
@@ -227,6 +230,20 @@ fn glyph_parts(glyph: Glyph) -> Vec<Part> {
     }
 }
 
+/// A level pip's side, in units of the badge's side.
+const PIP_SIDE: f32 = 0.16;
+
+/// Where a levelled condition's pips sit, in units of the badge's side: a
+/// row just above the badge, one per level, centred. No level, no pips.
+fn level_pips(level: Option<u8>) -> Vec<Vec2> {
+    let count = usize::from(level.unwrap_or(0));
+    let step = PIP_SIDE * 1.4;
+    let first = -(count.saturating_sub(1) as f32) * step / 2.0;
+    (0..count)
+        .map(|i| Vec2::new(first + i as f32 * step, 0.5 + PIP_SIDE))
+        .collect()
+}
+
 fn backing_color() -> Color {
     Color::srgba(0.05, 0.05, 0.08, 0.82)
 }
@@ -287,6 +304,18 @@ fn draw_changed_conditions(
                     Transform::from_xyz(at.x, at.y, MARKER_Z),
                     ConditionBadge,
                 ));
+                for pip in level_pips(marker.level) {
+                    let centre = at + pip * badge;
+                    parent.spawn((
+                        Sprite {
+                            color: marker.tone.color(),
+                            custom_size: Some(Vec2::splat(badge * PIP_SIDE)),
+                            ..default()
+                        },
+                        Transform::from_xyz(centre.x, centre.y, MARKER_Z + 0.02),
+                        ConditionBadge,
+                    ));
+                }
                 for piece in glyph_parts(marker.glyph) {
                     let centre = at + piece.offset * badge;
                     parent.spawn((
@@ -351,11 +380,15 @@ fn report_of(list: DrawnList) -> String {
             let conditions: Vec<serde_json::Value> = markers
                 .into_iter()
                 .map(|marker| {
-                    serde_json::json!({
+                    let mut entry = serde_json::json!({
                         "id": marker.id,
                         "glyph": marker.glyph.as_str(),
                         "color": marker.tone.as_str(),
-                    })
+                    });
+                    if let Some(level) = marker.level {
+                        entry["level"] = serde_json::json!(level);
+                    }
+                    entry
                 })
                 .collect();
             serde_json::json!({ "tokenId": token_id, "conditions": conditions })

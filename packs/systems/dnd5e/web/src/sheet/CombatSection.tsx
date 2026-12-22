@@ -218,6 +218,25 @@ export default function CombatSection({
           step={30}
           onCommit={(v) => writeTraits({ darkvision: Math.max(0, v) })}
         />
+        {/* Spec 126 (O1): the lowest natural d20 that scores a Critical Hit
+            (Improved Critical: 19), and what widens it. Empty is 20. */}
+        <NumberField
+          id="dnd5e-critical-range"
+          label="Critical range (lowest natural roll)"
+          canEdit={canEdit}
+          value={num(traitData.critical_range, 20)}
+          min={2}
+          max={20}
+          step={1}
+          onCommit={(v) => writeTraits({ critical_range: clamp(v, 2, 20) })}
+        />
+        <TextField
+          id="dnd5e-critical-range-source"
+          label="Critical range from"
+          canEdit={canEdit}
+          value={str(traitData.critical_range_source)}
+          onCommit={(v) => writeTraits({ critical_range_source: v })}
+        />
         <div
           className="grid grid-cols-2 gap-3"
           data-testid="dnd5e-other-movement"

@@ -643,7 +643,7 @@ export function CanvasContextMenu({
           name={nameOf(follow.target)}
           actorId={follow.target.actorId}
           declared={follow.declared}
-          held={(follow.target.conditions ?? []).map((held) => held.id)}
+          held={follow.target.conditions ?? []}
           onClose={endFollow}
           onBack={giveFocusBack}
         />

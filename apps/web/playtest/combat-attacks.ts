@@ -125,7 +125,7 @@ export interface AttackSeen {
   toHit: { resultValue: number };
   damage: { resultValue: number } | null;
   defence: number | null;
-  outcome: "HIT" | "MISS" | "NO_DEFENCE" | "NO_TARGET";
+  outcome: "HIT" | "CRITICAL" | "MISS" | "NO_DEFENCE" | "NO_TARGET";
   flags: string[];
   offer: {
     id: string;

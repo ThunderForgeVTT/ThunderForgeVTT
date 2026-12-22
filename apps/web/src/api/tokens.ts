@@ -29,6 +29,8 @@ const TOKEN_FIELDS = `
     id
     glyph
     color
+    level
+    implied
   }
 `;
 

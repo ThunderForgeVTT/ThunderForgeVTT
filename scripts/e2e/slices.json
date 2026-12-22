@@ -1198,6 +1198,25 @@
       "standalone": "pnpm -F @thunderforge/demo test && pnpm -F @thunderforge/demo e2e rolls-across-tabs"
     },
     {
+      "name": "rules",
+      "summary": "Rules that act: conditions, criticals, saves, resistances and rules coverage (specs/126-rules-that-act). No standalone half: every behaviour crosses the server; the pure rules are proven by cargo test -p thunderforge-rules.",
+      "own": ["rules-"],
+      "neighbours": [
+        { "spec": "combat-attack.spec.ts", "seam": "conditions and criticals shape the attacks combat makes" },
+        { "spec": "combat-hit-points.spec.ts", "seam": "save and resistance outcomes are offers the hit points take" },
+        { "spec": "combat-turn-order.spec.ts", "seam": "end-of-turn saves and durations run on the turn boundary" },
+        { "spec": "system-conditions.spec.ts", "seam": "condition rows and markers gain sources and levels" },
+        { "spec": "book-import-review.spec.ts", "seam": "the import review shows each entry's rules status before keeping" },
+        { "spec": "genie-conditions.spec.ts", "seam": "another system's conditions, declaring no effects, are unchanged" }
+      ],
+      "paths": [
+        "crates/thunderforge-rules/**",
+        "crates/thunderforge-combat/src/critical*.rs",
+        "crates/thunderforge-server/src/rules/**",
+        "apps/web/src/components/rules/**"
+      ]
+    },
+    {
       "name": "scenes",
       "summary": "Scenes, staging and the player's active scene (specs/009-gm-staging-page, specs/010-world-staging-actors, specs/022-scene-management-overhaul); scene-lighting, scene-time and scene-preload are owned elsewhere by exact name",
       "own": [

@@ -23,6 +23,11 @@ const FLAG_TEXT: Record<AttackFlag, string> = {
   NO_REACH_DECLARED: "no reach declared",
   OVERSPENT: "overspent",
   LEGENDARY_ON_OWN_TURN: "legendary action on its own turn",
+  CONDITION_FORBIDS_ACTION: "a condition forbids actions",
+  CONDITION_FORBIDS_BONUS_ACTION: "a condition forbids bonus actions",
+  CONDITION_FORBIDS_REACTION: "a condition forbids reactions",
+  DISTANCE_DECLARED: "distance as declared",
+  DISTANCE_UNKNOWN: "distance unknown: distance-bound effects left out",
 };
 
 export function flagText(flag: AttackFlag): string {
@@ -84,6 +89,10 @@ export function outcomeText(attack: AttackRecord): string {
       return attack.defence === null
         ? `${total}: hit`
         : `${total} vs ${attack.defence}: hit`;
+    case "CRITICAL":
+      return attack.defence === null
+        ? `${total}: critical hit`
+        : `${total} vs ${attack.defence}: critical hit`;
     case "MISS":
       return attack.defence === null
         ? `${total}: miss`

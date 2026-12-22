@@ -1,5 +1,11 @@
 import { useState, useEffect } from "react";
-import { updateWorldAutoApplyNpcDamage } from "@/api/attacks";
+import {
+  type CriticalDamageMode,
+  type CriticalDamageSetting,
+  getWorldCriticalDamage,
+  updateWorldAutoApplyNpcDamage,
+  updateWorldCriticalDamage,
+} from "@/api/attacks";
 import { Link } from "react-router-dom";
 import {
   getWorld,
@@ -29,6 +35,9 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
   const [autoApplyNpcDamage, setAutoApplyNpcDamage] = useState(false);
   const [isUpdatingAutoApply, setIsUpdatingAutoApply] = useState(false);
   const [allowPlayerActorArt, setAllowPlayerActorArt] = useState(true);
+  const [criticalDamage, setCriticalDamage] =
+    useState<CriticalDamageSetting | null>(null);
+  const [isUpdatingCritical, setIsUpdatingCritical] = useState(false);
   const [isUpdatingActorArt, setIsUpdatingActorArt] = useState(false);
 
   useEffect(() => {
@@ -39,7 +48,24 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
         setAllowPlayerActorArt(world.allowPlayerActorArt);
       }
     });
+    // Spec 126 (O1): null when the world's system declares no criticals.
+    void getWorldCriticalDamage(worldId)
+      .then(setCriticalDamage)
+      .catch(() => setCriticalDamage(null));
   }, [worldId]);
+
+  /** Spec 126 (O1, FR-008): the world's choice; the system names the default. */
+  const handleCriticalDamage = async (mode: CriticalDamageMode) => {
+    setIsUpdatingCritical(true);
+    setError(null);
+    try {
+      setCriticalDamage(await updateWorldCriticalDamage(worldId, mode));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update setting");
+    } finally {
+      setIsUpdatingCritical(false);
+    }
+  };
 
   const handleToggleAllowPlayerCreatedActors = async (allow: boolean) => {
     setIsUpdatingAllowSetting(true);
@@ -184,6 +210,37 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
             Apply damage to my NPCs automatically
           </label>
         </div>
+
+        {/* Spec 126 (O1): only for a system that declares critical hits */}
+        {criticalDamage ? (
+          <div className="grid gap-3" data-testid="critical-damage-setting">
+            <h4 className="font-semibold">Critical damage</h4>
+            <p className="text-sm text-muted-foreground">
+              How a critical hit&apos;s damage is worked out at this table.
+            </p>
+            {(
+              [
+                ["ROLL_DICE_TWICE", "Roll the damage dice twice"],
+                ["DOUBLE_TOTAL", "Double the rolled total"],
+              ] as const
+            ).map(([mode, label]) => (
+              <label
+                key={mode}
+                className="flex items-center gap-2 text-sm"
+                data-testid={`critical-damage-${mode.toLowerCase()}`}
+              >
+                <input
+                  type="radio"
+                  name="critical-damage"
+                  checked={criticalDamage.mode === mode}
+                  disabled={isUpdatingCritical}
+                  onChange={() => void handleCriticalDamage(mode)}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        ) : null}
       </Card>
     </section>
   );

@@ -8,6 +8,9 @@ import type {
   WorldRollRecord,
 } from "@/types/roll";
 
+import type { WorldSystemCondition } from "@/api/actorConditions";
+import { ConditionReminders } from "@/components/rules/ConditionReminders";
+import { describeRulesFacet } from "@/components/rules/facetLabels";
 import { feedTime } from "./feedTime";
 import { RerollButtons } from "./RerollButtons";
 
@@ -19,6 +22,11 @@ export interface RollEntryProps {
   onRevealed: (roll: WorldRollRecord) => void;
   /** Takes a reroll in at once, ahead of its event. */
   onRerolled?: (roll: WorldRollRecord) => void;
+  /**
+   * Spec 126: the conditions the world's system declares, for naming the
+   * ones that shaped this roll and showing what they leave to the table.
+   */
+  conditions?: WorldSystemCondition[];
 }
 
 const BADGE =
@@ -71,7 +79,10 @@ export function RollEntry({
   isGm,
   onRevealed,
   onRerolled = onRevealed,
+  conditions = [],
 }: RollEntryProps) {
+  const conditionLabel = (id: string) =>
+    conditions.find((condition) => condition.id === id)?.label;
   const [revealing, setRevealing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -101,6 +112,10 @@ export function RollEntry({
     );
   }
 
+  // The conditions named by this roll's facets (`condition:<id>:<effect>`).
+  const inPlay = entry.facets
+    .map((facet) => /^condition:([^:]+):/.exec(facet.id)?.[1])
+    .filter((id): id is string => id !== undefined);
   const badge = VISIBILITY_BADGE[entry.visibility];
   const mayReveal = isGm && badge !== null && entry.revealedAt === null;
 
@@ -142,7 +157,9 @@ export function RollEntry({
             data-testid="roll-facet"
             data-facet-id={facet.id}
           >
-            {facet.label}
+            {facet.label !== facet.id
+              ? facet.label
+              : (describeRulesFacet(facet.id, conditionLabel) ?? facet.label)}
           </span>
         ))}
         {time}
@@ -185,6 +202,7 @@ export function RollEntry({
         </span>{" "}
         = <strong data-testid="roll-total">{total(entry)}</strong>
       </p>
+      <ConditionReminders declared={conditions} held={inPlay} />
       {entry.spent !== null ? (
         <p className="text-xs text-muted-foreground" data-testid="roll-spent">
           Rerolled with {entry.spent.label}

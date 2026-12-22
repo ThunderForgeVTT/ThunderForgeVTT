@@ -131,8 +131,9 @@ export function AttackLog({ worldId, sceneId }: AttackLogProps) {
                 data-testid="attack-log-outcome"
                 className={cn(
                   "tabular-nums",
-                  attack.outcome === "HIT" &&
+                  (attack.outcome === "HIT" || attack.outcome === "CRITICAL") &&
                     "text-emerald-700 dark:text-emerald-400",
+                  attack.outcome === "CRITICAL" && "font-semibold",
                   attack.outcome === "MISS" && "text-muted-foreground",
                 )}
               >

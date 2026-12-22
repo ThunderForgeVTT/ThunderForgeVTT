@@ -18,6 +18,10 @@ export interface WorldSystemCondition {
   glyph: string;
   /** The marker's colour, as a token. */
   color: string;
+  /** Spec 126: the highest level of a levelled condition; null otherwise. */
+  maxLevel: number | null;
+  /** Spec 126 US1-6: the parts of its rule left to the table, as text. */
+  ruling: { id: string; text: string }[];
 }
 
 const WORLD_SYSTEM_CONDITIONS_QUERY = `
@@ -28,16 +32,31 @@ const WORLD_SYSTEM_CONDITIONS_QUERY = `
       description
       glyph
       color
+      maxLevel
+      ruling {
+        id
+        text
+      }
     }
   }
 `;
 
 const APPLY_ACTOR_CONDITION_MUTATION = `
-  mutation ApplyActorCondition($actorId: UUID!, $conditionId: String!) {
-    applyActorCondition(actorId: $actorId, conditionId: $conditionId) {
+  mutation ApplyActorCondition(
+    $actorId: UUID!
+    $conditionId: String!
+    $level: Int
+  ) {
+    applyActorCondition(
+      actorId: $actorId
+      conditionId: $conditionId
+      level: $level
+    ) {
       id
       glyph
       color
+      level
+      implied
     }
   }
 `;
@@ -48,6 +67,8 @@ const CLEAR_ACTOR_CONDITION_MUTATION = `
       id
       glyph
       color
+      level
+      implied
     }
   }
 `;
@@ -69,10 +90,11 @@ export async function getWorldSystemConditions(
 export async function applyActorCondition(
   actorId: string,
   conditionId: string,
+  level: number | null = null,
 ): Promise<TokenCondition[]> {
   const { applyActorCondition: held } = await postGraphQL<{
     applyActorCondition: TokenCondition[];
-  }>(APPLY_ACTOR_CONDITION_MUTATION, { actorId, conditionId });
+  }>(APPLY_ACTOR_CONDITION_MUTATION, { actorId, conditionId, level });
   return held;
 }
 

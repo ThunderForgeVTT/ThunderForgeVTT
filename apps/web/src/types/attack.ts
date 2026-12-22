@@ -15,7 +15,13 @@ export type ActionCost =
   | "LEGENDARY"
   | "FREE";
 
-export type AttackOutcome = "HIT" | "MISS" | "NO_DEFENCE" | "NO_TARGET";
+/** Spec 126: `CRITICAL` is a hit that is a critical hit; its to-hit facets say why. */
+export type AttackOutcome =
+  | "HIT"
+  | "CRITICAL"
+  | "MISS"
+  | "NO_DEFENCE"
+  | "NO_TARGET";
 
 export type AttackFlag =
   | "OUT_OF_REACH"
@@ -24,7 +30,14 @@ export type AttackFlag =
   | "NO_LINE_OF_SIGHT"
   | "NO_REACH_DECLARED"
   | "OVERSPENT"
-  | "LEGENDARY_ON_OWN_TURN";
+  | "LEGENDARY_ON_OWN_TURN"
+  // Spec 126 FR-003: what the attacker's conditions forbid, flagged.
+  | "CONDITION_FORBIDS_ACTION"
+  | "CONDITION_FORBIDS_BONUS_ACTION"
+  | "CONDITION_FORBIDS_REACTION"
+  // Spec 126 R11: how a distance-bound condition effect was decided.
+  | "DISTANCE_DECLARED"
+  | "DISTANCE_UNKNOWN";
 
 export type OfferStatus = "PENDING" | "TAKEN" | "DECLINED" | "APPLIED";
 
@@ -101,6 +114,11 @@ export interface AttackInput {
   actionCost?: ActionCost | null;
   /** Spec 084: how the to-hit d20 is rolled; Normal when left out. */
   advantage?: Advantage | null;
+  /**
+   * Spec 126 R11: with nothing measured on the board, whether the target is
+   * within the distance a condition's effect names. Null: unknown.
+   */
+  declaredWithinFeet?: boolean | null;
 }
 
 /** What an ability or item is as an attack (research R2). */

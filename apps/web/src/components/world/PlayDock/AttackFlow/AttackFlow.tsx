@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { makeAttack, previewAttack } from "@/api/attacks";
 import { getRollsWithAdvantage } from "@/api/systemChecks";
+import { useWorldSystemConditions } from "@/hooks/useWorldSystemConditions";
+import { ConditionReminders } from "@/components/rules/ConditionReminders";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { queueEdit, shouldQueue } from "@/engine/world/sync/offlineQueue";
 import type {
@@ -121,7 +123,11 @@ export function AttackFlow({
   // the system says so. A lair never does, and a queued attack is rolled
   // plainly when it lands, so neither is offered the choice.
   const [advantage, setAdvantage] = useState<Advantage>("NORMAL");
+  // Spec 126 R11: asked only when the board measured nothing to the target.
+  const [declaredWithin, setDeclaredWithin] = useState<"" | "near" | "far">("");
   const [rollsWithAdvantage, setRollsWithAdvantage] = useState(false);
+  // Spec 126 US1-6: what the conditions in play leave to the table.
+  const { conditions: declared } = useWorldSystemConditions(worldId);
   useEffect(() => {
     let active = true;
     if (lairCombatantId || shouldQueue()) return;
@@ -208,7 +214,12 @@ export function AttackFlow({
       // animates it from there.
       const chosen = advantage;
       setAdvantage("NORMAL");
-      const made = await makeAttack({ ...input, advantage: chosen });
+      const made = await makeAttack({
+        ...input,
+        advantage: chosen,
+        declaredWithinFeet:
+          declaredWithin === "" ? null : declaredWithin === "near",
+      });
       setResult(made);
     } catch (err) {
       setError(playRefusalText(err, "The attack failed"));
@@ -304,6 +315,35 @@ export function AttackFlow({
 
       {rollsWithAdvantage ? (
         <AdvantagePicker value={advantage} onChange={setAdvantage} />
+      ) : null}
+      <ConditionReminders
+        declared={declared}
+        held={tokens
+          .filter(
+            (token) =>
+              token.tokenId === attackerTokenId ||
+              token.tokenId === input.targetTokenId,
+          )
+          .flatMap((token) => (token.conditions ?? []).map((c) => c.id))}
+      />
+      {preview && preview.distance === null && input.targetTokenId ? (
+        <label className="grid gap-1">
+          <span className="text-muted-foreground">
+            How close is the target? (nothing on the board to measure)
+          </span>
+          <select
+            value={declaredWithin}
+            onChange={(event) =>
+              setDeclaredWithin(event.target.value as "" | "near" | "far")
+            }
+            data-testid="attack-flow-declared-distance"
+            className="rounded border border-border bg-background px-2 py-1"
+          >
+            <option value="">Not sure</option>
+            <option value="near">Within 5 feet</option>
+            <option value="far">Farther than 5 feet</option>
+          </select>
+        </label>
       ) : null}
       <div className="flex gap-2">
         <Button

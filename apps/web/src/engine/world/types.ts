@@ -39,7 +39,13 @@ export type WorldToken = {
    * to draw a marker for each. Optional like `attributes`: absent means
    * "leave them alone", an empty list clears them.
    */
-  conditions?: { id: string; glyph: string; color: string }[];
+  conditions?: {
+    id: string;
+    glyph: string;
+    color: string;
+    /** Spec 126 (R4): a levelled condition's level, drawn as pips. */
+    level?: number | null;
+  }[];
   /**
    * Where the token stands and what it is, as the server read it: the scene
    * and level, its character, and whether it is that character (spec 046).

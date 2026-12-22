@@ -300,3 +300,63 @@ export function getSystemItemProperties(
     { worldId },
   ).then((data) => data.systemItemProperties);
 }
+
+/** Spec 126 (O1): how a world computes a critical hit's damage. */
+export type CriticalDamageMode = "ROLL_DICE_TWICE" | "DOUBLE_TOTAL";
+
+/** The world's critical damage mode; null when its system has no criticals. */
+export interface CriticalDamageSetting {
+  mode: CriticalDamageMode;
+  isDefault: boolean;
+}
+
+/** Any member: the world's critical damage mode. */
+export function getWorldCriticalDamage(
+  worldId: string,
+): Promise<CriticalDamageSetting | null> {
+  return postGraphQL<{
+    world: { criticalDamage: CriticalDamageSetting | null } | null;
+  }>(
+    `
+      query WorldCriticalDamage($id: UUID!) {
+        world(id: $id) {
+          criticalDamage {
+            mode
+            isDefault
+          }
+        }
+      }
+    `,
+    { id: worldId },
+  ).then((data) => data.world?.criticalDamage ?? null);
+}
+
+/**
+ * Game Master only: the world's critical damage mode; null returns to the
+ * system's default.
+ */
+export function updateWorldCriticalDamage(
+  worldId: string,
+  mode: CriticalDamageMode | null,
+): Promise<CriticalDamageSetting | null> {
+  return postGraphQL<{
+    updateWorldCriticalDamage: {
+      criticalDamage: CriticalDamageSetting | null;
+    };
+  }>(
+    `
+      mutation UpdateWorldCriticalDamage(
+        $worldId: UUID!
+        $mode: CriticalDamage
+      ) {
+        updateWorldCriticalDamage(worldId: $worldId, mode: $mode) {
+          criticalDamage {
+            mode
+            isDefault
+          }
+        }
+      }
+    `,
+    { worldId, mode },
+  ).then((data) => data.updateWorldCriticalDamage.criticalDamage);
+}

@@ -75,6 +75,10 @@ export interface TokenCondition {
   id: string;
   glyph: string;
   color: string;
+  /** Spec 126: a levelled condition's level (Exhaustion). */
+  level?: number | null;
+  /** Spec 126 R4: the held conditions implying it; empty when held directly. */
+  implied?: string[];
 }
 
 /**

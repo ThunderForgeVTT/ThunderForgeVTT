@@ -171,6 +171,9 @@ pub(crate) struct ConditionPayload {
     pub(crate) id: String,
     pub(crate) glyph: String,
     pub(crate) color: String,
+    /// Spec 126 (R4): a levelled condition's level, drawn as pips.
+    #[serde(default)]
+    pub(crate) level: Option<u8>,
 }
 
 /// The colour a token is drawn in when it carries no art.

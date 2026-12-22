@@ -86,6 +86,8 @@
     "e2e:rolls": "pnpm run e2e:rolls:standalone && pnpm run e2e:rolls:integration",
     "e2e:rolls:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=rolls",
     "e2e:rolls:standalone": "pnpm -F @thunderforge/demo test && pnpm -F @thunderforge/demo e2e rolls-across-tabs",
+    "e2e:rules": "pnpm run e2e:rules:integration",
+    "e2e:rules:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=rules",
     "e2e:scenes": "pnpm run e2e:scenes:integration",
     "e2e:scenes:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=scenes",
     "e2e:sheet-import": "pnpm run e2e:sheet-import:standalone && pnpm run e2e:sheet-import:integration",

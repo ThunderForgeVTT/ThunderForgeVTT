@@ -7,6 +7,7 @@ import {
   startPlayPanelEventSync,
 } from "@/engine/world/sync";
 import { useWorldRolls } from "@/hooks/useWorldRolls";
+import { useWorldSystemConditions } from "@/hooks/useWorldSystemConditions";
 import type { ChatMessageRecord } from "@/types/chat";
 import type { WorldRollEntry } from "@/types/roll";
 
@@ -78,6 +79,8 @@ export function ChatPanel({
     upsert,
     error: rollsError,
   } = useWorldRolls(worldId);
+  // Spec 126: names the conditions a roll's facets cite, and their reminders.
+  const { conditions } = useWorldSystemConditions(worldId);
   const feed = useMemo(
     () => (messages === null ? null : feedOf(messages, rolls)),
     [messages, rolls],
@@ -205,6 +208,7 @@ export function ChatPanel({
                 entry={item.roll}
                 isGm={isGm}
                 onRevealed={upsert}
+                conditions={conditions}
               />
             ) : (
               <ChatMessage
