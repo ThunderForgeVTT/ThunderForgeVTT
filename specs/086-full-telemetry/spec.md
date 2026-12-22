@@ -1662,7 +1662,11 @@ by our endpoint, from the same crate:
   feeds cleared, how many edge walls a map import added, and pictures
   made on local AI suites (by outcome and a fixed reason, how long they
   took, how many are in the making and how many suites are connected;
-  never what was asked for), characters imported from D&D Beyond (by
+  never what was asked for), generators shared with worlds (shares
+  started, changed, paused, resumed or ended, with a fixed reason for the
+  ending; requests through a share by outcome, such as admitted, awaiting,
+  approved, declined, lapsed or refused for a fixed reason; never who
+  shared, who asked, the world or the description), characters imported from D&D Beyond (by
   outcome and a fixed reason, and whether a saved sign-in was used; sign-ins
   saved, removed, used or refused, by that word alone; never a username,
   link or character), requests refused because they asked for someone
@@ -1671,7 +1675,13 @@ by our endpoint, from the same crate:
   work (commands from Discord by kind and outcome, with a fixed reason when
   refused; posts by kind and whether they were queued, not chosen, sent,
   dropped, not deliverable or too old to send; worlds registered or
-  unregistered; never a Discord id, name, server, channel, world or message).
+  unregistered; never a Discord id, name, server, channel, world or message),
+  saving throws called and rolled (by outcome, such as success, failure,
+  automatic failure or awaiting a modifier), damage and condition offers (by
+  kind and whether they were made, taken, declined or applied), and how much
+  of a world's rules the engine runs (the share of its spells, monster
+  abilities, items and conditions that run, run partly or need a ruling;
+  never an entry's name, its text, the world or a roll).
 - **Versions and coarse environment**: the ThunderForge version, the
   operating system family and CPU architecture, the browser family and
   major version, a mobile flag, and bucketed screen width, memory and core

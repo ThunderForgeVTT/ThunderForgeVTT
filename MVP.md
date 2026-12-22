@@ -340,8 +340,24 @@ token either *being* its actor or a copy of it (`2026-09-14-210000-0000_token_li
 `…_retire_token_health`, ADR-102). Attacks resolve on the server against
 armour class with an offer the GM takes or declines
 (`combat-attack.spec.ts`, `combat-hit-points.spec.ts`). Conditions exist
-(`2026-10-04-120000-0000_world_actor_conditions`, spec 067) and are drawn;
-nothing in `thunderforge-combat` reads them, so they are display only.
+(`2026-10-04-120000-0000_world_actor_conditions`, spec 067) and are drawn.
+
+**Rules act (spec 126).** Conditions now act: what a system declares in
+`conditions[].effects` changes attacks, saves and movement, brings implied
+conditions with it and ends with its duration, and what it leaves to people
+shows as reminders (`crates/thunderforge-rules`). Saves resolve: a GM calls
+one on a group, each target rolls with its own modifiers (or its player
+rolls, a world setting), and damage, conditions and lasting effects come
+back as offers. Resistances apply: damage is offered per typed part,
+adjusted by the target's traits and conditions, each with its reason. The
+whole SRD 5.2.1 ships with the 5e pack, generated from the PDF
+(`scripts/srd/generate.mjs`). Measured by
+`node scripts/rules-coverage-metrics.mjs --write` into
+`marketing/rules-coverage.json`: 115 of the 128 SRD spells that call for a
+save run or run partly (89.8%, SC-002's target 80%), and 166 of the 170
+trait-bearing creatures have every trait read (97.6%, SC-003's target 95%).
+No SRD spell or creature "runs" outright yet: each keeps descriptive text
+no rule expresses, so it runs partly at best.
 
 **Characters arrive from their sheets (spec 048, 98/98 tasks).** A D&D Beyond
 PDF or a Roll for Shoes sheet is read in the browser and again on the server

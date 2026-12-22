@@ -718,6 +718,52 @@ to their own collector. The contract is
   `cargo test -p thunderforge-telemetry-gateway capture_server_fixtures -- --ignored`.
   Recapture them when either encoder changes.
 
+## Rules that act
+
+Spec 126 gave the engine rules it runs, and every one of them comes from a
+system's `system.json`; no shared code names a game (ADR-029, ADR-062). The
+user guide is [Rules that act](guides/rules-that-act.md).
+
+### What a system declares
+
+- **Condition effects** (`conditions[].effects`): `rolls` (advantage,
+  disadvantage or automatic failure, by roll kind and side), `restrict`,
+  `speed`, `implies` (conditions it brings), `damage` (`resistAll`,
+  `immuneConditions`), and `ruling`: what the system leaves to people,
+  shown as reminders. `crates/thunderforge-rules/src/conditions.rs` reads
+  them; install-time validation refuses an effect it cannot read.
+- **Saves** (`combat.saves`): the checks and where the DC comes from.
+- **Damage traits** (`combat.damageTraits`): the sheet fields holding
+  resistances, vulnerabilities, immunities and condition immunities, the
+  rounding and the order adjustments apply in
+  (`crates/thunderforge-rules/src/traits.rs`).
+- **Phrases** (`rulesPhrases`): templates that read a book's sentences into
+  a rules block, such as `{area} makes a {ability} saving throw`. Slots are
+  `{area}`, `{ability}`, `{dice}`, `{damageType}`, `{condition}`, `{n}` and
+  `{dc}`; `yields` is the rules the sentence means. A phrase is data: add
+  one with a test quoting the sentence it reads
+  (`packs/systems/dnd5e/server/src/rules_phrases_tests.rs`). Nothing in a
+  phrase may refuse content: what no phrase reads is kept as text and the
+  entry runs partly or needs a ruling.
+
+### The coverage gate
+
+`packs/systems/dnd5e/server/src/rules_coverage_tests.rs` measures the
+status of every 5e condition and every SRD spell and creature the pack
+ships, and fails if any entry's status, or any share, drops below the
+committed baseline `packs/systems/dnd5e/rules-coverage.json`. A rise never
+fails. To raise the baseline after improving the reader or the phrases:
+
+```sh
+node scripts/srd/generate.mjs        # needs the SRD 5.2.1 PDF in research/srd-5.2.1/
+node scripts/rules-coverage-metrics.mjs --write
+```
+
+Commit the regenerated `srd-*.json` with the change that moved them, and
+the baseline (with `marketing/rules-coverage.json`) in a commit of its own.
+Never edit the generated files by hand: fix the reader or the phrases and
+regenerate. `--sample 50` writes the review sample for SC-004.
+
 ## Bringing a character in
 
 Spec 048 and [ADR-115](./adrs/20261008-115-character_sheets_are_read_twice_by_one_reader.md).

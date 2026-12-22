@@ -21,6 +21,10 @@
 An open source, self-hosted virtual tabletop. The whole app builds from
 source and stands up with one command.
 
+Conditions, saving throws and resistances do their game's arithmetic for
+you, and leave every decision to the table: see
+[Rules that act](docs/guides/rules-that-act.md).
+
 ## Quick start
 
 You need Docker with the compose plugin and about ten minutes for the first

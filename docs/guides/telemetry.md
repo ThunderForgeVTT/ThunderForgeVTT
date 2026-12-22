@@ -61,7 +61,13 @@ by our endpoint, from the same crate:
   work (commands from Discord by kind and outcome, with a fixed reason when
   refused; posts by kind and whether they were queued, not chosen, sent,
   dropped, not deliverable or too old to send; worlds registered or
-  unregistered; never a Discord id, name, server, channel, world or message).
+  unregistered; never a Discord id, name, server, channel, world or message),
+  saving throws called and rolled (by outcome, such as success, failure,
+  automatic failure or awaiting a modifier), damage and condition offers (by
+  kind and whether they were made, taken, declined or applied), and how much
+  of a world's rules the engine runs (the share of its spells, monster
+  abilities, items and conditions that run, run partly or need a ruling;
+  never an entry's name, its text, the world or a roll).
 - **Versions and coarse environment**: the ThunderForge version, the
   operating system family and CPU architecture, the browser family and
   major version, a mobile flag, and bucketed screen width, memory and core
