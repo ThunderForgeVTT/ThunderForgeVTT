@@ -88,7 +88,7 @@ fn a_prone_target_is_easier_to_hit_up_close_and_harder_from_afar() {
     let facets = to_hit.facet_ids();
     assert!(facets.contains(&"advantage".to_string()), "{facets:?}");
     assert!(
-        facets.contains(&"condition:prone:advantage".to_string()),
+        facets.contains(&"condition:prone:advantage:target".to_string()),
         "{facets:?}"
     );
 
@@ -97,7 +97,7 @@ fn a_prone_target_is_easier_to_hit_up_close_and_harder_from_afar() {
     let facets = to_hit_of(&mut db, &made).facet_ids();
     assert!(facets.contains(&"disadvantage".to_string()), "{facets:?}");
     assert!(
-        facets.contains(&"condition:prone:disadvantage".to_string()),
+        facets.contains(&"condition:prone:disadvantage:target".to_string()),
         "{facets:?}"
     );
 }
@@ -127,7 +127,7 @@ fn a_poisoned_attacker_attacks_with_disadvantage() {
     let facets = to_hit_of(&mut db, &made).facet_ids();
     assert!(facets.contains(&"disadvantage".to_string()), "{facets:?}");
     assert!(
-        facets.contains(&"condition:poisoned:disadvantage".to_string()),
+        facets.contains(&"condition:poisoned:disadvantage:attacker".to_string()),
         "{facets:?}"
     );
 }

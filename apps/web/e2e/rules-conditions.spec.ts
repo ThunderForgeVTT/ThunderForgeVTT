@@ -185,12 +185,12 @@ test("the fifteen 5e conditions act at the table", async ({
       const near = await pair(1);
       await apply(table, near.goblin.actorId, "prone");
       const close = await near.swing();
-      expect(facetIds(close)).toContain("condition:prone:advantage");
+      expect(facetIds(close)).toContain("condition:prone:advantage:target");
       expect(close.toHit.formula).toContain("2d20kh1");
       const far = await pair(6);
       await apply(table, far.goblin.actorId, "prone");
       expect(facetIds(await far.swing())).toContain(
-        "condition:prone:disadvantage",
+        "condition:prone:disadvantage:target",
       );
       await clear(table, far.goblin.actorId, "prone");
       expect(facetIds(await far.swing())).toEqual([]);
@@ -211,12 +211,12 @@ test("the fifteen 5e conditions act at the table", async ({
       const p = await pair(1);
       await apply(table, p.hero.actorId, "blinded");
       expect(facetIds(await p.swing())).toContain(
-        "condition:blinded:disadvantage",
+        "condition:blinded:disadvantage:attacker",
       );
       const q = await pair(1);
       await apply(table, q.goblin.actorId, "blinded");
       expect(facetIds(await q.swing())).toContain(
-        "condition:blinded:advantage",
+        "condition:blinded:advantage:target",
       );
     });
 
@@ -224,7 +224,7 @@ test("the fifteen 5e conditions act at the table", async ({
       const p = await pair(1);
       await apply(table, p.hero.actorId, "invisible");
       expect(facetIds(await p.swing())).toContain(
-        "condition:invisible:advantage",
+        "condition:invisible:advantage:attacker",
       );
     });
 
@@ -232,7 +232,7 @@ test("the fifteen 5e conditions act at the table", async ({
       const p = await pair(1);
       await apply(table, p.hero.actorId, "poisoned");
       expect(facetIds(await p.swing())).toContain(
-        "condition:poisoned:disadvantage",
+        "condition:poisoned:disadvantage:attacker",
       );
     });
 
@@ -240,7 +240,7 @@ test("the fifteen 5e conditions act at the table", async ({
       const p = await pair(1);
       await apply(table, p.goblin.actorId, "restrained");
       expect(facetIds(await p.swing())).toContain(
-        "condition:restrained:advantage",
+        "condition:restrained:advantage:target",
       );
     });
 
@@ -248,7 +248,7 @@ test("the fifteen 5e conditions act at the table", async ({
       const p = await pair(1);
       await apply(table, p.hero.actorId, "frightened");
       expect(facetIds(await p.swing())).toContain(
-        "condition:frightened:disadvantage",
+        "condition:frightened:disadvantage:attacker",
       );
     });
 
@@ -285,7 +285,7 @@ test("the fifteen 5e conditions act at the table", async ({
       await apply(table, p.hero.actorId, "exhaustion", 3);
       const seen = await p.swing();
       expect(seen.toHit.formula).toContain("- 6");
-      expect(facetIds(seen)).toContain("condition:exhaustion:penalty");
+      expect(facetIds(seen)).toContain("condition:exhaustion:penalty:attacker");
     });
 
     await test.step("Charmed and Deafened: their reminders reach the attack flow", async () => {

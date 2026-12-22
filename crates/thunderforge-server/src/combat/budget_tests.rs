@@ -775,3 +775,43 @@ fn a_resolved_budget_may_go_negative() {
         "no movement declared, none allowed"
     );
 }
+
+/// Spec 126 T032 (FR-002, R5): a condition that changes speed changes the
+/// movement the budget allows, and says which one did. A move past it is
+/// still recorded, never refused (C9).
+#[tokio::test]
+async fn a_condition_that_changes_speed_changes_the_movement_allowed_and_says_so() {
+    setup!(state, conn, db, t);
+    let combat = fight(&mut db, &t, &[(t.aria, "Aria")], t.aria);
+    let plain = budget(&mut conn, &t, combat, t.aria).await;
+    assert_eq!(plain.movement, BudgetLine::new(30.0, 0.0));
+    assert!(
+        plain.movement_reasons.is_empty(),
+        "nothing held, nothing said"
+    );
+
+    crate::actor_conditions::apply_pg(
+        &mut conn,
+        SYSTEMS_DIR,
+        t.aria_actor,
+        "exhaustion",
+        t.gm,
+        Some(2),
+    )
+    .await
+    .expect("exhausted, level 2");
+    let tired = budget(&mut conn, &t, combat, t.aria).await;
+    assert_eq!(
+        tired.movement,
+        BudgetLine::new(20.0, 0.0),
+        "5e's exhaustion takes 5 ft a level"
+    );
+    assert_eq!(tired.movement_reasons, vec!["exhaustion".to_string()]);
+
+    crate::actor_conditions::apply_pg(&mut conn, SYSTEMS_DIR, t.aria_actor, "grappled", t.gm, None)
+        .await
+        .expect("grappled");
+    let held = budget(&mut conn, &t, combat, t.aria).await;
+    assert_eq!(held.movement, BudgetLine::new(0.0, 0.0), "a set speed wins");
+    assert!(held.movement_reasons.contains(&"grappled".to_string()));
+}

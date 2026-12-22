@@ -1,0 +1,38 @@
+npm notice run @thunderforge/web@1.0.0 npx
+npm notice run 'vitest' run src/components/world/__tests__/conditionFacets.test.ts
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+(node:1191626) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ RUN  v4.1.11 /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web
+
+ ❯ src/components/world/__tests__/conditionFacets.test.ts (7 tests | 1 failed) 6ms
+     × says whose condition it is on an attack (US1's independent test) 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/world/__tests__/conditionFacets.test.ts > describeRulesFacet > says whose condition it is on an attack (US1's independent test)
+AssertionError: expected null to be 'advantage: target is prone' // Object.is equality
+
+- Expected:
+"advantage: target is prone"
+
++ Received:
+null
+
+ ❯ src/components/world/__tests__/conditionFacets.test.ts:29:7
+     27|     expect(
+     28|       describeRulesFacet("condition:prone:advantage:target", labelOf),
+     29|     ).toBe("advantage: target is prone");
+       |       ^
+     30|     expect(
+     31|       describeRulesFacet("condition:poisoned:disadvantage:attacker", l…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 6 passed (7)
+   Start at  03:17:03
+   Duration  137ms (transform 22ms, setup 0ms, import 32ms, tests 6ms, environment 0ms)
+

@@ -1,0 +1,31 @@
+   Compiling thunderforge-system-roll-for-shoes v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/server)
+   Compiling thunderforge-system-genie v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/genie/server)
+error[E0609]: no field `movement_reasons` on type `thunderforge_combat::budget::TurnBudget`
+   --> crates/thunderforge-server/src/combat/budget_tests.rs:788:19
+    |
+788 |     assert!(plain.movement_reasons.is_empty(), "nothing held, nothing said");
+    |                   ^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `action`, `bonus_action`, `reaction`, `movement`, `legendary`, `unit`
+
+error[E0609]: no field `movement_reasons` on type `thunderforge_combat::budget::TurnBudget`
+   --> crates/thunderforge-server/src/combat/budget_tests.rs:799:22
+    |
+799 |     assert_eq!(tired.movement_reasons, vec!["exhaustion".to_string()]);
+    |                      ^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `action`, `bonus_action`, `reaction`, `movement`, `legendary`, `unit`
+
+error[E0609]: no field `movement_reasons` on type `thunderforge_combat::budget::TurnBudget`
+   --> crates/thunderforge-server/src/combat/budget_tests.rs:806:18
+    |
+806 |     assert!(held.movement_reasons.contains(&"grappled".to_string()));
+    |                  ^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `action`, `bonus_action`, `reaction`, `movement`, `legendary`, `unit`
+
+For more information about this error, try `rustc --explain E0609`.
+error: could not compile `thunderforge-server` (lib test) due to 3 previous errors
+make: *** [Makefile:391: test-rust] Error 101
+exit=2
+exit=2 (make test-rust STACK=checkout ARGS="-p thunderforge-server --lib combat::")

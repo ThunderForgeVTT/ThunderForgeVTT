@@ -1,0 +1,43 @@
+npm notice run @thunderforge/web@1.0.0 npx
+npm notice run 'vitest' run src/components/rules/__tests__/sheetConditions.test.ts src/pages/world/actor/__tests__/dnd5eHeldConditions.test.tsx
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+(node:1191502) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ RUN  v4.1.11 /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web
+
+ ❯ src/components/rules/__tests__/sheetConditions.test.ts (0 test)
+ ❯ src/pages/world/actor/__tests__/dnd5eHeldConditions.test.tsx (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/rules/__tests__/sheetConditions.test.ts [ src/components/rules/__tests__/sheetConditions.test.ts ]
+Error: Cannot find module '../sheetConditions' imported from /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/src/components/rules/__tests__/sheetConditions.test.ts
+ ❯ src/components/rules/__tests__/sheetConditions.test.ts:4:1
+      2|
+      3| import type { WorldSystemCondition } from "@/api/actorConditions";
+      4| import { sheetConditions } from "../sheetConditions";
+       | ^
+      5|
+      6| /**
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/pages/world/actor/__tests__/dnd5eHeldConditions.test.tsx [ src/pages/world/actor/__tests__/dnd5eHeldConditions.test.tsx ]
+Error: Cannot find module '../../../../../../../packs/systems/dnd5e/web/src/sheet/HeldConditions.tsx' imported from /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/src/pages/world/actor/__tests__/dnd5eHeldConditions.test.tsx
+ ❯ src/pages/world/actor/__tests__/dnd5eHeldConditions.test.tsx:4:1
+      2| import { describe, expect, it } from "vitest";
+      3|
+      4| import HeldConditions from "../../../../../../../packs/systems/dnd5e/w…
+       | ^
+      5|
+      6| /**
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  no tests
+   Start at  03:17:02
+   Duration  153ms (transform 31ms, setup 0ms, import 0ms, tests 0ms, environment 0ms)
+

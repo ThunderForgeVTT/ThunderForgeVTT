@@ -23,6 +23,19 @@ describe("describeRulesFacet", () => {
     );
   });
 
+  it("says whose condition it is on an attack (US1's independent test)", () => {
+    expect(
+      describeRulesFacet("condition:prone:advantage:target", labelOf),
+    ).toBe("advantage: target is prone");
+    expect(
+      describeRulesFacet("condition:poisoned:disadvantage:attacker", labelOf),
+    ).toBe("disadvantage: attacker is poisoned");
+    expect(
+      describeRulesFacet("condition:exhaustion:penalty:attacker", labelOf),
+    ).toBe("penalty: attacker's exhaustion");
+    expect(describeRulesFacet("condition:prone:advantage:nobody")).toBeNull();
+  });
+
   it("names a condition's critical, failure and penalty", () => {
     expect(describeRulesFacet("condition:paralyzed:crit_on_hit", labelOf)).toBe(
       "critical: paralyzed",

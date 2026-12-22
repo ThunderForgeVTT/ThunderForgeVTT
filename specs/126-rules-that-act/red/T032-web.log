@@ -1,0 +1,72 @@
+npm notice run @thunderforge/web@1.0.0 npx
+npm notice run 'vitest' run src/components/world/PlayDock/__tests__/budgetText.test.ts
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+(node:1191304) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+
+ RUN  v4.1.11 /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web
+
+ ❯ src/components/world/PlayDock/__tests__/budgetText.test.ts (6 tests | 3 failed) 8ms
+     × names the conditions that changed the speed 3ms
+     × still shows a move past a held creature's speed as a debt 1ms
+     × says nothing when no condition changed it 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/components/world/PlayDock/__tests__/budgetText.test.ts > a condition's speed on the movement line > names the conditions that changed the speed
+AssertionError: expected 'Move 20/20 ft' to be 'Move 20/20 ft · exhaustion' // Object.is equality
+
+Expected: "Move 20/20 ft · exhaustion"
+Received: "Move 20/20 ft"
+
+ ❯ src/components/world/PlayDock/__tests__/budgetText.test.ts:63:28
+     61|       movementReasons: ["exhaustion"],
+     62|     });
+     63|     expect(tired[3].shown).toBe("Move 20/20 ft · exhaustion");
+       |                            ^
+     64|     expect(tired[3].spoken).toBe(
+     65|       "Movement: 20 ft of 20 ft left (speed changed by exhaustion)",
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/components/world/PlayDock/__tests__/budgetText.test.ts > a condition's speed on the movement line > still shows a move past a held creature's speed as a debt
+AssertionError: expected 'Move −10/0 ft' to be 'Move −10/0 ft · grappled' // Object.is equality
+
+Expected: "Move −10/0 ft · grappled"
+Received: "Move −10/0 ft"
+
+ ❯ src/components/world/PlayDock/__tests__/budgetText.test.ts:76:27
+     74|       movementReasons: ["grappled"],
+     75|     });
+     76|     expect(held[3].shown).toBe("Move −10/0 ft · grappled");
+       |                           ^
+     77|     expect(held[3].spoken).toBe(
+     78|       "Movement: overspent by 10 ft (10 ft spent of 0 ft) (speed chang…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  src/components/world/PlayDock/__tests__/budgetText.test.ts > a condition's speed on the movement line > says nothing when no condition changed it
+AssertionError: expected undefined to deeply equal []
+
+- Expected:
+[]
+
++ Received:
+undefined
+
+ ❯ src/components/world/PlayDock/__tests__/budgetText.test.ts:83:43
+     81|
+     82|   it("says nothing when no condition changed it", () => {
+     83|     expect(budgetLines(fresh)[3].reasons).toEqual([]);
+       |                                           ^
+     84|   });
+     85| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 3 passed (6)
+   Start at  03:17:01
+   Duration  158ms (transform 28ms, setup 0ms, import 39ms, tests 8ms, environment 0ms)
+
