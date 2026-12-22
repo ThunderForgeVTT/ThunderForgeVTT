@@ -75,6 +75,7 @@ export const ROUTE_TEMPLATES = [
   "/world/:id/items",
   "/world/:id/abilities",
   "/world/:id/books",
+  "/world/:id/rules",
   // Spec 106: the world's objectives.
   "/world/:id/objectives",
   "/world/:id/objectives/log",
