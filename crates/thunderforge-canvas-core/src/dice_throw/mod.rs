@@ -225,8 +225,12 @@ pub fn expand(spec: &ThrowSpec) -> (Vec<ThrowDie>, usize) {
                 }),
             }
         }
+        // A clamp shows as a struck face. An exploded die's final value is
+        // its chain's sum, which is no clamp; and a die stored while an
+        // explosion replaced the value ends on its last face, which is none
+        // either.
         let last = *die.rolls.last().expect("rolls is not empty");
-        if die.final_value != last {
+        if die.final_value != die.natural_value() && die.final_value != last {
             let current = chain.last_mut().expect("a chain has a die");
             let at = current.lands_ms();
             if let Some(prev) = current.segments.last_mut() {

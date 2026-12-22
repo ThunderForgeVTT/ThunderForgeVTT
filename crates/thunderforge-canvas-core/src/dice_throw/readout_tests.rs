@@ -107,8 +107,8 @@ fn a_success_count_reads_successes() {
 
 #[test]
 fn an_exploded_chain_reads_the_crates_final_value() {
-    // The crate totals `1d6x` rolling 6, 6, 2 as 2 (research R4); the board
-    // agrees with the chat.
+    // A roll stored while the crate totalled `1d6x` rolling 6, 6, 2 as 2
+    // (research R4) reads as it was stored; the board agrees with the chat.
     let s = spec(
         "1d6x + 1",
         vec![outcome(
@@ -119,6 +119,18 @@ fn an_exploded_chain_reads_the_crates_final_value() {
         ResolutionKind::Total(3.0),
     );
     assert_eq!(readout(&s), "Ayla   2 + 1 = 3");
+}
+
+#[test]
+fn an_exploded_chain_reads_its_sum() {
+    let mut die = outcome(
+        DieSides::Numeric(6),
+        &[6, 6, 2],
+        &[ChainStep::Explode, ChainStep::Explode],
+    );
+    die.final_value = 14;
+    let s = spec("1d6x + 1", vec![die], ResolutionKind::Total(15.0));
+    assert_eq!(readout(&s), "Ayla   14 + 1 = 15");
 }
 
 #[test]

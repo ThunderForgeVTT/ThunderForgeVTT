@@ -230,3 +230,36 @@ fn a_clamp_adds_no_time() {
     let (dice, _) = expand(&s);
     assert_eq!(dice[0].lands_ms(), TIMINGS.tumble_ms);
 }
+
+/// An exploded die is worth its whole chain (6 + 3 = 9): that sum is not a
+/// clamp, and each drawn die shows its own face.
+#[test]
+fn an_exploded_total_is_not_a_clamp() {
+    let mut die = outcome(D6, &[6, 3], &[ChainStep::Explode]);
+    die.final_value = 9;
+    let (dice, _) = expand(&spec("1d6x", vec![die], ResolutionKind::Total(9.0)));
+    assert_eq!(dice.len(), 2);
+    assert_eq!((dice[0].face(), dice[1].face()), (6, 3));
+    assert_eq!((dice[0].clamped(), dice[1].clamped()), (None, None));
+}
+
+/// A die stored while an explosion replaced the value shows as it did then:
+/// its final value is its last face, and nothing is struck.
+#[test]
+fn an_explosion_stored_before_the_fix_draws_as_it_did() {
+    let die = outcome(D6, &[6, 3], &[ChainStep::Explode]);
+    assert_eq!(die.final_value, 3);
+    let (dice, _) = expand(&spec("1d6x", vec![die], ResolutionKind::Total(3.0)));
+    assert_eq!((dice[0].face(), dice[1].face()), (6, 3));
+    assert_eq!((dice[0].clamped(), dice[1].clamped()), (None, None));
+}
+
+/// A clamp on an exploded total still shows: 6 + 3 capped at 8.
+#[test]
+fn a_clamp_on_an_exploded_total_strikes_the_last_face() {
+    let mut die = outcome(D6, &[6, 3], &[ChainStep::Explode]);
+    die.final_value = 8;
+    let (dice, _) = expand(&spec("1d6xmax8", vec![die], ResolutionKind::Total(8.0)));
+    assert_eq!(dice[1].clamped(), Some(3));
+    assert_eq!(dice[1].face(), 8);
+}
