@@ -347,6 +347,9 @@ lint-wasm:
 		--target wasm32-unknown-unknown --all-targets -- -D warnings
 	cargo clippy -p thunderforge-combat --features wasm \
 		--target wasm32-unknown-unknown --all-targets -- -D warnings
+	# Spec 126: the rules conditions, saves and statuses run by, for the browser.
+	cargo clippy -p thunderforge-rules --features wasm \
+		--target wasm32-unknown-unknown --all-targets -- -D warnings
 	# The demo's dice (spec 074): the same crate, with its browser façade.
 	cargo clippy -p thunderforge-dice --features thunderforge-dice/wasm \
 		--target wasm32-unknown-unknown --all-targets -- -D warnings

@@ -9613,6 +9613,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "thunderforge-rules"
+version = "0.1.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+ "thunderforge-canvas-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "thunderforge-server"
 version = "0.1.0"
 dependencies = [

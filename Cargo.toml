@@ -16,6 +16,7 @@ members = [
     "crates/thunderforge-cache-browser",
     "crates/thunderforge-canvas-core",
     "crates/thunderforge-combat",
+    "crates/thunderforge-rules",
     "crates/thunderforge-content",
     "crates/thunderforge-crucible",
     "crates/thunderforge-dice",

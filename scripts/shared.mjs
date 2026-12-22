@@ -45,6 +45,9 @@ const COMBAT_DIR = join(ROOT_DIR, "crates/thunderforge-combat");
  */
 const COMBAT_SOURCE_DIRS = [
   COMBAT_DIR,
+  // Spec 126: what conditions, saves and criticals do, which the fight rules
+  // call; compiled into the same wasm package.
+  join(ROOT_DIR, "crates/thunderforge-rules"),
   join(ROOT_DIR, "crates/thunderforge-dice"),
   join(ROOT_DIR, "crates/thunderforge-canvas-core"),
 ];

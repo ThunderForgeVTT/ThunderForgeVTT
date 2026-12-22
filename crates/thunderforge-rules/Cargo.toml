@@ -1,0 +1,29 @@
+[lints]
+workspace = true
+
+[package]
+name = "thunderforge-rules"
+version = "0.1.0"
+edition = "2024"
+repository = "git@github.com:ThunderForgeVTT/ThunderForgeVTT.git"
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Spec 126 / ADR "rules as declared effects": what a system's conditions,
+# saves and damage traits do, as data a pack declares and these pure functions
+# run. The server's attack, save and check paths call in here; the browser's
+# import review calls the same functions compiled to wasm. Deliberately no
+# database, network, bevy or tokio, and no dice: callers roll, this decides.
+[features]
+# The browser façade, as `thunderforge-combat` has it. Off by default so the
+# server does not carry `wasm-bindgen` for a target it never builds.
+wasm = ["dep:wasm-bindgen"]
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+schemars = { version = "1.2.2", features = ["derive"] }
+thunderforge-canvas-core = { path = "../thunderforge-canvas-core", default-features = false }
+wasm-bindgen = { version = "0.2.127", optional = true }
