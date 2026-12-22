@@ -56,13 +56,41 @@ async fn record(conn: &mut PgConnection, user: Uuid, path: &'static str) {
     let _ = connection_refusals::record(conn, Some(user), Kind::LocalAi, path).await;
 }
 
-/// The share's checks before anything is stored.
+/// The share's checks before anything is stored, for a picture.
 pub async fn check(
     state: &AppState,
     who: &Requester,
     share_id: Uuid,
     target: &Target,
     world_id: Uuid,
+) -> GraphQLResult<Checked> {
+    let claimed_by_asker = if target.kind == TargetKind::Actor {
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+        claimed_by(&mut conn, who.user_id, world_id, target.id)
+            .await
+            .map_err(db)?
+    } else {
+        false
+    };
+    let ask = Ask {
+        target_kind: target.kind.as_str(),
+        role: target.role.as_deref(),
+        claimed_by_asker,
+    };
+    check_share(state, who.user_id, share_id, world_id, KIND, &ask).await
+}
+
+/// The share's checks, for a request of any kind (research D4, D9): the
+/// flag, the share (live, in the world, of `kind`, the asker a member:
+/// anything else is a probe, answered as a random id), the world's switch,
+/// pause, the target scope, the connection online.
+pub async fn check_share(
+    state: &AppState,
+    asker: Uuid,
+    share_id: Uuid,
+    world_id: Uuid,
+    kind_name: &str,
+    ask: &Ask<'_>,
 ) -> GraphQLResult<Checked> {
     if !super::flag_on(state).await {
         return Err(refusal(
@@ -71,25 +99,21 @@ pub async fn check(
         ));
     }
     let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-    connection_refusals::admit(&mut conn, who.user_id)
+    connection_refusals::admit(&mut conn, asker)
         .await
         .map_err(db)??;
     let share = super::load_share(&mut conn, share_id).await.map_err(db)?;
-    let member =
-        crate::auth::world_membership::require_world_member_pg(&mut conn, who.user_id, world_id)
-            .await
-            .is_ok();
-    let Some(share) = share.filter(|s| {
-        s.live()
-            && s.world_id == world_id
-            && s.kind == KIND
-            && member
-            && kinds::kind(&s.kind).is_some()
-    }) else {
-        record(&mut conn, who.user_id, PATH_PROBE).await;
+    let member = crate::auth::world_membership::require_world_member_pg(&mut conn, asker, world_id)
+        .await
+        .is_ok();
+    let Some((share, kind)) = share
+        .filter(|s| s.live() && s.world_id == world_id && s.kind == kind_name && member)
+        .and_then(|s| kinds::kind(&s.kind).map(|k| (s, k)))
+    else {
+        record(&mut conn, asker, PATH_PROBE).await;
         return Err(refusal("NOT_FOUND", NO_SUCH_SHARED_GENERATOR));
     };
-    if share.sharer_id == Some(who.user_id) {
+    if share.sharer_id == Some(asker) {
         return Ok(Checked::Own);
     }
     let allowed = sqlx::query_scalar!(
@@ -100,7 +124,7 @@ pub async fn check(
     .await
     .map_err(db)?;
     if !allowed {
-        record(&mut conn, who.user_id, "share.sharing_off").await;
+        record(&mut conn, asker, "share.sharing_off").await;
         metrics::request("refused_off");
         return Err(refusal(
             "SHARING_OFF",
@@ -108,34 +132,24 @@ pub async fn check(
         ));
     }
     if share.paused_at.is_some() {
-        record(&mut conn, who.user_id, "share.paused").await;
+        record(&mut conn, asker, "share.paused").await;
         metrics::request("refused_paused");
         return Err(refusal(
             "SHARE_PAUSED",
             format!("{} paused sharing this generator.", share.sharer_name),
         ));
     }
-    let claimed_by_asker = target.kind == TargetKind::Actor
-        && claimed_by(&mut conn, who.user_id, world_id, target.id)
-            .await
-            .map_err(db)?;
-    let ask = Ask {
-        target_kind: target.kind.as_str(),
-        role: target.role.as_deref(),
-        claimed_by_asker,
-    };
-    if let Err(words) = rules::target_allowed(share.targets(), &ask) {
-        record(&mut conn, who.user_id, "share.target").await;
+    if let Err(words) = rules::target_allowed(share.targets(), ask) {
+        record(&mut conn, asker, "share.target").await;
         metrics::request("refused_target");
         return Err(refusal("SHARE_TARGET", words));
     }
-    let kind = kinds::kind(&share.kind).expect("checked above");
     let (online, _) = kind
         .online(&mut conn, share.connection_id)
         .await
         .map_err(db)?;
     if !online {
-        record(&mut conn, who.user_id, "share.offline").await;
+        record(&mut conn, asker, "share.offline").await;
         metrics::request("refused_offline");
         return Err(refusal(
             "SHARED_GENERATOR_OFFLINE",
@@ -242,6 +256,70 @@ pub async fn insert(
     }
 }
 
+/// The asker's name, as their requests are kept.
+async fn asker_name(conn: &mut PgConnection, user: Uuid) -> Result<String, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT COALESCE(NULLIF(trim(concat_ws(' ', first_name, last_name)), ''), username)
+           AS \"name!\" FROM users WHERE id = $1",
+        user
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// Under the admission lock: the share's per-member daily cap, then the
+/// shared request (for `subject_id`), and the sharer told when it waits
+/// for them. `Err` is the cap's retry-after, in seconds.
+async fn insert_request(
+    conn: &mut PgConnection,
+    share: &ShareRow,
+    asker: Uuid,
+    asker_name: &str,
+    world_id: Uuid,
+    subject_id: Uuid,
+) -> Result<Result<(Uuid, Approval), i64>, sqlx::Error> {
+    let counted = sqlx::query_scalar!(
+        "SELECT created_at FROM shared_requests
+         WHERE share_id = $1 AND asker_id = $2 AND counts
+           AND created_at > now() - interval '1 day'",
+        share.id,
+        asker
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if let CapCheck::Reached {
+        retry_after_seconds,
+    } = rules::check_cap(share.daily_cap, &counted, Utc::now())
+    {
+        return Ok(Err(retry_after_seconds));
+    }
+    let approval = rules::approval_for(share.run_mode());
+    let request_id = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO shared_requests
+           (id, share_id, world_id, asker_id, asker_name, kind, subject_id, approval,
+            created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $4, $4)",
+        request_id,
+        share.id,
+        world_id,
+        asker,
+        asker_name,
+        share.kind,
+        subject_id,
+        approval.as_str(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    if approval == Approval::Awaiting
+        && let Some(sharer) = share.sharer_id
+    {
+        super::notices::shared_request_waiting(conn, sharer, request_id, world_id, asker_name)
+            .await?;
+    }
+    Ok(Ok((request_id, approval)))
+}
+
 async fn insert_within_limits(
     conn: &mut PgConnection,
     limits: &Limits,
@@ -282,46 +360,12 @@ async fn insert_within_limits(
     if counts.today_all >= limits.daily_per_instance {
         return Ok(Err(Refused::DailyAll(counts.oldest_all.unwrap_or(86_400))));
     }
-    let counted = sqlx::query_scalar!(
-        "SELECT created_at FROM shared_requests
-         WHERE share_id = $1 AND asker_id = $2 AND counts
-           AND created_at > now() - interval '1 day'",
-        share.id,
-        user
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    if let CapCheck::Reached {
-        retry_after_seconds,
-    } = rules::check_cap(share.daily_cap, &counted, Utc::now())
-    {
-        return Ok(Err(Refused::Cap(retry_after_seconds)));
-    }
-    let name = sqlx::query_scalar!(
-        "SELECT COALESCE(NULLIF(trim(concat_ws(' ', first_name, last_name)), ''), username)
-           AS \"name!\" FROM users WHERE id = $1",
-        user
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    let approval = rules::approval_for(share.run_mode());
-    let request_id = Uuid::now_v7();
-    sqlx::query!(
-        "INSERT INTO shared_requests
-           (id, share_id, world_id, asker_id, asker_name, kind, subject_id, approval,
-            created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $4, $4)",
-        request_id,
-        share.id,
-        ins.world_id,
-        user,
-        name,
-        share.kind,
-        ins.id,
-        approval.as_str(),
-    )
-    .execute(&mut *tx)
-    .await?;
+    let name = asker_name(&mut tx, user).await?;
+    let (request_id, approval) =
+        match insert_request(&mut tx, share, user, &name, ins.world_id, ins.id).await? {
+            Ok(stored) => stored,
+            Err(retry) => return Ok(Err(Refused::Cap(retry))),
+        };
     sqlx::query!(
         "INSERT INTO image_generation_jobs
            (id, world_id, target_kind, target_id, target_role, requested_by, requested_by_name,
@@ -354,4 +398,63 @@ async fn insert_within_limits(
     .await?;
     tx.commit().await?;
     Ok(Ok(approval))
+}
+
+/// A request through a share of any kind but the image generator's (whose
+/// admission is [`check`] and [`insert`], with spec 112's limits): the
+/// same checks, cap and approval, its subject being the request itself
+/// (research D4, US6).
+pub async fn admit_request(
+    state: &AppState,
+    asker: Uuid,
+    share_id: Uuid,
+    world_id: Uuid,
+    kind: &str,
+    ask: &Ask<'_>,
+) -> GraphQLResult<super::SharedRequestRow> {
+    let share = match check_share(state, asker, share_id, world_id, kind, ask).await? {
+        Checked::Shared(share) => share,
+        Checked::Own => {
+            return Err(refusal(
+                "OWN_SHARE",
+                "This is your own connection: use it directly.",
+            ));
+        }
+    };
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await.map_err(db)?;
+    sqlx::query!("SELECT pg_advisory_xact_lock(hashtextextended('image_generation_admission', 0))")
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    let name = asker_name(&mut tx, asker).await.map_err(db)?;
+    let stored = insert_request(&mut tx, &share, asker, &name, world_id, Uuid::now_v7())
+        .await
+        .map_err(db)?;
+    let (request_id, approval) = match stored {
+        Ok(stored) => stored,
+        Err(retry) => {
+            drop(tx);
+            record(&mut conn, asker, "share.cap").await;
+            metrics::request("refused_cap");
+            return Err(refusal_retry(
+                "SHARE_DAILY_CAP",
+                format!(
+                    "You have asked {} for as many requests today as they allow.",
+                    share.sharer_name
+                ),
+                retry,
+            ));
+        }
+    };
+    tx.commit().await.map_err(db)?;
+    metrics::request(if approval == Approval::Awaiting {
+        "awaiting"
+    } else {
+        "admitted"
+    });
+    super::approval::load_request(&mut conn, request_id)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| Error::new("The request was not stored"))
 }

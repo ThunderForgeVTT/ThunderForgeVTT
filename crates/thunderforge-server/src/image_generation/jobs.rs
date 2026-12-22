@@ -162,6 +162,18 @@ pub async fn end(
     .rows_affected();
     if moved > 0 {
         super::metrics::job(to, reason_code);
+        // Spec 125 (D9): a picture that no longer counts against the day's
+        // limits no longer counts against its share's cap either.
+        if !counts {
+            sqlx::query!(
+                "UPDATE shared_requests SET counts = false
+                 WHERE id = (SELECT shared_request_id FROM image_generation_jobs WHERE id = $1)
+                   AND counts",
+                id
+            )
+            .execute(&mut *conn)
+            .await?;
+        }
     }
     Ok(moved > 0)
 }

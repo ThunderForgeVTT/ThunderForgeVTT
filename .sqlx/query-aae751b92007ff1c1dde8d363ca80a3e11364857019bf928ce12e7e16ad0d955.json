@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE connection_shares\n             SET run_mode = $2, daily_cap = $3, targets = $4, sharer_first = $5,\n                 updated_at = now(), updated_by = $6\n             WHERE id = $1 AND ended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Text",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aae751b92007ff1c1dde8d363ca80a3e11364857019bf928ce12e7e16ad0d955"
+}

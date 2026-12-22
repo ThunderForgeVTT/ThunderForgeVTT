@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, share_id, world_id, asker_id, asker_name, kind, subject_id, approval,\n                decided_at, decline_reason, counts, created_at\n         FROM shared_requests WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "share_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "share_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "asker_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "asker_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "asker_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "asker_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "subject_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "subject_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "approval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "approval"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "decided_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "decided_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "decline_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "decline_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "counts",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "counts"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "b1004086bf00d0c0ac7e0aa42811c44509b6a42ced0f3f99ced78676f67fb1e5"
+}

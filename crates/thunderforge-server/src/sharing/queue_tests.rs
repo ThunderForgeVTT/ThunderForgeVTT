@@ -18,6 +18,7 @@ fn job(asker: Uuid, s: i64, share: Option<bool>) -> Candidate {
         asker,
         queued_at: at(s),
         sharer_first: share,
+        served: 0,
     }
 }
 
@@ -79,4 +80,24 @@ fn one_asker_with_three_waits_behind_one_job_of_each_other_asker() {
         .map(|id| order.iter().position(|o| o == id).unwrap() + 1)
         .collect();
     assert_eq!(places, vec![1, 6, 7], "{order:?}");
+}
+
+#[test]
+fn turns_already_had_this_round_count() {
+    // B asked three times before the others; B's first is made, so B's
+    // second, though queued first, waits behind everyone who has not had a
+    // turn yet (SC-005 across claims, not within one).
+    let (b, c, d) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let b2 = Candidate {
+        served: 1,
+        ..job(b, 1, Some(false))
+    };
+    let b3 = Candidate {
+        served: 1,
+        ..job(b, 2, Some(false))
+    };
+    let c1 = job(c, 3, Some(false));
+    let d1 = job(d, 4, Some(false));
+    let order = queue::order(&[b2.clone(), b3.clone(), c1.clone(), d1.clone()]);
+    assert_eq!(order, vec![c1.job_id, d1.job_id, b2.job_id, b3.job_id]);
 }

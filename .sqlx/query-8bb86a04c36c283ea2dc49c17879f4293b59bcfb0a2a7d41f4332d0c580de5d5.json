@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shared_requests SET created_at = now() - interval '25 hours' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8bb86a04c36c283ea2dc49c17879f4293b59bcfb0a2a7d41f4332d0c580de5d5"
+}

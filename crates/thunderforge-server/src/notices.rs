@@ -50,6 +50,12 @@ pub mod kind {
     /// To whoever asked for a generated picture: an administrator read its
     /// description while handling a report about it (spec 124 FR-010).
     pub const PROMPT_VIEWED: &str = "prompt_viewed";
+    /// To a sharer: someone asked their shared generator for something that
+    /// waits for their approval (spec 125 D16).
+    pub const SHARED_REQUEST_WAITING: &str = "shared_request_waiting";
+    /// To a sharer: the Game Master stopped their share, or turned sharing
+    /// off in its world (spec 125 D16).
+    pub const SHARE_STOPPED: &str = "share_stopped";
 }
 
 /// Write one notice, on a connection the caller already holds — so it lands

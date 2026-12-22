@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM image_generation_jobs\n         WHERE state <> 'accepted'\n           AND state IN ('discarded', 'expired', 'failed', 'timed_out', 'cancelled', 'interrupted',\n                         'declined', 'lapsed')\n           AND COALESCE(finished_at, created_at) < now() - make_interval(days => $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "318a7209ffb3e4383c6542bd807408a678972309aa36021cf4819a94894b8998"
+}

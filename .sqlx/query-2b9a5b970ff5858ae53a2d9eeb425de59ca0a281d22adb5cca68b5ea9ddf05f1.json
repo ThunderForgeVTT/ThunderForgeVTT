@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs SET queued_at = now(), updated_at = now()\n                     WHERE id = $1 AND state = 'waiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b9a5b970ff5858ae53a2d9eeb425de59ca0a281d22adb5cca68b5ea9ddf05f1"
+}

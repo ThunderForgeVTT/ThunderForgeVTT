@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shared_requests\n         SET approval = 'declined', counts = false, decided_at = now(), decline_reason = $3,\n             updated_by = $2\n         WHERE id = $1 AND approval = 'awaiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0175df30a856673aab43b926fec740d7c72850e6dfbb8d731f489ec9b166157a"
+}

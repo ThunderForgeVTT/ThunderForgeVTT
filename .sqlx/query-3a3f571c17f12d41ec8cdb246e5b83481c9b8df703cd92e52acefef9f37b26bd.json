@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ended_reason FROM connection_shares WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ended_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "ended_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3a3f571c17f12d41ec8cdb246e5b83481c9b8df703cd92e52acefef9f37b26bd"
+}

@@ -755,6 +755,64 @@ async fn seed(
         .await
         .expect("a finished picture");
         ids.insert("imageJob", job.to_string());
+
+        // Spec 125: the Game Master shares a generator with the world, and
+        // the player's request through it waits for their approval.
+        let key = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO local_ai_keys (id, user_id, name, token_hash, created_by, updated_by)
+             VALUES ($1, $2, 'desktop', $3, $2, $2)",
+            key,
+            owner,
+            &key.as_bytes()[..],
+        )
+        .execute(pg)
+        .await
+        .expect("a generator");
+        let share = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO connection_shares
+               (id, kind, connection_id, world_id, sharer_id, sharer_name, run_mode, targets)
+             VALUES ($1, 'local_ai', $2, $3, $4, 'GM', 'waits_for_approval', 'own_characters')",
+            share,
+            key,
+            world,
+            owner,
+        )
+        .execute(pg)
+        .await
+        .expect("a share");
+        let (request, shared_job) = (Uuid::now_v7(), Uuid::now_v7());
+        sqlx::query!(
+            "INSERT INTO shared_requests
+               (id, share_id, world_id, asker_id, asker_name, kind, subject_id, approval)
+             VALUES ($1, $2, $3, $4, 'Player', 'local_ai', $5, 'awaiting')",
+            request,
+            share,
+            world,
+            player,
+            shared_job,
+        )
+        .execute(pg)
+        .await
+        .expect("a request");
+        sqlx::query!(
+            "INSERT INTO image_generation_jobs
+               (id, world_id, target_kind, target_id, target_role, requested_by,
+                requested_by_name, prompt, shape, width, height, state, deadline_at,
+                shared_request_id, shared_by_name)
+             VALUES ($1, $2, 'actor', $3, 'portrait', $4, 'Player', 'a knight', 'portrait',
+                     832, 1216, 'waiting', now() + interval '1 hour', $5, 'GM')",
+            shared_job,
+            world,
+            actor,
+            player,
+            request,
+        )
+        .execute(pg)
+        .await
+        .expect("a waiting shared picture");
+        ids.insert("sharedRequest", request.to_string());
     }
 
     ids

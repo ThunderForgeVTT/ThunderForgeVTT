@@ -258,13 +258,35 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
     )
     .fetch_all(&mut *tx)
     .await?;
+    // Turns already had this round (D7, SC-005): what this key took for each
+    // asker since the oldest job waiting now was queued.
+    let served: std::collections::HashMap<Uuid, usize> = match eligible.first() {
+        Some(oldest) if eligible.iter().any(|r| r.sharer_first.is_some()) => sqlx::query!(
+            r#"SELECT requested_by AS "asker!", count(*) AS "n!"
+                   FROM image_generation_jobs
+                   WHERE local_ai_key_id = $1 AND claimed_at >= $2 AND requested_by IS NOT NULL
+                   GROUP BY requested_by"#,
+            bearer.key_id,
+            oldest.queued_at
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|r| (r.asker, r.n as usize))
+        .collect(),
+        _ => Default::default(),
+    };
     let mut candidates: Vec<Candidate> = eligible
         .into_iter()
-        .map(|row| Candidate {
-            job_id: row.id,
-            asker: row.requested_by.unwrap_or_default(),
-            queued_at: row.queued_at,
-            sharer_first: row.sharer_first,
+        .map(|row| {
+            let asker = row.requested_by.unwrap_or_default();
+            Candidate {
+                job_id: row.id,
+                asker,
+                queued_at: row.queued_at,
+                sharer_first: row.sharer_first,
+                served: served.get(&asker).copied().unwrap_or(0),
+            }
         })
         .collect();
     // The pick, locked; if another claim took it meanwhile, pick once more.

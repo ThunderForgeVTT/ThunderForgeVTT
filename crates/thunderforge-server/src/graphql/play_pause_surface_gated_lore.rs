@@ -108,6 +108,12 @@ pub const GATED_LORE: &[(&str, &str)] = &[
         "acceptGeneratedImage",
         r#"mutation { acceptGeneratedImage(jobId: "{imageJob}") { __typename } }"#,
     ),
+    // Spec 125: approving a request through a shared generator starts work
+    // in the world; deciding against it (declining) does not, and is open.
+    (
+        "approveSharedRequest",
+        r#"mutation { approveSharedRequest(sharedRequestId: "{sharedRequest}") { __typename } }"#,
+    ),
     (
         "clearSceneBackground",
         r#"mutation { clearSceneBackground(sceneId: "{scene}") }"#,

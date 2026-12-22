@@ -75,6 +75,11 @@ pub const CALLED_AS: &[(&str, &[Who], &str)] = &[
         "a Game Master does not claim characters",
     ),
     (
+        "approveSharedRequest",
+        &[Who::GameMaster],
+        "a request through a shared generator is decided by its sharer, and nobody else (spec 125)",
+    ),
+    (
         "acceptGeneratedImage",
         &[Who::GameMaster],
         "a picture is used by the person who asked for it, and nobody else (spec 112)",
@@ -185,6 +190,18 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     // setup of their own connection, like the keys above; it changes nothing
     // in the world. Asking a shared generator is `generateImage`, gated.
     "shareConnection",
+    // Spec 125: changing, pausing or stopping one's own share, and declining
+    // a request through it: the person's own connection, and a request that
+    // then never runs. Approving one starts work: `approveSharedRequest`,
+    // gated.
+    "updateConnectionShare",
+    "stopConnectionShare",
+    "declineSharedRequest",
+    // Spec 125: whether members share generators with a world, and stopping
+    // one share, are the Game Master's administration of the world, like its
+    // assistant capabilities: a pause does not stop them deciding.
+    "setWorldConnectionSharing",
+    "stopWorldConnectionShare",
     // Spec 118: a person's own D&D Beyond connection and sign-in, and their
     // own import jobs: following one, stopping one. Accepting a review only
     // queues it; the job's apply is spec 048's, which refuses a paused world

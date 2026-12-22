@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO image_generation_jobs\n               (id, world_id, target_kind, target_id, target_role, requested_by,\n                requested_by_name, prompt, shape, width, height, state, deadline_at,\n                shared_request_id, shared_by_name)\n             VALUES ($1, $2, 'actor', $3, 'portrait', $4, 'Player', 'a knight', 'portrait',\n                     832, 1216, 'waiting', now() + interval '1 hour', $5, 'GM')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4e8171a1b52c2cb5155174c88f92a4d8af7de0b31f61284c87f5db1be988afad"
+}

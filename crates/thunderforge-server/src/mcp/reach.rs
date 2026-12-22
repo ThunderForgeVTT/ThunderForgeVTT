@@ -211,6 +211,10 @@ pub const GAME_MASTER_ONLY: &[&str] = &[
     "postRecapToDiscord",
     // Spec 123 US5: what a lost Discord role does to a member.
     "setDiscordRoleLossChoice",
+    // Spec 125 (research D13): whether members share generators with the
+    // world, and stopping a member's share.
+    "setWorldConnectionSharing",
+    "stopWorldConnectionShare",
 ];
 
 /// What a [`GAME_MASTER_ONLY`] tool does, in its refusal's words.
@@ -225,6 +229,8 @@ fn game_master_only_doing(tool: &str) -> &'static str {
         "setDiscordPostChoices" => "choose what a Discord channel hears",
         "postRecapToDiscord" => "post a recap to Discord",
         "setDiscordRoleLossChoice" => "choose what a lost Discord role does",
+        "setWorldConnectionSharing" => "decide whether members share generators with a world",
+        "stopWorldConnectionShare" => "stop a member's generator being shared with a world",
         _ => "adopt staged content",
     }
 }

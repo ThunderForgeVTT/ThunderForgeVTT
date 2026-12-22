@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO local_ai_keys (id, user_id, name, token_hash, created_by, updated_by)\n             VALUES ($1, $2, 'desktop', $3, $2, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87884dcc440e9449a2ba21719b8592556ae4dbc453f718248b36adb8307e710e"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shared_requests SET approval = 'approved', decided_at = now(), updated_by = $2\n         WHERE id = $1 AND approval = 'awaiting'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1e2d1daf284f377c27c2f28b8afee1e8e28302ad29349b7735315340d7499a24"
+}

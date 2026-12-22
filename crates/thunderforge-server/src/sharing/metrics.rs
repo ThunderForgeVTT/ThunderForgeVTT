@@ -83,3 +83,39 @@ mod unit {
         );
     }
 }
+
+/// When the sweep last looked for shares ended by a trigger.
+static TRIGGERS_SEEN_UNTIL: std::sync::Mutex<Option<chrono::DateTime<chrono::Utc>>> =
+    std::sync::Mutex::new(None);
+
+/// Counts the shares the database's triggers ended since the last look
+/// (a key revoked, a sharer gone from the world: research D15), as a
+/// trigger cannot call the meter. The first look only sets the mark.
+pub async fn count_ended_by_triggers(conn: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    let now = chrono::Utc::now();
+    let since = {
+        let mut mark = TRIGGERS_SEEN_UNTIL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let since = *mark;
+        *mark = Some(now);
+        since
+    };
+    let Some(since) = since else {
+        return Ok(());
+    };
+    let ended = sqlx::query!(
+        r#"SELECT ended_reason AS "reason!", count(*) AS "n!" FROM connection_shares
+           WHERE ended_at > $1 AND ended_at <= $2
+             AND ended_reason IN ('connection_revoked', 'sharer_left')
+           GROUP BY ended_reason"#,
+        since,
+        now
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for row in ended {
+        shares("ended", Some(&row.reason), row.n as u64);
+    }
+    Ok(())
+}

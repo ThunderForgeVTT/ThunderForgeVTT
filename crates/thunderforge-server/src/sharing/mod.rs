@@ -14,9 +14,11 @@
 //! Every function here takes one pool connection at a time (spec 109).
 
 pub mod admission;
+pub mod approval;
 pub mod graphql;
 pub mod kinds;
 pub mod metrics;
+pub mod notices;
 pub mod queue;
 pub mod rules;
 
@@ -475,23 +477,75 @@ pub async fn recent_requests(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|r| graphql::SharedRequestSummary {
-            id: r.id,
-            asker_name: r.asker_name,
-            target_kind: r
-                .target_kind
-                .as_deref()
-                .and_then(crate::image_generation::targets::TargetKind::parse)
-                .unwrap_or(crate::image_generation::targets::TargetKind::Actor),
-            state: crate::image_generation::graphql::ImageGenerationState::parse(
-                r.state.as_deref().unwrap_or("interrupted"),
-            ),
-            approval: Approval::parse(&r.approval)
-                .unwrap_or(Approval::Stopped)
-                .into(),
-            created_at: r.created_at,
+        .map(|r| {
+            summary(
+                r.id,
+                r.asker_name,
+                &r.approval,
+                r.created_at,
+                r.target_kind,
+                r.state,
+            )
         })
         .collect())
+}
+
+/// One request, as [`recent_requests`] lists it.
+pub async fn request_summary(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<graphql::SharedRequestSummary>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"SELECT r.id, r.asker_name, r.approval, r.created_at,
+                  j.target_kind AS "target_kind?", j.state AS "state?"
+           FROM shared_requests r
+           LEFT JOIN image_generation_jobs j ON j.shared_request_id = r.id
+           WHERE r.id = $1"#,
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row.map(|r| {
+        summary(
+            r.id,
+            r.asker_name,
+            &r.approval,
+            r.created_at,
+            r.target_kind,
+            r.state,
+        )
+    }))
+}
+
+fn summary(
+    id: Uuid,
+    asker_name: String,
+    approval: &str,
+    created_at: DateTime<Utc>,
+    target_kind: Option<String>,
+    state: Option<String>,
+) -> graphql::SharedRequestSummary {
+    use crate::image_generation::graphql::ImageGenerationState;
+    use crate::image_generation::targets::TargetKind;
+    let approval = Approval::parse(approval).unwrap_or(Approval::Stopped);
+    graphql::SharedRequestSummary {
+        id,
+        asker_name,
+        target_kind: target_kind
+            .as_deref()
+            .and_then(TargetKind::parse)
+            .unwrap_or(TargetKind::Actor),
+        // A request with no job of its own (another kind's) reads as
+        // waiting while it awaits or runs, and as ended otherwise.
+        state: ImageGenerationState::parse(state.as_deref().unwrap_or(match approval {
+            Approval::NotNeeded | Approval::Awaiting | Approval::Approved => "waiting",
+            Approval::Declined => "declined",
+            Approval::Lapsed => "lapsed",
+            Approval::Stopped => "interrupted",
+        })),
+        approval: approval.into(),
+        created_at,
+    }
 }
 
 /// A live share with one world, as one member sees it now (FR-004).
@@ -566,4 +620,223 @@ pub async fn world_view(
         });
     }
     Ok(out)
+}
+
+// ── Spec 125 US2, US4, US5: changing, pausing and ending shares ─────────
+
+/// The refusal for a share the caller cannot change or stop.
+pub const NO_SUCH_SHARE: &str = "No such share";
+
+/// The live share `share_id` if `user` is its sharer; else the refusal,
+/// recorded under `path` (spec 124: no one learns a share exists by
+/// probing it).
+async fn own_live_share(
+    conn: &mut PgConnection,
+    user: Uuid,
+    share_id: Uuid,
+    path: &'static str,
+) -> async_graphql::Result<ShareRow> {
+    crate::connection_refusals::admit(conn, user)
+        .await
+        .map_err(db)??;
+    match load_share(conn, share_id).await.map_err(db)? {
+        Some(share) if share.live() && share.sharer_id == Some(user) => Ok(share),
+        found => {
+            let kind = found
+                .as_ref()
+                .and_then(|s| kinds::kind(&s.kind))
+                .map_or(crate::connection_refusals::Kind::LocalAi, |k| {
+                    k.refusal_kind()
+                });
+            let _ = crate::connection_refusals::record(conn, Some(user), kind, path).await;
+            Err(refusal("NOT_FOUND", NO_SUCH_SHARE))
+        }
+    }
+}
+
+/// The sharer changes a share's rules, or pauses or resumes it (FR-003,
+/// FR-020). Requests already admitted, and those awaiting a decision, keep
+/// their place under a change of rules (US2-4) and under a pause (D19).
+pub async fn update(
+    state: &AppState,
+    user: Uuid,
+    share_id: Uuid,
+    rules: Option<Rules>,
+    paused: Option<bool>,
+) -> async_graphql::Result<ShareRow> {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let share = own_live_share(&mut conn, user, share_id, "graphql.updateConnectionShare").await?;
+    if let Some(rules) = rules {
+        let kind = kinds::kind(&share.kind)
+            .ok_or_else(|| refusal("NOT_SHAREABLE", "This kind of connection cannot be shared"))?;
+        check_rules(kind, &rules)?;
+        sqlx::query!(
+            "UPDATE connection_shares
+             SET run_mode = $2, daily_cap = $3, targets = $4, sharer_first = $5,
+                 updated_at = now(), updated_by = $6
+             WHERE id = $1 AND ended_at IS NULL",
+            share_id,
+            rules.run_mode.as_str(),
+            rules.daily_cap,
+            rules.targets.as_str(),
+            rules.sharer_first,
+            user,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        metrics::share_event("changed", None);
+    }
+    if let Some(paused) = paused
+        && paused != share.paused_at.is_some()
+    {
+        sqlx::query!(
+            "UPDATE connection_shares
+             SET paused_at = CASE WHEN $2 THEN now() ELSE NULL END,
+                 updated_at = now(), updated_by = $3
+             WHERE id = $1 AND ended_at IS NULL",
+            share_id,
+            paused,
+            user,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+        metrics::share_event(if paused { "paused" } else { "resumed" }, None);
+    }
+    let row = load_share(&mut conn, share_id)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| refusal("NOT_FOUND", NO_SUCH_SHARE))?;
+    drop(conn);
+    if paused == Some(false) {
+        // Resumed: anything queued may go again.
+        state.image_generation.wake(user);
+    }
+    Ok(row)
+}
+
+/// Whether `user` runs `world_id` (its Owner or a Game Master).
+async fn runs_world(
+    conn: &mut PgConnection,
+    user: Uuid,
+    world_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    use std::str::FromStr as _;
+    Ok(
+        match crate::auth::world_membership::require_world_member_pg(conn, user, world_id).await {
+            Ok(role) => thunderforge_core::models::invites::WorldMemberRole::from_str(&role)
+                .is_ok_and(|r| r.can_change_roles()),
+            Err(_) => false,
+        },
+    )
+}
+
+/// Ends a share and does what follows: the kind's own queued subjects end,
+/// their followers are told, and (by a Game Master) the sharer gets a
+/// notice.
+async fn end_and_tell(
+    state: &AppState,
+    conn: &mut PgConnection,
+    share: &ShareRow,
+    reason: EndReason,
+    by: Uuid,
+) -> Result<(), sqlx::Error> {
+    let mut changed = end(conn, share.id, reason).await?;
+    if let Some(kind) = kinds::kind(&share.kind) {
+        changed.extend(kind.end_queued(conn, share.id).await?);
+    }
+    if matches!(reason, EndReason::StoppedByGm | EndReason::SharingTurnedOff)
+        && let Some(sharer) = share.sharer_id
+        && sharer != by
+    {
+        notices::share_stopped(conn, sharer, share, reason).await?;
+    }
+    for id in changed {
+        state.image_generation.changed(id);
+    }
+    Ok(())
+}
+
+/// Stops a share: its sharer's (`stopConnectionShare`), or a Game Master
+/// of its world's (`stopWorldConnectionShare`, `as_gm`). Anyone else, and
+/// a Game Master on the sharer's field, read it as no share, recorded.
+pub async fn stop(
+    state: &AppState,
+    user: Uuid,
+    share_id: Uuid,
+    as_gm: bool,
+) -> async_graphql::Result<bool> {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let (share, reason) = if as_gm {
+        crate::connection_refusals::admit(&mut conn, user)
+            .await
+            .map_err(db)??;
+        let found = load_share(&mut conn, share_id).await.map_err(db)?;
+        let allowed = match &found {
+            Some(share) if share.live() => runs_world(&mut conn, user, share.world_id)
+                .await
+                .map_err(db)?,
+            _ => false,
+        };
+        match found {
+            Some(share) if allowed => (share, EndReason::StoppedByGm),
+            _ => {
+                let _ = crate::connection_refusals::record(
+                    &mut conn,
+                    Some(user),
+                    crate::connection_refusals::Kind::LocalAi,
+                    "graphql.stopWorldConnectionShare",
+                )
+                .await;
+                return Err(refusal("NOT_FOUND", NO_SUCH_SHARE));
+            }
+        }
+    } else {
+        let share =
+            own_live_share(&mut conn, user, share_id, "graphql.stopConnectionShare").await?;
+        (share, EndReason::Stopped)
+    };
+    end_and_tell(state, &mut conn, &share, reason, user)
+        .await
+        .map_err(db)?;
+    Ok(true)
+}
+
+/// A Game Master turns sharing with their world on or off (FR-030). Off
+/// ends every live share with it, each sharer told; on lets members share
+/// again (nothing ended comes back).
+pub async fn set_world_sharing(
+    state: &AppState,
+    user: Uuid,
+    world_id: Uuid,
+    allowed: bool,
+) -> async_graphql::Result<()> {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    require_member(&mut conn, user, world_id).await?;
+    if !runs_world(&mut conn, user, world_id).await.map_err(db)? {
+        return Err(refusal(
+            "FORBIDDEN",
+            "Only the world's Game Master decides whether members share generators with it",
+        ));
+    }
+    sqlx::query!(
+        "UPDATE worlds SET connection_sharing_allowed = $2 WHERE id = $1",
+        world_id,
+        allowed
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    if !allowed {
+        for share in live_shares_in_world(&mut conn, world_id)
+            .await
+            .map_err(db)?
+        {
+            end_and_tell(state, &mut conn, &share, EndReason::SharingTurnedOff, user)
+                .await
+                .map_err(db)?;
+        }
+    }
+    Ok(())
 }

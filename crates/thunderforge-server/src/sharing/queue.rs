@@ -15,18 +15,26 @@ pub struct Candidate {
     /// `None`: the generator owner's own job. `Some(sharer_first)`: a job
     /// through a share, and whether that share puts the sharer first.
     pub sharer_first: Option<bool>,
+    /// How many of the asker's jobs this generator already took since the
+    /// oldest job waiting now was queued: turns already had this round. A
+    /// job's place among its asker's waiting jobs alone would forget them,
+    /// and one asker's batch would run back to back (SC-005).
+    pub served: usize,
 }
 
-/// Each candidate's turn: its place among its asker's waiting jobs
-/// (0 for the oldest).
+/// Each candidate's turn: the turns its asker already had this round, plus
+/// its place among its asker's waiting jobs (0 for the oldest).
 fn turns(candidates: &[Candidate]) -> Vec<usize> {
     candidates
         .iter()
         .map(|c| {
-            candidates
-                .iter()
-                .filter(|o| o.asker == c.asker && (o.queued_at, o.job_id) < (c.queued_at, c.job_id))
-                .count()
+            c.served
+                + candidates
+                    .iter()
+                    .filter(|o| {
+                        o.asker == c.asker && (o.queued_at, o.job_id) < (c.queued_at, c.job_id)
+                    })
+                    .count()
         })
         .collect()
 }

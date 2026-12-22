@@ -7,9 +7,9 @@ use async_trait::async_trait;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::CONNECTED_WITHIN;
+use super::{CONNECTED_WITHIN, jobs};
 use crate::connection_refusals;
-use crate::sharing::kinds::ShareableKind;
+use crate::sharing::kinds::{Decision, ShareableKind};
 
 /// The kind's name.
 pub const KIND: &str = "local_ai";
@@ -87,4 +87,105 @@ impl ShareableKind for LocalAi {
         .await?;
         Ok(row.map_or((false, None), |r| (r.online, r.reported_model_label)))
     }
+
+    /// Approved: the job joins the queue now (D7). Declined or lapsed: the
+    /// job ends, counting against no limit (D6).
+    async fn on_decided(
+        &self,
+        conn: &mut PgConnection,
+        subject_id: Uuid,
+        decision: &Decision,
+        sharer_name: &str,
+    ) -> Result<Vec<Uuid>, sqlx::Error> {
+        let moved = match decision {
+            Decision::Approved => {
+                sqlx::query!(
+                    "UPDATE image_generation_jobs SET queued_at = now(), updated_at = now()
+                     WHERE id = $1 AND state = 'waiting'",
+                    subject_id
+                )
+                .execute(&mut *conn)
+                .await?
+                .rows_affected()
+                    > 0
+            }
+            Decision::Declined(reason) => {
+                let message = reason
+                    .clone()
+                    .unwrap_or_else(|| format!("{sharer_name} declined this request."));
+                jobs::end(
+                    conn,
+                    subject_id,
+                    &[jobs::WAITING],
+                    jobs::DECLINED,
+                    Some("declined"),
+                    Some(&message),
+                    false,
+                )
+                .await?
+            }
+            Decision::Lapsed => {
+                jobs::end(
+                    conn,
+                    subject_id,
+                    &[jobs::WAITING],
+                    jobs::LAPSED,
+                    Some("lapsed"),
+                    Some(&format!(
+                        "{sharer_name} did not decide on this request within a day."
+                    )),
+                    false,
+                )
+                .await?
+            }
+        };
+        Ok(if moved { vec![subject_id] } else { Vec::new() })
+    }
+}
+
+/// A request waiting for its sharer's decision, with what the sharer needs
+/// to decide it: the only place a sharer reads an asker's description
+/// (FR-050).
+#[derive(Debug, Clone)]
+pub struct Pending {
+    pub id: Uuid,
+    pub world_id: Uuid,
+    pub world_name: String,
+    pub asker_name: String,
+    pub target_kind: String,
+    pub target_id: Uuid,
+    pub target_role: Option<String>,
+    pub target_label: String,
+    pub prompt: String,
+    pub negative_prompt: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// The requests awaiting `sharer`'s decision, oldest first.
+pub async fn pending_for(
+    conn: &mut PgConnection,
+    sharer: Uuid,
+) -> Result<Vec<Pending>, sqlx::Error> {
+    sqlx::query_as!(
+        Pending,
+        r#"SELECT r.id, r.world_id, w.name AS world_name, r.asker_name, j.target_kind,
+                  j.target_id, j.target_role,
+                  COALESCE(a.label, l.title, tw.name, sc.name, '') AS "target_label!",
+                  j.prompt, j.negative_prompt, r.created_at
+           FROM shared_requests r
+           JOIN connection_shares s ON s.id = r.share_id
+           JOIN worlds w ON w.id = r.world_id
+           JOIN image_generation_jobs j ON j.id = r.subject_id AND j.shared_request_id = r.id
+           LEFT JOIN world_actors a ON j.target_kind = 'actor' AND a.id = j.target_id
+           LEFT JOIN world_lore_entries l ON j.target_kind = 'lore_entry' AND l.id = j.target_id
+           LEFT JOIN worlds tw ON j.target_kind = 'world' AND tw.id = j.target_id
+           LEFT JOIN scenes sc ON j.target_kind = 'scene' AND sc.scene_id = j.target_id
+           WHERE s.sharer_id = $1 AND s.kind = $2 AND r.approval = 'awaiting'
+             AND s.ended_at IS NULL
+           ORDER BY r.created_at"#,
+        sharer,
+        KIND
+    )
+    .fetch_all(&mut *conn)
+    .await
 }

@@ -1062,6 +1062,41 @@ type AppMutationRoot {
 	"""
 	shareConnection(input: ShareConnectionInput!): ConnectionShare! @mcp(scope: "images:share")
 	"""
+	Change the rules of a generator you share (`rules`), or pause or
+	resume it (`paused`). Requests already admitted keep their place,
+	and those waiting for your approval keep waiting; a pause refuses
+	new requests until you resume.
+	"""
+	updateConnectionShare(shareId: UUID!, rules: ConnectionShareRulesInput, paused: Boolean): ConnectionShare! @mcp(scope: "images:share")
+	"""
+	Stop sharing one of your generators with a world. Its requests not
+	yet started end, their askers told; pictures already being made
+	finish.
+	"""
+	stopConnectionShare(shareId: UUID!): Boolean! @mcp(scope: "images:share")
+	"""
+	As a Game Master of the share's world, stop a member's generator
+	being shared with it. The sharer is told; requests not yet started
+	end.
+	"""
+	stopWorldConnectionShare(shareId: UUID!): Boolean! @mcp(scope: "connections:write")
+	"""
+	Approve a request waiting for your decision (`sharedRequestId` from
+	`pendingSharedRequests`): it joins your generator's queue now.
+	"""
+	approveSharedRequest(sharedRequestId: UUID!): SharedRequestSummary! @mcp(scope: "images:share")
+	"""
+	Decline a request waiting for your decision, with an optional reason
+	(at most 300 characters) the asker sees. It counts against no limit.
+	"""
+	declineSharedRequest(sharedRequestId: UUID!, reason: String): SharedRequestSummary! @mcp(scope: "images:share")
+	"""
+	As the world's Game Master, decide whether members may share their
+	generators with it. Turning it off ends every share with the world
+	(requests not yet started end) and tells each sharer.
+	"""
+	setWorldConnectionSharing(worldId: UUID!, allowed: Boolean!): WorldConnectionSharing! @mcp(scope: "connections:write")
+	"""
 	Report a generated picture to this instance's administrators: one
 	you can see whose `generated` is true, by its `generatedPictureId`.
 	Say why in `reason` (at most 1000 characters). Nothing in the world
@@ -2394,6 +2429,15 @@ type AppQueryRoot {
 	computer, which receives your description to draw it.
 	"""
 	worldConnectionShares(worldId: UUID!): WorldConnectionSharing! @mcp(scope: "images:generate")
+	"""
+	Requests waiting for your decision on the generators you share,
+	oldest first: who asked, in which world, for which picture, and
+	their description. This is the only place you see a member's
+	description, and only while it waits for you. Decide each with
+	`approveSharedRequest` or `declineSharedRequest`; one left a day
+	lapses.
+	"""
+	pendingSharedRequests: [PendingSharedRequest!]! @mcp(scope: "images:share")
 	"""
 	Administrators: open reports about generated pictures, oldest first.
 	"""
@@ -9987,6 +10031,31 @@ input PeerSignalInput {
 	Opaque. The server is a post box.
 	"""
 	payload: String!
+}
+
+"""
+A request waiting for the sharer's decision: the only place the sharer
+sees an asker's description (FR-050).
+"""
+type PendingSharedRequest {
+	"""
+	Pass it as `sharedRequestId` to approve or decline it.
+	"""
+	id: UUID!
+	world: WorldSummary!
+	askerName: String!
+	target: ImageGenerationTarget!
+	"""
+	The character's, lore entry's, world's or scene's name.
+	"""
+	targetLabel: String!
+	prompt: String!
+	negativePrompt: String!
+	createdAt: DateTime!
+	"""
+	When it lapses if you have not decided.
+	"""
+	lapsesAt: DateTime!
 }
 
 input PickUpPlacedItemInput {

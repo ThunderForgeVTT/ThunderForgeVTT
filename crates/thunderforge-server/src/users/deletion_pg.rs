@@ -144,6 +144,19 @@ pub(crate) async fn delete_user_data_on_pg(
     .execute(&mut *tx)
     .await?;
 
+    // Spec 125 (research D5): the shares of the person's generators end
+    // with them (their keys go with the account), so requests queued on
+    // them end as "sharing stopped". Ended here rather than left to the
+    // key's trigger: the account's cascade clears the sharer before that
+    // trigger runs, and a live share without its sharer is refused.
+    sqlx::query!(
+        r#"SELECT end_connection_share(id, 'connection_revoked') AS "ended"
+           FROM connection_shares WHERE sharer_id = $1 AND ended_at IS NULL"#,
+        user_id
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
     summary.users_deleted += sqlx::query!("DELETE FROM users WHERE id = $1", user_id)
         .execute(&mut *tx)
         .await?

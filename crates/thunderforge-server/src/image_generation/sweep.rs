@@ -8,6 +8,8 @@
 //!   picture; a shared job waits while the shared generator is seen. Either
 //!   way, an hour unclaimed ends it. A shared job awaiting approval is not
 //!   the generator's to take yet, and waits for its decision.
+//! - Spec 125 (D6): a shared request awaiting its sharer's decision for a
+//!   day → `lapsed` (not counted).
 //! - `running` past its deadline → `timed_out` (counted).
 //! - `finished` past its 24 h → `expired`, its candidate deleted.
 //! - Terminal rows never accepted, after 30 days → deleted.
@@ -38,6 +40,9 @@ pub struct Swept {
     pub interrupted: Vec<Uuid>,
     pub timed_out: Vec<Uuid>,
     pub expired: Vec<Uuid>,
+    /// Spec 125 (D6): requests through a share that waited a day for their
+    /// sharer's decision.
+    pub lapsed: Vec<Uuid>,
     pub purged: u64,
 }
 
@@ -101,6 +106,8 @@ pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
         interrupted,
         ..Swept::default()
     };
+    swept.lapsed = crate::sharing::approval::lapse_due(&mut conn).await?;
+    crate::sharing::metrics::count_ended_by_triggers(&mut conn).await?;
     swept.timed_out = sqlx::query_scalar!(
         "UPDATE image_generation_jobs
          SET state = 'timed_out', reason_code = 'timeout',
@@ -122,7 +129,8 @@ pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
     let purged = sqlx::query!(
         "DELETE FROM image_generation_jobs
          WHERE state <> 'accepted'
-           AND state IN ('discarded', 'expired', 'failed', 'timed_out', 'cancelled', 'interrupted')
+           AND state IN ('discarded', 'expired', 'failed', 'timed_out', 'cancelled', 'interrupted',
+                         'declined', 'lapsed')
            AND COALESCE(finished_at, created_at) < now() - make_interval(days => $1)",
         RETENTION.num_days() as i32
     )
@@ -162,6 +170,7 @@ pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
         .iter()
         .chain(&swept.timed_out)
         .chain(&swept.expired)
+        .chain(&swept.lapsed)
     {
         state.image_generation.changed(*id);
     }

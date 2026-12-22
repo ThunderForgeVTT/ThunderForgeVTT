@@ -571,3 +571,86 @@ fn sharing_through_an_assistant_needs_the_share_scope() {
         );
     });
 }
+
+// ── Spec 125 T037: approving through assistants ────────────────────────
+
+#[test]
+fn the_sharers_assistant_lists_and_approves_and_no_one_elses_can() {
+    with(&crate::sharing::tests::sharing_on(), || async {
+        use crate::sharing::tests as s;
+        let c = s::cast().await;
+        let share = s::shared_with(&c, "WAITS_FOR_APPROVAL", None, "OWN_CHARACTERS", true).await;
+        let job = s::ask(&c, share, "a knight of the north").await;
+        let request = s::request_of(&c.t.state, job).await;
+        // D: another member of W, with an assistant granted W and the scope.
+        let (d, d_actor) = s::member_with_character(&c, "Spec 125 T037").await;
+        let theirs = {
+            let mut conn = crate::db::acquire(&c.t.state.pg).await.unwrap();
+            connect(
+                &mut conn,
+                d,
+                c.t.world,
+                "world:read images:share",
+                Perspective::Character,
+                Some(d_actor),
+            )
+            .await
+        };
+        let random = Uuid::now_v7();
+        let probe = tool(
+            &c.t.state,
+            &theirs,
+            "approveSharedRequest",
+            json!({ "sharedRequestId": request }),
+        )
+        .await
+        .unwrap_err();
+        let nothing = tool(
+            &c.t.state,
+            &theirs,
+            "approveSharedRequest",
+            json!({ "sharedRequestId": random }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            probe.replace(&request.to_string(), "<id>"),
+            nothing.replace(&random.to_string(), "<id>")
+        );
+        let listed = tool(&c.t.state, &theirs, "pendingSharedRequests", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(listed["pendingSharedRequests"], json!([]));
+
+        let mine = {
+            let mut conn = crate::db::acquire(&c.t.state.pg).await.unwrap();
+            connect(
+                &mut conn,
+                c.sharer,
+                c.t.world,
+                "world:read images:share",
+                Perspective::GameMaster,
+                None,
+            )
+            .await
+        };
+        let listed = tool(&c.t.state, &mine, "pendingSharedRequests", json!({}))
+            .await
+            .unwrap();
+        let pending = &listed["pendingSharedRequests"];
+        assert_eq!(pending[0]["id"], json!(request), "{listed}");
+        assert_eq!(pending[0]["prompt"], json!("a knight of the north"));
+        let approved = tool(
+            &c.t.state,
+            &mine,
+            "approveSharedRequest",
+            json!({ "sharedRequestId": request }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            approved["approveSharedRequest"]["approval"],
+            json!("APPROVED")
+        );
+    });
+}

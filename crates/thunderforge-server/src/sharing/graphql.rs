@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{ShareRow, kinds};
 use crate::graphql::helpers::{app_state, authenticated_user};
-use crate::image_generation::graphql::ImageGenerationState;
+use crate::image_generation::graphql::{ImageGenerationState, ImageGenerationTarget};
 use crate::image_generation::targets::TargetKind;
 use crate::mcp::directive::mcp;
 
@@ -365,28 +365,108 @@ impl SharingQuery {
     ) -> GraphQLResult<WorldConnectionSharing> {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
-        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-        super::require_member(&mut conn, user.user_id, world_id).await?;
-        let allowed = sqlx::query_scalar!(
-            "SELECT connection_sharing_allowed FROM worlds WHERE id = $1",
-            world_id
-        )
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
-        let on = super::flag_on(state).await;
-        let views = if on {
-            super::world_view(&mut conn, user.user_id, world_id)
-                .await
-                .map_err(db)?
-        } else {
-            Vec::new()
-        };
-        Ok(WorldConnectionSharing {
-            allowed: allowed && on,
-            shares: views.into_iter().map(Into::into).collect(),
-        })
+        world_sharing(state, user.user_id, world_id).await
     }
+
+    /// Requests waiting for your decision on the generators you share,
+    /// oldest first: who asked, in which world, for which picture, and
+    /// their description. This is the only place you see a member's
+    /// description, and only while it waits for you. Decide each with
+    /// `approveSharedRequest` or `declineSharedRequest`; one left a day
+    /// lapses.
+    #[graphql(directive = mcp::apply("images:share".to_owned(), None))]
+    async fn pending_shared_requests(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Vec<PendingSharedRequest>> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+        let rows = crate::image_generation::shared::pending_for(&mut conn, user.user_id)
+            .await
+            .map_err(db)?;
+        Ok(rows
+            .into_iter()
+            .map(|p| PendingSharedRequest {
+                id: p.id,
+                world: WorldSummary {
+                    id: p.world_id,
+                    name: p.world_name,
+                },
+                asker_name: p.asker_name,
+                target: ImageGenerationTarget {
+                    kind: TargetKind::parse(&p.target_kind).unwrap_or(TargetKind::Actor),
+                    id: p.target_id,
+                    role: p.target_role,
+                },
+                target_label: p.target_label,
+                prompt: p.prompt,
+                negative_prompt: p.negative_prompt,
+                created_at: p.created_at,
+                lapses_at: p.created_at
+                    + chrono::Duration::hours(super::approval::LAPSE_AFTER_HOURS),
+            })
+            .collect())
+    }
+}
+
+/// A world's sharing, as `user` (a member) sees it.
+async fn world_sharing(
+    state: &crate::state::AppState,
+    user: Uuid,
+    world_id: Uuid,
+) -> GraphQLResult<WorldConnectionSharing> {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    super::require_member(&mut conn, user, world_id).await?;
+    let allowed = sqlx::query_scalar!(
+        "SELECT connection_sharing_allowed FROM worlds WHERE id = $1",
+        world_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let on = super::flag_on(state).await;
+    let views = if on {
+        super::world_view(&mut conn, user, world_id)
+            .await
+            .map_err(db)?
+    } else {
+        Vec::new()
+    };
+    Ok(WorldConnectionSharing {
+        allowed: allowed && on,
+        shares: views.into_iter().map(Into::into).collect(),
+    })
+}
+
+/// A request waiting for the sharer's decision: the only place the sharer
+/// sees an asker's description (FR-050).
+#[derive(SimpleObject, Debug, Clone)]
+pub struct PendingSharedRequest {
+    /// Pass it as `sharedRequestId` to approve or decline it.
+    pub id: Uuid,
+    pub world: WorldSummary,
+    pub asker_name: String,
+    pub target: ImageGenerationTarget,
+    /// The character's, lore entry's, world's or scene's name.
+    pub target_label: String,
+    pub prompt: String,
+    pub negative_prompt: String,
+    pub created_at: DateTime<Utc>,
+    /// When it lapses if you have not decided.
+    pub lapses_at: DateTime<Utc>,
+}
+
+/// One request through a share, as its sharer sees it.
+async fn request_summary(
+    state: &crate::state::AppState,
+    id: Uuid,
+) -> GraphQLResult<SharedRequestSummary> {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    super::request_summary(&mut conn, id)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| Error::new("No such request"))
 }
 
 #[derive(Default)]
@@ -421,6 +501,99 @@ impl SharingMutation {
         .await?;
         let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
         connection_share(&mut conn, row).await.map_err(db)
+    }
+
+    /// Change the rules of a generator you share (`rules`), or pause or
+    /// resume it (`paused`). Requests already admitted keep their place,
+    /// and those waiting for your approval keep waiting; a pause refuses
+    /// new requests until you resume.
+    #[graphql(directive = mcp::apply("images:share".to_owned(), None))]
+    async fn update_connection_share(
+        &self,
+        ctx: &Context<'_>,
+        share_id: Uuid,
+        rules: Option<ConnectionShareRulesInput>,
+        paused: Option<bool>,
+    ) -> GraphQLResult<ConnectionShare> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        let row =
+            super::update(state, user.user_id, share_id, rules.map(Into::into), paused).await?;
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+        connection_share(&mut conn, row).await.map_err(db)
+    }
+
+    /// Stop sharing one of your generators with a world. Its requests not
+    /// yet started end, their askers told; pictures already being made
+    /// finish.
+    #[graphql(directive = mcp::apply("images:share".to_owned(), None))]
+    async fn stop_connection_share(
+        &self,
+        ctx: &Context<'_>,
+        share_id: Uuid,
+    ) -> GraphQLResult<bool> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        super::stop(state, user.user_id, share_id, false).await
+    }
+
+    /// As a Game Master of the share's world, stop a member's generator
+    /// being shared with it. The sharer is told; requests not yet started
+    /// end.
+    #[graphql(directive = mcp::apply("connections:write".to_owned(), None))]
+    async fn stop_world_connection_share(
+        &self,
+        ctx: &Context<'_>,
+        share_id: Uuid,
+    ) -> GraphQLResult<bool> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        super::stop(state, user.user_id, share_id, true).await
+    }
+
+    /// Approve a request waiting for your decision (`sharedRequestId` from
+    /// `pendingSharedRequests`): it joins your generator's queue now.
+    #[graphql(directive = mcp::apply("images:share".to_owned(), None))]
+    async fn approve_shared_request(
+        &self,
+        ctx: &Context<'_>,
+        shared_request_id: Uuid,
+    ) -> GraphQLResult<SharedRequestSummary> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        let row = super::approval::approve(state, user.user_id, shared_request_id).await?;
+        request_summary(state, row.id).await
+    }
+
+    /// Decline a request waiting for your decision, with an optional reason
+    /// (at most 300 characters) the asker sees. It counts against no limit.
+    #[graphql(directive = mcp::apply("images:share".to_owned(), None))]
+    async fn decline_shared_request(
+        &self,
+        ctx: &Context<'_>,
+        shared_request_id: Uuid,
+        reason: Option<String>,
+    ) -> GraphQLResult<SharedRequestSummary> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        let row = super::approval::decline(state, user.user_id, shared_request_id, reason).await?;
+        request_summary(state, row.id).await
+    }
+
+    /// As the world's Game Master, decide whether members may share their
+    /// generators with it. Turning it off ends every share with the world
+    /// (requests not yet started end) and tells each sharer.
+    #[graphql(directive = mcp::apply("connections:write".to_owned(), None))]
+    async fn set_world_connection_sharing(
+        &self,
+        ctx: &Context<'_>,
+        world_id: Uuid,
+        allowed: bool,
+    ) -> GraphQLResult<WorldConnectionSharing> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        super::set_world_sharing(state, user.user_id, world_id, allowed).await?;
+        world_sharing(state, user.user_id, world_id).await
     }
 }
 

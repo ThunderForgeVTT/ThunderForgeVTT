@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_play_pauses\n                SET lifted_at = now(), lifted_by = $2, lifted_by_name = 'operator',\n                    lift_grounds = 'Spec 125 test lift'\n              WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9707c643a6a9cfe82a44f04b8aad128971ecabe3074a87af80f8eeb2972a1b11"
+}

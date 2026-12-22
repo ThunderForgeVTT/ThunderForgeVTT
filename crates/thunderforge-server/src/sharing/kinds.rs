@@ -69,12 +69,97 @@ pub trait ShareableKind: Send + Sync {
     ) -> Result<Vec<Uuid>, sqlx::Error> {
         Ok(Vec::new())
     }
+
+    /// The sharer decided a request (or it lapsed): the kind moves its own
+    /// subject. Called inside the transaction that records the decision.
+    /// The subjects that changed, for their followers.
+    async fn on_decided(
+        &self,
+        _conn: &mut PgConnection,
+        _subject_id: Uuid,
+        _decision: &Decision,
+        _sharer_name: &str,
+    ) -> Result<Vec<Uuid>, sqlx::Error> {
+        Ok(Vec::new())
+    }
+}
+
+/// The sharer's decision on a request, as its kind is told it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Decision {
+    /// Approved: it joins the queue now.
+    Approved,
+    /// Declined, with the sharer's reason if they gave one.
+    Declined(Option<String>),
+    /// No decision within a day.
+    Lapsed,
 }
 
 /// Every kind that may be shared.
+#[cfg(not(test))]
 pub static SHAREABLE: &[&dyn ShareableKind] = &[&crate::image_generation::shared::LocalAi];
+
+/// Every kind that may be shared, and the test-only kind (US6).
+#[cfg(test)]
+pub static SHAREABLE: &[&dyn ShareableKind] =
+    &[&crate::image_generation::shared::LocalAi, &TestEcho];
 
 /// The shareable kind by name, or `None` when it does not opt in.
 pub fn kind(name: &str) -> Option<&'static dyn ShareableKind> {
     SHAREABLE.iter().copied().find(|k| k.kind() == name)
+}
+
+/// Spec 125 US6 (research D4): a kind registered in tests only, to prove
+/// sharing is the facility's. Its connection is its owner's own id, always
+/// live and online; its subjects are `shared_requests` rows alone, so it
+/// declares nothing beyond the trait's defaults.
+#[cfg(test)]
+pub const TEST_ECHO: &str = "test_echo";
+
+#[cfg(test)]
+pub struct TestEcho;
+
+#[cfg(test)]
+#[async_trait]
+impl ShareableKind for TestEcho {
+    fn kind(&self) -> &'static str {
+        TEST_ECHO
+    }
+
+    fn refusal_kind(&self) -> connection_refusals::Kind {
+        connection_refusals::Kind::LocalAi
+    }
+
+    async fn owns(
+        &self,
+        _conn: &mut PgConnection,
+        user: Uuid,
+        connection_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        Ok(user == connection_id)
+    }
+
+    async fn is_live(
+        &self,
+        _conn: &mut PgConnection,
+        _connection_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        Ok(true)
+    }
+
+    async fn connection_name(
+        &self,
+        _conn: &mut PgConnection,
+        _connection_id: Uuid,
+    ) -> Result<Option<String>, sqlx::Error> {
+        Ok(Some("echo".to_owned()))
+    }
+
+    async fn online(
+        &self,
+        _conn: &mut PgConnection,
+        _connection_id: Uuid,
+    ) -> Result<(bool, Option<String>), sqlx::Error> {
+        Ok((true, None))
+    }
 }

@@ -115,6 +115,9 @@ pub(crate) async fn claim(state: &AppState, world: Uuid, user: Uuid, actor: Uuid
 /// player of W with a claimed character and no generator.
 pub(crate) struct Cast {
     pub(crate) t: Table,
+    /// A, the sharer: W's Game Master in [`cast`], a player in
+    /// [`player_cast`].
+    pub(crate) sharer: Uuid,
     pub(crate) b: Uuid,
     pub(crate) ka: Uuid,
     pub(crate) ka_secret: String,
@@ -128,11 +131,43 @@ pub(crate) async fn cast() -> Cast {
     claim(&t.state, t.world, b, t.actor).await;
     let (ka, ka_secret) = connected_key(&t.state, t.gm).await;
     Cast {
+        sharer: t.gm,
         t,
         b,
         ka,
         ka_secret,
     }
+}
+
+/// The contract's cast with G apart from A: A is a player of W who shares
+/// `Ka`; G (`t.gm`) is W's Game Master; B a player with a claimed character.
+pub(crate) async fn player_cast() -> Cast {
+    let t = table();
+    let mut db = test_db();
+    let a = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, t.world, a, "Player");
+    let b = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, t.world, b, "Player");
+    claim(&t.state, t.world, b, t.actor).await;
+    let (ka, ka_secret) = connected_key(&t.state, a).await;
+    Cast {
+        t,
+        sharer: a,
+        b,
+        ka,
+        ka_secret,
+    }
+}
+
+/// A member of W with a character of their own there: (member, actor).
+pub(crate) async fn member_with_character(c: &Cast, name: &str) -> (Uuid, Uuid) {
+    let mut db = test_db();
+    let m = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, c.t.world, m, "Player");
+    let scene = crate::test_support::pg::insert_test_scene_named(&mut db, c.t.world, c.t.gm, name);
+    let actor = crate::test_support::pg::insert_test_actor(&mut db, c.t.world, scene, c.t.gm);
+    claim(&c.t.state, c.t.world, m, actor).await;
+    (m, actor)
 }
 
 pub(crate) fn share_doc(connection: Uuid, world: Uuid, run_mode: &str) -> String {
@@ -147,12 +182,84 @@ pub(crate) fn share_doc(connection: Uuid, world: Uuid, run_mode: &str) -> String
 
 /// A shares `Ka` with W at once: the share's id.
 pub(crate) async fn shared(c: &Cast) -> Uuid {
-    let out = data(gql(&c.t.state, c.t.gm, &share_doc(c.ka, c.t.world, "AT_ONCE")).await);
+    let out = data(gql(&c.t.state, c.sharer, &share_doc(c.ka, c.t.world, "AT_ONCE")).await);
     out["shareConnection"]["id"]
         .as_str()
         .unwrap()
         .parse()
         .unwrap()
+}
+
+/// A share document with every rule spelled out.
+pub(crate) fn share_rules_doc(
+    connection: Uuid,
+    world: Uuid,
+    run_mode: &str,
+    cap: Option<i32>,
+    targets: &str,
+    sharer_first: bool,
+) -> String {
+    let cap = cap.map_or("null".to_owned(), |c| c.to_string());
+    format!(
+        r#"mutation {{ shareConnection(input: {{ kind: LOCAL_AI, connectionId: "{connection}",
+             worldId: "{world}", rules: {{ runMode: {run_mode}, dailyCap: {cap},
+             targets: {targets}, sharerFirst: {sharer_first} }} }}) {{ id }} }}"#
+    )
+}
+
+/// A shares `Ka` with W under the given rules: the share's id.
+pub(crate) async fn shared_with(
+    c: &Cast,
+    run_mode: &str,
+    cap: Option<i32>,
+    targets: &str,
+    sharer_first: bool,
+) -> Uuid {
+    let doc = share_rules_doc(c.ka, c.t.world, run_mode, cap, targets, sharer_first);
+    let out = data(gql(&c.t.state, c.sharer, &doc).await);
+    out["shareConnection"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+/// The shared request a job was admitted through.
+pub(crate) async fn request_of(state: &AppState, job: Uuid) -> Uuid {
+    load(state, job).await.shared_request_id.expect("shared")
+}
+
+/// The approval a shared request stands at, and whether it counts.
+pub(crate) async fn approval_of(state: &AppState, request: Uuid) -> (String, bool) {
+    let row = sqlx::query!(
+        "SELECT approval, counts FROM shared_requests WHERE id = $1",
+        request
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap();
+    (row.approval, row.counts)
+}
+
+/// The notices of one kind written to `user`: (subject_ref, payload).
+pub(crate) async fn notices_of(state: &AppState, user: Uuid, kind: &str) -> Vec<(Value, Value)> {
+    sqlx::query!(
+        "SELECT subject_ref, payload FROM account_notices
+         WHERE account_id = $1 AND kind = $2 ORDER BY created_at",
+        user,
+        kind
+    )
+    .fetch_all(&state.pg)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| {
+        (
+            r.subject_ref.unwrap_or(Value::Null),
+            r.payload.unwrap_or(Value::Null),
+        )
+    })
+    .collect()
 }
 
 pub(crate) fn generate_doc(actor: Uuid, share: Uuid, prompt: &str) -> String {
@@ -420,3 +527,18 @@ fn without_a_share_the_sharers_key_takes_only_the_sharers_jobs() {
 
 #[path = "sharing_paths_tests.rs"]
 mod sharing_paths;
+
+#[path = "approval_tests.rs"]
+mod approval;
+
+#[path = "limits_tests.rs"]
+mod limits;
+
+#[path = "stop_tests.rs"]
+mod stop;
+
+#[path = "game_master_tests.rs"]
+mod game_master;
+
+#[path = "kinds_tests.rs"]
+mod other_kinds;

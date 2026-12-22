@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subject_ref, payload FROM account_notices\n         WHERE account_id = $1 AND kind = $2 ORDER BY created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject_ref",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "account_notices",
+            "name": "subject_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "payload",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "account_notices",
+            "name": "payload"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "4ac9b96c141b2ebc5762a22743ec29c8e79afc437371b36083e3b1cbd4c4e10b"
+}

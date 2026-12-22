@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shared_requests SET counts = false\n                 WHERE id = (SELECT shared_request_id FROM image_generation_jobs WHERE id = $1)\n                   AND counts",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "92cc65fba3286b2b0091d4e88eb19f45a78f00aa104624b81015570fcf2f75d8"
+}
