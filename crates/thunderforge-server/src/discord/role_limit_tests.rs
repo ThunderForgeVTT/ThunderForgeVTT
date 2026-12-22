@@ -51,7 +51,10 @@ fn admission_follows_the_members_roles() {
     let other = "3".to_owned();
     // No limits: anyone may be invited; nobody joins by themselves.
     assert_eq!(admit(&[], &[], false), Admission::Open);
-    assert_eq!(admit(&[], &[party.clone()], true), Admission::NotAllowed);
+    assert_eq!(
+        admit(&[], std::slice::from_ref(&party), true),
+        Admission::NotAllowed
+    );
 
     let limits = [
         limit(&party, Grant::Player, true),
