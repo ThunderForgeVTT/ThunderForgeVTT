@@ -189,7 +189,7 @@ impl RulesBlock {
             })
             .unwrap_or_default();
         let mut errors = Vec::new();
-        let mut condition = |at: &str, id: &str, errors: &mut Vec<String>| {
+        let condition = |at: &str, id: &str, errors: &mut Vec<String>| {
             if !conditions.contains(id) {
                 errors.push(format!("{at}: condition \"{id}\" is not declared"));
             }

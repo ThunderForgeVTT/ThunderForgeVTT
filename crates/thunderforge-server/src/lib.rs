@@ -120,6 +120,7 @@ pub mod qr;
 pub mod readiness;
 pub mod repo_host;
 pub mod rolls;
+pub mod rules;
 pub mod scene_fingerprint;
 pub mod scene_levels;
 pub mod secret_sealer;

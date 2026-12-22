@@ -338,6 +338,12 @@ pub const INSTRUMENTS: &[(&str, InstrumentKind, &str)] = &[
         Counter,
         "{request}",
     ),
+    // Spec 126 (R20): saves by outcome, offers by kind and decision, and
+    // the share of a world's rules entries that run, by kind and outcome.
+    // Fixed values only: no world, entry or condition id, no name, no roll.
+    ("thunderforge.saves", Counter, "{save}"),
+    ("thunderforge.offers", Counter, "{offer}"),
+    ("thunderforge.rules_coverage", Histogram, "1"),
 ];
 
 /// The gateway's own instruments (contracts/telemetry-gateway.md).
@@ -459,7 +465,7 @@ mod tests {
         assert_eq!(BROWSER_RECORD_ATTRIBUTES.len(), 48);
         assert_eq!(BROWSER_SPAN_ATTRIBUTES.len(), 7);
         assert_eq!(GATEWAY_LABELS.len(), 8);
-        assert_eq!(INSTRUMENTS.len(), 47);
+        assert_eq!(INSTRUMENTS.len(), 50);
         assert_eq!(GATEWAY_INSTRUMENTS.len(), 4);
     }
 

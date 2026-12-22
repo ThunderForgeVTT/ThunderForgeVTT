@@ -145,8 +145,8 @@ pub fn effective(rows: &[HeldRow], declared: &[ConditionRules]) -> EffectiveCond
                 entry.implied_by.push(id.clone());
             }
             if fresh {
-                if let Some(levels) = declared.get(&implied).and_then(|r| r.levels) {
-                    entry.level = Some(1u8.min(levels.max.max(1)));
+                if declared.get(&implied).is_some_and(|r| r.levels.is_some()) {
+                    entry.level = Some(1);
                 }
                 queue.push(implied);
             }

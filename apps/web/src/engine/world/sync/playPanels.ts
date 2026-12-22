@@ -23,6 +23,12 @@ export const COMBAT_CHANGED_EVENT_CODE = 18;
  */
 export const ATTACK_MADE_EVENT_CODE = 29;
 export const OFFER_CHANGED_EVENT_CODE = 30;
+/** Spec 126 R18: a save was recorded or rolled. Payload `{ saveId }`. */
+export const SAVE_MADE_EVENT_CODE = 50;
+/** Spec 126 R18: an active effect started or ended. Payload `{ effectId }`. */
+export const EFFECT_CHANGED_EVENT_CODE = 51;
+/** Spec 126 R18: a GM marked or unmarked a rules entry. Payload `{ entryKind, entryId }`. */
+export const RULES_MARK_CHANGED_EVENT_CODE = 52;
 
 type WorldEventLike = {
   event_code?: number;

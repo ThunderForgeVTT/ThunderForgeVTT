@@ -75,6 +75,9 @@ pub struct Recorders {
     pub discord_registrations: Counter<u64>,
     pub connection_sharing_shares: Counter<u64>,
     pub connection_sharing_requests: Counter<u64>,
+    pub saves: Counter<u64>,
+    pub offers: Counter<u64>,
+    pub rules_coverage: Histogram<f64>,
 }
 
 impl Recorders {
@@ -118,6 +121,9 @@ impl Recorders {
             discord_registrations: counter("thunderforge.discord.registrations"),
             connection_sharing_shares: counter("thunderforge.connection_sharing.shares"),
             connection_sharing_requests: counter("thunderforge.connection_sharing.requests"),
+            saves: counter("thunderforge.saves"),
+            offers: counter("thunderforge.offers"),
+            rules_coverage: histogram("thunderforge.rules_coverage"),
         }
     }
 }
@@ -445,6 +451,9 @@ mod tests {
         r.discord_registrations.add(1, &none);
         r.connection_sharing_shares.add(1, &none);
         r.connection_sharing_requests.add(1, &none);
+        r.saves.add(1, &none);
+        r.offers.add(1, &none);
+        r.rules_coverage.record(0.5, &none);
         let seen = m.collect();
         for (name, kind, _) in INSTRUMENTS {
             if matches!(kind, InstrumentKind::Counter | InstrumentKind::Histogram) {

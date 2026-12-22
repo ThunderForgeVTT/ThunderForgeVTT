@@ -18,12 +18,11 @@ crate-type = ["cdylib", "rlib"]
 # database, network, bevy or tokio, and no dice: callers roll, this decides.
 [features]
 # The browser façade, as `thunderforge-combat` has it. Off by default so the
-# server does not carry `wasm-bindgen` for a target it never builds.
-wasm = ["dep:wasm-bindgen"]
+# server does not carry `wasm-bindgen` for a target it never builds. Empty
+# until the import review's exports land (T060), which add the dependency.
+wasm = []
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 schemars = { version = "1.2.2", features = ["derive"] }
-thunderforge-canvas-core = { path = "../thunderforge-canvas-core", default-features = false }
-wasm-bindgen = { version = "0.2.127", optional = true }

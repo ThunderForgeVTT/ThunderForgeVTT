@@ -9621,8 +9621,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "thunderforge-canvas-core",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -9695,6 +9693,7 @@ dependencies = [
  "thunderforge-pg-sockets",
  "thunderforge-presence",
  "thunderforge-repo-host",
+ "thunderforge-rules",
  "thunderforge-sheet-import",
  "thunderforge-system-blades-in-the-dark",
  "thunderforge-system-cypher-system",
@@ -9762,6 +9761,7 @@ dependencies = [
  "thunderforge-canvas-core",
  "thunderforge-dice",
  "thunderforge-pdf",
+ "thunderforge-rules",
  "thunderforge-sheet-import",
  "thunderforge-system-dnd5e-sheet",
 ]

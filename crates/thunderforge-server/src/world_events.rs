@@ -328,6 +328,39 @@ pub const EVENT_CODE_SESSION_STARTED: i32 = 48;
 /// Spec 123 (research D7): the Game Master pressed End session. Payload:
 /// `{"byUserId": <id>}`.
 pub const EVENT_CODE_SESSION_ENDED: i32 = 49;
+/// Spec 126 R18: a save was recorded, rolled after awaiting, or answered
+/// with a modifier. Ids only, as [`EVENT_CODE_ATTACK_MADE`]: the target is a
+/// token a viewer may not see, and a save follows the visibility of what
+/// caused it (FR-014), so a client reads `sceneSaves` again.
+///
+/// Payload: `{"saveId": <id>}` ([`save_made_payload`]).
+pub const EVENT_CODE_SAVE_MADE: i32 = 50;
+/// Spec 126 R18: an active effect started or ended (a duration that ran
+/// out, lost concentration, a person ending it).
+///
+/// Payload: `{"effectId": <id>}` ([`effect_changed_payload`]).
+pub const EVENT_CODE_EFFECT_CHANGED: i32 = 51;
+/// Spec 126 R18: a Game Master marked or unmarked a rules entry "needs a
+/// ruling".
+///
+/// Payload: `{"entryKind": <kind>, "entryId": <id>}`
+/// ([`rules_mark_changed_payload`]).
+pub const EVENT_CODE_RULES_MARK_CHANGED: i32 = 52;
+
+/// The whole payload of [`EVENT_CODE_SAVE_MADE`].
+pub fn save_made_payload(save_id: Uuid) -> serde_json::Value {
+    serde_json::json!({ "saveId": save_id })
+}
+
+/// The whole payload of [`EVENT_CODE_EFFECT_CHANGED`].
+pub fn effect_changed_payload(effect_id: Uuid) -> serde_json::Value {
+    serde_json::json!({ "effectId": effect_id })
+}
+
+/// The whole payload of [`EVENT_CODE_RULES_MARK_CHANGED`].
+pub fn rules_mark_changed_payload(entry_kind: &str, entry_id: &str) -> serde_json::Value {
+    serde_json::json!({ "entryKind": entry_kind, "entryId": entry_id })
+}
 
 /// The whole payload of a roll event (FR-002).
 pub fn roll_event_payload(

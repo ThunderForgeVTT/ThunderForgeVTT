@@ -116,6 +116,7 @@ thunderforge-cache-core = { path = "../../crates/thunderforge-cache-core" }
 thunderforge-canvas-core = { path = "../../crates/thunderforge-canvas-core" }
 # Spec 079 / ADR-113: the rules of a fight, shared with the browser demo.
 thunderforge-combat = { path = "../../crates/thunderforge-combat", features = ["graphql"] }
+thunderforge-rules = { path = "../../crates/thunderforge-rules" }
 thunderforge-content = { path = "../../crates/thunderforge-content" }
 # Reading a source book (spec 049). The same crate the browser runs compiled
 # to wasm — the readers above it must never become two implementations of
