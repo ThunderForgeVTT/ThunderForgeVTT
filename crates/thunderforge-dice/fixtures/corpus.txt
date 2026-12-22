@@ -1,0 +1,210 @@
+10d10eo
+19d6x
+1d(
+1d100
+1d10000
+1d10001
+1d(1d20)
+1d20
+1d20 +
+1d20{}
+1d20 + -1
+1d20 - 1
+1d20 + 100
+1d20+100
+1d20-100
+1d20 + 1d20
+{1d20, 1d20}kh1 + 4
+1d20 + 1d6
+1d20 + 2
+1d20 - 2
+1d20 - (2 - 1)
+1d20 + 3
+1d20+4
+1d20 + 5
+1d20+5
+1d20+6
+1d20+8
+1d20+9
+1d20 + CUNNING
+1d20 + dc
+1d20 + DEX
+1d20min21
+1d20+modifier
+1d20+MODIFIER
+1d20 + MODIFIER
+1d20 + PROF + STR + 2
+1d20r1
+1d20r1 + MODIFIER
+1d20 + STAT
+1d20 + STAT + MODIFIERS
+1d20 + STR
+1d20 + STR + MODIFIER
+1d20 + X
+1d4
+-1d4 + 10
+-(1d4 + 2) * 3 / 2
+1d4294967296
+(1d4)d6
+1d4 + SPIRIT
+1d6
+-{1d6, 1d6}kh0
+{1d6, 1d6}kh0 * -1
+1d6+2
+1d6+2+1d6
+(1d6 + 2) * 2
+(1d6)+(2d4)
+1d6 / 3
+1d6 / 4
+(1d6 + MOD) * 2 + MODX
+1d6 + MODIFIER
+1d6{}q
+1d6r1
+1d6r=1r=2
+1d6r1x
+1d6r<7
+1d6rr<3
+1d6x
+1d6x + 1
+1d6x>=1
+1d6x4294967296
+1d6x>=5
+1d6xcs>=3
+1d6XCS>=3
+1d6x kh1
+1d6xmax8
+1d6xo
+1d6xo>0
+1d6xo=6
+1d6xocs>=3
+1d6xod
+1d6xq
+1d6xyz
+1d7
+1d8
+{1d8, 1d6}kh1
+1d8 + 2
+1d8+2
+(1d8+2)+(2d6)
+1d8+3
+1d8+3+2d6
+1d8 + MODIFIER
+1d8 + STR
+2d10cs>=8
+2d20 + 1d6 + 1d20
+2d20kh1
+2d20kh1 + 100
+2d20kh1 + 1d20
+2d20kh1 + 1d20r1 + 2d6min2 + 4dF
+2d20kh1 + 1d4 + 1d6 + MODIFIER - 2
+2d20kh1 + 1d6
+2d20kh1 + 1d6 + 1d4
+2d20kh1 + 1d8
+2d20kh1 + 4
+2d20kh1 + 5
+2d20kh1+5
+2d20kh1 + MODIFIER
+2d20kl1+5
+2d20kl1 + MODIFIER
+2d20r1kh1
+2d20r1kh1 + 3
+2d20r1kh1min2
+2d20r1kh1 + MODIFIER
+2d4
+(2d4)d8
+(2d4)d8 * 2
+2d6
+2d6 + 1d8
+2d6 + 1d8 + 3
+{2d6, 1d8, 3}kh1
+{2d6, 1d8}kh1
+2d6 + 3
+2d6+3
+2d6cs>=6+1d6cs>=6
+2d6cs>=6+3
+2d6kl1
+2d6max4
+2d6max5
+2d6min2
+2d6min3
+2d6min3 + 1d8min3
+2d6min3 + 1d8min3 + 3
+2d6min3max4
+2d6min3 + STR
+2d6 + MODIFIER
+2d6r1
+2d6r1x + 3
+2d6r<3
+2d6rr1
+2d6 + STR
+2d6x=6
+2d8
+2d8+4
+2dc
++3d10
+3d10 +
+3d10 + 2d6
+3d10+2d6
+3d10 + 2d6 + 2d6 + x
+3d10rr<3
+3d20
+3d20kh1 + MODIFIER
+3d20r1kh1
+3d20r1kh1 + MODIFIER
+3d4+2
+3d6
+3d6+
+3d6+2d4
+3d6-3
+3d6ms10
+3dc
+40d6
+4294967297d6
+4d6+2
+4d6 + 3
+4d6dh1
+4d6dl1
+4d6dl1 + STAT
+4d6kh3
+4d6kh3dl1
+4d6kl2
+4d6r1x
+4d6rrxcs
+4d6x5.5
+4d6xkh3
+4dF
+4dF kh2
+4dF + MODIFIER
+4dF + SKILL
+5d10
+5d10cs>=6sf=1
+5d6od
+6d10cs>=7cf=1
+6d10cs>=8
+6d6cs3cs5
+6d6cs>=4ms2
+6d6eo
+6d6kh3
+6d6od
+6d6sf<=2
+6d6xcs
+6d6xcs>=5
+6d6xocs>=5
+8d10+24
+8d10cs>=7
+8d10cs>=7cf1
+ceil(1d6 / 4) + abs(-2)
+d10
+d12
+d20
+  d20 +  STR 
+d4
+d6
+d8
+dc
+dF
+d{sides}
+flip
+floor(1d6 / 2)
+(POOL)d10cs>=8
+round(2d6 / 3)

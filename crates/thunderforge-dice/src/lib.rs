@@ -156,3 +156,7 @@ pub struct RollResolution {
 #[cfg(test)]
 #[path = "limits_tests.rs"]
 mod limits_tests;
+
+#[cfg(test)]
+#[path = "record_tests.rs"]
+mod record_tests;
