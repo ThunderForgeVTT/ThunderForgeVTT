@@ -60,8 +60,7 @@ async fn an_overlong_formula_is_refused_before_anything_else() {
             &mut StepRng(0),
         )
         .await
-        .err()
-        .expect("an overlong formula is refused");
+        .expect_err("an overlong formula is refused");
         assert!(
             err.message.contains("longer than 1000 characters"),
             "{}",
@@ -90,8 +89,7 @@ async fn a_deeply_nested_formula_is_refused_and_rolls_nothing() {
         &mut StepRng(0),
     )
     .await
-    .err()
-    .expect("a deeply nested formula is refused");
+    .expect_err("a deeply nested formula is refused");
     assert!(err.message.contains("nested too deeply"), "{}", err.message);
     assert_eq!(roll_count(&state, world_id), 0);
 }
