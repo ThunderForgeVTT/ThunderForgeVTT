@@ -1,0 +1,15 @@
+# Spec 126 T085: effect edge cases (server: combat::effects_tests)
+# These three tests passed on their first run: US2 (T040-T048) already built
+# the behaviour they pin down, so there was no red to record. Kept as
+# regression tests. make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- combat::effects_tests"
+test combat::effects_tests::a_condition_from_two_sources_ended_by_one_stays ... ok
+test combat::effects_tests::a_duration_outside_a_turn_order_waits_for_a_person ... ok
+test combat::effects_tests::a_duration_until_the_end_of_the_casters_next_turn_ends_on_its_own ... ok
+test combat::effects_tests::a_new_concentration_effect_replaces_the_old ... ok
+test combat::effects_tests::an_incapacitated_caster_is_offered_the_end_of_its_concentration ... ok
+test combat::effects_tests::a_save_from_a_lost_concentration_effect_is_not_rolled ... ok
+test combat::effects_tests::damage_taken_by_a_concentrating_caster_rolls_concentration_and_failure_offers_the_end ... ok
+test combat::effects_tests::ending_an_effect_leaves_its_awaited_repeat_saves_unrolled ... ok
+test combat::effects_tests::taking_the_paralyzed_offer_keys_the_condition_to_the_effect ... ok
+test combat::effects_tests::the_repeat_save_at_the_end_of_the_targets_turn_offers_the_ending_on_a_success ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 2975 filtered out; finished in 1.43s

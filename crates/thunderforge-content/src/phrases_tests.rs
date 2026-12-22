@@ -276,3 +276,43 @@ fn an_imported_entry_has_a_status_at_review() {
         StatusKind::Ruling
     );
 }
+
+/// Spec 126 T085: an imported creature's trait lines count toward its
+/// status. Read words run; prose no vocabulary holds is left to people and
+/// named. Vampire Familiar, p. 335: "Immunities ... Charmed (except from its
+/// vampire master)".
+#[test]
+fn an_imported_creature_with_unreadable_trait_prose_runs_partly_naming_it() {
+    use thunderforge_rules::status::StatusKind;
+    let mut manifest = manifest();
+    manifest["combat"]["damageTraits"] = json!({
+        "resistances": "trait_data.resistances",
+        "vulnerabilities": "trait_data.vulnerabilities",
+        "immunities": "trait_data.immunities",
+        "conditionImmunities": "trait_data.condition_immunities"
+    });
+    let read = imported(
+        "creature",
+        &[("immunities", "Poison; Exhaustion, Poisoned")],
+        None,
+    );
+    assert_eq!(status_of_entry(&read, &manifest).status, StatusKind::Runs);
+
+    let familiar = imported(
+        "creature",
+        &[(
+            "immunities",
+            "Poison; Charmed (except from its vampire master)",
+        )],
+        None,
+    );
+    let status = status_of_entry(&familiar, &manifest);
+    assert_eq!(status.status, StatusKind::Partly, "{status:?}");
+    assert!(
+        status
+            .unexpressed
+            .iter()
+            .any(|u| u.text.contains("except from its vampire master")),
+        "{status:?}"
+    );
+}

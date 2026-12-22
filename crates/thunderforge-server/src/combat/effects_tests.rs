@@ -388,3 +388,114 @@ fn a_new_concentration_effect_replaces_the_old() {
     assert_eq!(old.ended_reason.as_deref(), Some("concentration_replaced"));
     assert_eq!(effect(&mut db, second).status, "active");
 }
+
+/// Spec 126 T085: a condition held by an effect and by hand stays when the
+/// effect ends; only the effect's own source goes.
+#[test]
+fn a_condition_from_two_sources_ended_by_one_stays() {
+    let mut db = test_db();
+    let t = table(&mut db);
+    let effect_id = held_goblin(&mut db, &t, 100);
+    let (actor, gm) = (t.goblin_actor, t.gm);
+    db.run(move |c| {
+        Box::pin(async move {
+            crate::actor_conditions::apply_pg(c, SYSTEMS_DIR, actor, "paralyzed", gm, None)
+                .await
+                .expect("applied by hand");
+            end_effect_pg(c, effect_id, "by_person", gm)
+                .await
+                .expect("ended");
+        })
+    });
+    assert_eq!(
+        sources(&mut db, t.goblin_actor, "paralyzed"),
+        vec!["manual".to_string()]
+    );
+}
+
+/// Spec 126 T085: a duration that starts outside a turn order has no turn
+/// to end on. It stays active, with its length shown, until a person ends it.
+#[test]
+fn a_duration_outside_a_turn_order_waits_for_a_person() {
+    let mut db = test_db();
+    let t = table(&mut db);
+    let roar = spell(
+        &mut db,
+        &t,
+        t.ogre_actor,
+        "Roar",
+        json!({ "save": { "ability": "wisdom", "dc": { "fixed": 100 },
+                          "onFail": { "damage": "none", "conditions": ["frightened"] },
+                          "onSuccess": { "damage": "none" } },
+                "duration": { "minutes": 1 } }),
+        None,
+    );
+    let action = call(
+        &mut db,
+        t.gm,
+        request(&t, Some(t.ogre), Some(roar), &[t.goblin]),
+    )
+    .expect("called");
+    take(&mut db, t.gm, action.offers[0].id);
+    let effect_id = action.effect_id.expect("a duration starts an effect");
+    let row = effect(&mut db, effect_id);
+    assert_eq!(row.status, "active");
+    assert!(row.combat_id.is_none(), "no turn order to end it");
+    assert!(row.ends_wall_clock.is_some(), "its length is shown");
+    let gm = t.gm;
+    db.run(move |c| {
+        Box::pin(async move {
+            end_effect_pg(c, effect_id, "by_person", gm)
+                .await
+                .expect("a person ends it");
+        })
+    });
+    let row = effect(&mut db, effect_id);
+    assert_eq!(row.status, "ended");
+    assert_eq!(row.ended_reason.as_deref(), Some("by_person"));
+    assert!(sources(&mut db, t.goblin_actor, "frightened").is_empty());
+}
+
+/// Spec 126 T085: concentration lost (here, to a new concentration spell)
+/// leaves the old effect's awaited repeat save unrolled.
+#[test]
+fn a_save_from_a_lost_concentration_effect_is_not_rolled() {
+    let mut db = test_db();
+    let t = table(&mut db);
+    let first = held_goblin(&mut db, &t, 100);
+    let (gm, scene, world, goblin) = (t.gm, t.scene_id, t.world_id, t.goblin);
+    let save_id = Uuid::now_v7();
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_saves (id, world_id, scene_id, action_id, effect_id, cause,
+                     target_token_id, ability, dc, status, visibility, created_by, updated_by)
+                 VALUES ($1, $2, $3, $1, $4, 'repeat', $5, 'wisdom', 15, 'awaiting_roll',
+                     'everyone', $6, $6)",
+                save_id,
+                world,
+                scene,
+                first,
+                goblin,
+                gm,
+            )
+            .execute(&mut *c)
+            .await
+            .expect("an awaited save");
+        })
+    });
+    held_goblin(&mut db, &t, 100);
+    assert_eq!(
+        effect(&mut db, first).ended_reason.as_deref(),
+        Some("concentration_replaced")
+    );
+    let status: String = db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT status FROM world_saves WHERE id = $1", save_id)
+                .fetch_one(c)
+                .await
+                .expect("the save")
+        })
+    });
+    assert_eq!(status, "not_rolled");
+}

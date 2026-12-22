@@ -420,10 +420,54 @@ pub fn rules_of_entry(entry: &crate::Entry, manifest: &Value) -> Option<Value> {
     if let Some(text) = entry.text.as_deref().filter(|t| !t.trim().is_empty()) {
         texts.push(text);
     }
-    let read = read_rules(kind, &texts, manifest)?;
+    let trait_parts = trait_parts(entry, manifest);
+    let mut read = match read_rules(kind, &texts, manifest) {
+        Some(read) => read,
+        None if !trait_parts.is_empty() => json!({ "parts": [] }),
+        None => return None,
+    };
+    if let Some(parts) = read.get_mut("parts").and_then(Value::as_array_mut) {
+        parts.extend(trait_parts);
+    } else if let Some(obj) = read.as_object_mut() {
+        obj.insert("parts".into(), Value::Array(trait_parts));
+    }
     let block: thunderforge_rules::block::RulesBlock = serde_json::from_value(read.clone()).ok()?;
     block.validate(manifest).ok()?;
     Some(read)
+}
+
+/// An entry's damage-trait fields as parts (spec 126 T085): a field counts
+/// when its key is the last step of a path the system's
+/// `combat.damageTraits` declares (`trait_data.immunities` → `immunities`).
+/// The words its vocabularies hold are expressed by `traits`; each piece of
+/// prose they do not is a part left to people, named as printed.
+fn trait_parts(entry: &crate::Entry, manifest: &Value) -> Vec<Value> {
+    let Some(declared) = manifest
+        .pointer("/combat/damageTraits")
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let keys: Vec<&str> = declared
+        .values()
+        .filter_map(Value::as_str)
+        .filter_map(|path| path.rsplit('.').next())
+        .collect();
+    let mut parts = Vec::new();
+    for (key, value) in &entry.values {
+        if !keys.contains(&key.as_str()) {
+            continue;
+        }
+        let Some(text) = value.text() else { continue };
+        let read = read_traits(text, manifest);
+        if !(read.damage_types.is_empty() && read.conditions.is_empty()) {
+            parts.push(json!({ "text": format!("{key}: {text}"), "expressedBy": "traits" }));
+        }
+        for word in read.unknown {
+            parts.push(json!({ "text": word, "missingKind": "other" }));
+        }
+    }
+    parts
 }
 
 /// An imported entry's status at review (spec 126 T063, FR-035), judged

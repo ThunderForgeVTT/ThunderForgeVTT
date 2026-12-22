@@ -1,0 +1,9 @@
+# T085 (phrases_tests) red, 2026-12-22: cargo test -p thunderforge-content --lib unreadable_trait
+thread 'phrases_tests::an_imported_creature_with_unreadable_trait_prose_runs_partly_naming_it' (2873375) panicked at crates/thunderforge-content/src/phrases_tests.rs:299:5:
+assertion `left == right` failed
+  left: Ruling
+ right: Runs
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 46 filtered out; finished in 0.00s
+

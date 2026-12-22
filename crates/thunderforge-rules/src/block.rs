@@ -129,7 +129,8 @@ pub struct Part {
     pub missing_kind: Option<MissingKind>,
 }
 
-/// `save`, `damage`, `repeat`, `concentration`, `duration`, `critical`, or
+/// `save`, `damage`, `repeat`, `concentration`, `duration`, `critical`,
+/// `traits` (a creature's damage traits, read into its sheet), or
 /// `condition:<id>`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, PartialEq, Eq)]
 #[serde(transparent)]
@@ -143,6 +144,7 @@ pub const PART_REFS: &[&str] = &[
     "concentration",
     "duration",
     "critical",
+    "traits",
 ];
 
 #[derive(
