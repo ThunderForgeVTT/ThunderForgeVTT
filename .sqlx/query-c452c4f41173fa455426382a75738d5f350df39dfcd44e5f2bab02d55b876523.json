@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.id, p.world_id, p.kind, p.text, p.recipient_discord_user_id,\n                      COALESCE(p.channel_id,\n                               CASE WHEN v.state = 'registered' THEN v.channel_id END) AS channel_id,\n                      p.created_at < now() - make_interval(secs => $3) AS \"stale!\"\n               FROM discord_posts p\n               LEFT JOIN discord_companion_view v ON v.world_id = p.world_id\n               WHERE p.id > $1\n               ORDER BY p.id\n               LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "text",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recipient_discord_user_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "recipient_discord_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "channel_id",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "stale!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "c452c4f41173fa455426382a75738d5f350df39dfcd44e5f2bab02d55b876523"
+}
