@@ -104,7 +104,17 @@ function writeSample(now, size) {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
+  const manifest = JSON.parse(
+    readFileSync(path.join(root, "packs/systems/dnd5e/system.json"), "utf8"),
+  );
+  const conditions = (manifest.conditions ?? []).map((c) => ({
+    name: c.label ?? c.id,
+    page: null,
+    text: c.description ?? "",
+    rules: c.effects ?? null,
+  }));
   const byId = new Map([
+    ...manifest.conditions.map((c, i) => [`condition:${c.id}`, conditions[i]]),
     ...spells.map((s) => [`spell:${slug(s.name)}`, s]),
     ...creatures.map((c) => [`creature:${slug(c.name)}`, c]),
   ]);
@@ -125,9 +135,18 @@ function writeSample(now, size) {
   const lines = [
     `# SC-004 review sample (${day})`,
     "",
-    `${keyed.length} of the ${runs.length} SRD 5.2.1 entries whose status is "runs", chosen by`,
-    `\`node scripts/rules-coverage-metrics.mjs --sample ${size}\` (seeded by the date).`,
+    `${keyed.length} of the ${runs.length} 5e entries (conditions and SRD 5.2.1 content) whose`,
+    `status is "runs", chosen by \`node scripts/rules-coverage-metrics.mjs --sample ${size}\``,
+    "(seeded by the date).",
     "",
+    ...(runs.length < size
+      ? [
+          `Fewer than ${size} entries run today, so this is all of them. An SRD spell or`,
+          "creature keeps its descriptive text as a part no rule expresses, so it runs",
+          "partly at best; those are counted in `rules-coverage.json`, not sampled here.",
+          "",
+        ]
+      : []),
     "For each: does the engine resolve it as the rule text says? A confident",
     "wrong answer counts as a failure (SC-004: 0 failures). Mark each line",
     "`[x] agrees` or `[ ] differs: <why>`.",
@@ -135,7 +154,8 @@ function writeSample(now, size) {
   ];
   for (const id of keyed) {
     const entry = byId.get(id);
-    lines.push(`## ${entry.name} (${id}, SRD p. ${entry.page})`, "");
+    const where = entry.page ? `, SRD p. ${entry.page}` : "";
+    lines.push(`## ${entry.name} (${id}${where})`, "");
     lines.push("- [ ] agrees", "");
     lines.push("Rule text:", "", `> ${entry.text.replace(/\n/g, " ")}`, "");
     lines.push(

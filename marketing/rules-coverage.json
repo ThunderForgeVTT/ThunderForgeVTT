@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T22:53:18.694Z",
+  "generatedAt": "2026-12-22T23:48:52.882Z",
   "generatedBy": "node scripts/rules-coverage-metrics.mjs --write",
   "measures": "spec 126 FR-034: the share of the 5e pack's conditions and SRD 5.2.1 content the engine runs",
   "passed": true,
@@ -24,8 +24,8 @@
       "total": 170
     },
     "monster_ability": {
-      "partly": 0,
-      "ruling": 335,
+      "partly": 169,
+      "ruling": 166,
       "runs": 0,
       "total": 335
     },
