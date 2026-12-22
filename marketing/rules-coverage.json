@@ -1,0 +1,59 @@
+{
+  "generatedAt": "2026-12-22T22:53:18.694Z",
+  "generatedBy": "node scripts/rules-coverage-metrics.mjs --write",
+  "measures": "spec 126 FR-034: the share of the 5e pack's conditions and SRD 5.2.1 content the engine runs",
+  "passed": true,
+  "host": {
+    "cpuCores": 32,
+    "totalMemGiB": 31.3,
+    "platform": "Linux 7.2.6-76070206-generic"
+  },
+  "srd": {
+    "sha256": "8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87",
+    "source": "System Reference Document 5.2.1"
+  },
+  "shares": {
+    "condition": {
+      "partly": 9,
+      "ruling": 2,
+      "runs": 4,
+      "total": 15
+    },
+    "creature_traits": {
+      "applied": 166,
+      "total": 170
+    },
+    "monster_ability": {
+      "partly": 0,
+      "ruling": 335,
+      "runs": 0,
+      "total": 335
+    },
+    "spell": {
+      "partly": 210,
+      "ruling": 126,
+      "runs": 0,
+      "total": 336
+    },
+    "spell_with_save": {
+      "partly": 115,
+      "ruling": 13,
+      "runs": 0,
+      "total": 128
+    }
+  },
+  "successCriteria": {
+    "SC-002": {
+      "spellsWithSave": 128,
+      "runOrPartly": 115,
+      "percent": 89.8,
+      "target": 80
+    },
+    "SC-003": {
+      "creaturesWithTraits": 170,
+      "applied": 166,
+      "percent": 97.6,
+      "target": 95
+    }
+  }
+}
