@@ -1,0 +1,46 @@
+$ cargo test -p thunderforge-rules --lib manifest
+
+test manifest::tests::a_manifest_declaring_everything_well_validates ... ok
+test manifest::tests::a_manifest_with_none_of_the_new_fields_validates ... ok
+test manifest::tests::an_unknown_key_in_effects_is_refused ... FAILED
+test manifest::tests::v1_a_roll_effect_names_only_declared_checks_and_groups ... FAILED
+test manifest::tests::v2_implied_conditions_exist_and_form_no_cycle ... FAILED
+test manifest::tests::v3_damage_traits_name_declared_types_and_conditions ... FAILED
+test manifest::tests::v4_crit_on_hit_is_only_for_attacks_against ... FAILED
+test manifest::tests::v5_a_penalty_has_a_value_and_per_level_needs_levels ... FAILED
+test manifest::tests::v6_saves_and_damage_traits_point_at_declared_things ... FAILED
+test manifest::tests::v7_rules_phrases_are_unique_with_a_word_and_known_slots ... FAILED
+test manifest::tests::v8_ruling_ids_are_unique_per_condition ... FAILED
+test manifest::tests::v9_criticals_lie_on_the_die_and_their_field_exists ... FAILED
+---- manifest::tests::an_unknown_key_in_effects_is_refused stdout ----
+thread 'manifest::tests::an_unknown_key_in_effects_is_refused' (3365204) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["dazed", "bogus"], got []
+---- manifest::tests::v1_a_roll_effect_names_only_declared_checks_and_groups stdout ----
+thread 'manifest::tests::v1_a_roll_effect_names_only_declared_checks_and_groups' (3365205) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["dazed", "luck"], got []
+---- manifest::tests::v2_implied_conditions_exist_and_form_no_cycle stdout ----
+thread 'manifest::tests::v2_implied_conditions_exist_and_form_no_cycle' (3365206) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["dazed", "asleep"], got []
+---- manifest::tests::v3_damage_traits_name_declared_types_and_conditions stdout ----
+thread 'manifest::tests::v3_damage_traits_name_declared_types_and_conditions' (3365207) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["dazed", "cold"], got []
+---- manifest::tests::v4_crit_on_hit_is_only_for_attacks_against stdout ----
+thread 'manifest::tests::v4_crit_on_hit_is_only_for_attacks_against' (3365208) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["dazed", "crit_on_hit"], got []
+---- manifest::tests::v5_a_penalty_has_a_value_and_per_level_needs_levels stdout ----
+thread 'manifest::tests::v5_a_penalty_has_a_value_and_per_level_needs_levels' (3365209) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["dazed", "penalty"], got []
+---- manifest::tests::v6_saves_and_damage_traits_point_at_declared_things stdout ----
+thread 'manifest::tests::v6_saves_and_damage_traits_point_at_declared_things' (3365210) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["saveLuck"], got []
+---- manifest::tests::v7_rules_phrases_are_unique_with_a_word_and_known_slots stdout ----
+thread 'manifest::tests::v7_rules_phrases_are_unique_with_a_word_and_known_slots' (3365211) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["two"], got []
+---- manifest::tests::v8_ruling_ids_are_unique_per_condition stdout ----
+thread 'manifest::tests::v8_ruling_ids_are_unique_per_condition' (3365212) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["dazed", "\"a\""], got []
+---- manifest::tests::v9_criticals_lie_on_the_die_and_their_field_exists stdout ----
+thread 'manifest::tests::v9_criticals_lie_on_the_die_and_their_field_exists' (3365213) panicked at crates/thunderforge-rules/src/manifest_tests.rs:55:5:
+expected an error naming ["critical", "0"], got []
+test result: FAILED. 2 passed; 10 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p thunderforge-rules --lib`

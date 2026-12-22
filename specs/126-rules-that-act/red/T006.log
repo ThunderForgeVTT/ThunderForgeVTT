@@ -1,0 +1,19 @@
+$ cargo test -p thunderforge-pack-system-spec --lib bundled_manifests
+
+test bundled_manifests_tests::no_bundled_manifest_declares_a_key_nothing_reads ... ok
+test bundled_manifests_tests::a_condition_effects_block_is_read_and_an_unknown_key_in_it_is_refused ... FAILED
+test bundled_manifests_tests::a_manifest_that_still_carries_the_old_keys_is_accepted ... ok
+test bundled_manifests_tests::a_manifest_with_only_what_the_contract_requires_validates ... ok
+test bundled_manifests_tests::genie_conditions_carry_no_effects_and_read_as_before ... ok
+test bundled_manifests_tests::every_bundled_manifest_passes_the_validation_an_installed_one_must ... ok
+---- bundled_manifests_tests::a_condition_effects_block_is_read_and_an_unknown_key_in_it_is_refused stdout ----
+thread 'bundled_manifests_tests::a_condition_effects_block_is_read_and_an_unknown_key_in_it_is_refused' (3381885) panicked at crates/thunderforge-pack-system-spec/src/bundled_manifests_tests.rs:139:5:
+assertion `left == right` failed
+  left: Err("Additional properties are not allowed ('effects' was unexpected)")
+ right: Ok(())
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 110 filtered out; finished in 0.05s
+error: test failed, to rerun pass `-p thunderforge-pack-system-spec --lib`
+
+# The genie case passes before T008 by design: it is the FR-042 guard that
+# must stay green when SystemCondition gains `effects` and `levels` (it fails
+# if the new fields serialise as nulls). The red case is the second.

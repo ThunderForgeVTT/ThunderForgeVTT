@@ -101,3 +101,50 @@ fn a_manifest_that_still_carries_the_old_keys_is_accepted() {
     }));
     assert_eq!(validate_system_manifest(&manifest), Ok(()));
 }
+
+fn bundled(id: &str) -> serde_json::Value {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packs/systems")
+        .join(id)
+        .join("system.json");
+    let text = std::fs::read_to_string(&path).expect("a bundled manifest");
+    serde_json::from_str(&text).expect("JSON")
+}
+
+/// Spec 126 FR-042: genie's conditions declare no effects, and read exactly
+/// as they did before conditions could carry any: the same values, and
+/// nothing added when they are written back out.
+#[test]
+fn genie_conditions_carry_no_effects_and_read_as_before() {
+    let manifest = bundled("genie");
+    let conditions = crate::conditions::conditions_from_manifest(&manifest);
+    assert_eq!(conditions.len(), 3, "genie declares three conditions");
+    assert_eq!(
+        serde_json::to_value(&conditions).expect("serialises"),
+        manifest["conditions"],
+        "genie's conditions round-trip unchanged"
+    );
+    assert_eq!(validate_system_manifest(&manifest.to_string()), Ok(()));
+}
+
+/// Spec 126 (ADR-029): a condition's `effects` are a closed vocabulary. A
+/// declared one is read; an unknown key inside it is refused, by name.
+#[test]
+fn a_condition_effects_block_is_read_and_an_unknown_key_in_it_is_refused() {
+    let marker = serde_json::json!({ "glyph": "dot", "color": "info" });
+    let declared = minimal(serde_json::json!({
+        "conditions": [ { "id": "dazed", "label": "Dazed", "marker": marker,
+                          "effects": { "restrict": ["reactions"] } } ]
+    }));
+    assert_eq!(validate_system_manifest(&declared), Ok(()));
+
+    let unknown = minimal(serde_json::json!({
+        "conditions": [ { "id": "dazed", "label": "Dazed", "marker": marker,
+                          "effects": { "bogus": true } } ]
+    }));
+    let error = validate_system_manifest(&unknown).expect_err("an unknown effect key is refused");
+    assert!(
+        error.contains("bogus"),
+        "the error names the unknown key: {error}"
+    );
+}
