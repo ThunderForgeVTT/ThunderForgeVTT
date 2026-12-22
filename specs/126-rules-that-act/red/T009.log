@@ -1,0 +1,27 @@
+$ cargo test -p thunderforge-rules --lib block
+
+test block::tests::a_full_block_reads_and_validates ... ok
+test block::tests::a_repeat_needs_a_save ... FAILED
+test block::tests::outcomes_and_parts_name_declared_conditions ... FAILED
+test block::tests::a_critical_widening_lies_on_the_die_and_needs_criticals ... FAILED
+test block::tests::a_save_names_a_declared_ability ... FAILED
+test block::tests::an_unknown_key_is_refused ... ok
+test block::tests::a_fixed_dc_and_turn_bound_duration_read ... ok
+---- block::tests::a_repeat_needs_a_save stdout ----
+thread 'block::tests::a_repeat_needs_a_save' (3447846) panicked at crates/thunderforge-rules/src/block_tests.rs:97:46:
+refused: ()
+---- block::tests::outcomes_and_parts_name_declared_conditions stdout ----
+thread 'block::tests::outcomes_and_parts_name_declared_conditions' (3447849) panicked at crates/thunderforge-rules/src/block_tests.rs:97:46:
+refused: ()
+---- block::tests::a_critical_widening_lies_on_the_die_and_needs_criticals stdout ----
+thread 'block::tests::a_critical_widening_lies_on_the_die_and_needs_criticals' (3447843) panicked at crates/thunderforge-rules/src/block_tests.rs:97:46:
+refused: ()
+---- block::tests::a_save_names_a_declared_ability stdout ----
+thread 'block::tests::a_save_names_a_declared_ability' (3447847) panicked at crates/thunderforge-rules/src/block_tests.rs:97:46:
+refused: ()
+test result: FAILED. 3 passed; 4 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.23s
+error: test failed, to rerun pass `-p thunderforge-rules --lib`
+
+# The three reading cases pass because the shapes are written with the
+# stub (they are what the validator is tested through); the four
+# validation cases are the red ones.
