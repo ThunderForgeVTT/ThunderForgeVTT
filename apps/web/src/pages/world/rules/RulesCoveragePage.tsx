@@ -25,9 +25,11 @@ export function RulesCoverageView({ worldId }: { worldId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    setError(null);
     getWorldRulesCoverage(worldId)
-      .then(setCoverage)
+      .then((next) => {
+        setError(null);
+        setCoverage(next);
+      })
       .catch((err: unknown) =>
         setError(
           err instanceof Error ? err.message : "Reading the coverage failed",

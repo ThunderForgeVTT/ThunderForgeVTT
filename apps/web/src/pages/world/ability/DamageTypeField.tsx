@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { postGraphQL } from "@/api/graphqlClient";
 import { Input } from "@thunderforge/ui/input.tsx";
 
@@ -26,7 +26,13 @@ export function DamageTypeField({
       ? "setAbilityEffectDamageType"
       : "setItemEffectDamageType";
 
-  useEffect(() => setValue(initial ?? ""), [initial]);
+  // A new value from the server replaces what is typed (React's
+  // "adjust state when a prop changes" pattern, not an effect).
+  const [seen, setSeen] = useState(initial);
+  if (seen !== initial) {
+    setSeen(initial);
+    setValue(initial ?? "");
+  }
 
   const save = async (next: string) => {
     setMessage(null);

@@ -85,7 +85,13 @@ export function SaveFlow({
   const [dc, setDc] = useState("13");
   const [onFailCondition, setOnFailCondition] = useState("");
   const [visibility, setVisibility] = useState<SaveVisibility>("EVERYONE");
-  const [targets, setTargets] = useState<string[]>([]);
+  // Until the Game Master picks, the targets are the selected tokens other
+  // than the caster.
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const targets = useMemo(
+    () => picked ?? selected.filter((id) => id !== casterTokenId),
+    [picked, selected, casterTokenId],
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SaveActionRecord | null>(null);
@@ -95,14 +101,6 @@ export function SaveFlow({
       .then(setEntries)
       .catch(() => setEntries([]));
   }, [worldId]);
-
-  useEffect(() => {
-    setTargets((current) =>
-      current.length > 0
-        ? current
-        : selected.filter((id) => id !== casterTokenId),
-    );
-  }, [selected, casterTokenId]);
 
   const candidates = useMemo(
     () => tokens.filter((t) => t.tokenId !== casterTokenId),
@@ -151,10 +149,10 @@ export function SaveFlow({
   };
 
   const toggle = (tokenId: string) =>
-    setTargets((current) =>
-      current.includes(tokenId)
-        ? current.filter((id) => id !== tokenId)
-        : [...current, tokenId],
+    setPicked(
+      targets.includes(tokenId)
+        ? targets.filter((id) => id !== tokenId)
+        : [...targets, tokenId],
     );
 
   return (
