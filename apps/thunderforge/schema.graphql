@@ -11412,6 +11412,12 @@ type TurnBudget {
 	What the system calls its distances ("ft"), so movement can be said.
 	"""
 	unit: String!
+	"""
+	Spec 126 (FR-002, R5): the conditions that changed the speed
+	`movement` allows, by id. Named, never enforced: a move past it is
+	recorded as a debt like any other.
+	"""
+	movementReasons: [String!]!
 }
 
 type TurnCheck {
