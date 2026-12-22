@@ -49,7 +49,7 @@ port against this checkout's stack, then:
 
 Expected: `resilience probe: 4 panics contained, server still serving`.
 The same script with the profile flipped back to abort must fail (done once,
-red, by T005; log kept).
+red, by T021; log kept).
 
 ## 3. CI checks
 

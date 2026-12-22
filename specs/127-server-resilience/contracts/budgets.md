@@ -1,6 +1,6 @@
 # Contract: Budgets (spec 127)
 
-Starting values. Each GraphQL value is checked by T026 against every
+Starting values. Each GraphQL value is checked by T037 (and T033 for MCP tools) against every
 operation the web client ships and every MCP tool's operation; a value
 that refuses a real operation is raised, never the operation narrowed.
 Environment overrides exist only where an operator could need them.

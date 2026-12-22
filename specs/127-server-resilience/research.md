@@ -76,7 +76,7 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
   string-aware. Counting fields after fragment expansion matches
   async-graphql's complexity (each field 1 by default, no list
   multiplier), so one walk yields depth, complexity, fields and aliases.
-- **Budget values** (starting, measured by T0xx against every shipped
+- **Budget values** (starting, measured by T037 against every shipped
   operation, see contracts/budgets.md): signed-in depth 16, complexity
   1 000, aliases 50, fields 1 500, literal nesting 32; anonymous depth 8,
   complexity 200, aliases 10, fields 300, literal nesting 16. Introspection
@@ -182,7 +182,7 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
   drops after `main.rs:870-874`. `serve_upgraded` has only the idle
   keepalive (`graphql/websocket.rs:67`).
 - **Web client**: graphql-ws's client retries on close codes outside its
-  fatal 4400-range by default; T0xx confirms 1012 reconnects and catches
+  fatal 4400-range by default; T067 confirms 1012 reconnects and catches
   up in the e2e slice (neighbour `live-sync.spec.ts`).
 
 ## R6. Image decoding
@@ -210,7 +210,7 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
 - **Dice**: `thunderforge-dice/src/parser.rs:254` `parse_unary` and
   `eval.rs:142` `eval_expr` recurse with no bound. Branch
   `fix-dice-limits` exists but had no commits beyond main (both at
-  709eac75) when this plan was written; US4 references it and T0xx
+  709eac75) when this plan was written; US4 references it and T042
   re-checks it before US4's proof.
 - **GraphQL literals**: R1.
 - **Bounded already**: `sheet_import/preview.rs:33` (`MAX_DEPTH` 16,
@@ -225,7 +225,7 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
   phrases.rs:260,282,303`, `imagegen/workflow.rs:159,168`,
   `pack-system-spec/layout.rs:231`.
 - **Limit of the scan**: it found functions that call themselves directly;
-  mutually recursive pairs outside the crates above may exist. T0xx adds
+  mutually recursive pairs outside the crates above may exist. T047 adds
   a recursion-on-input review to the US4 checklist.
 
 ## R8. Panics: unwind, contain, log, count
