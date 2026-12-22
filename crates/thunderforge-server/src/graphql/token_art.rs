@@ -138,7 +138,7 @@ fn assemble(
     tokens: Vec<crate::models::Token>,
     art: &HashMap<Uuid, Uuid>,
     names: &HashMap<Uuid, String>,
-    conditions: &HashMap<Uuid, Vec<thunderforge_pack_system_spec::conditions::SystemCondition>>,
+    conditions: &HashMap<Uuid, Vec<crate::actor_conditions::HeldCondition>>,
     readable: &std::collections::HashSet<Uuid>,
     viewer_runs_the_world: bool,
 ) -> Vec<GraphQLToken> {

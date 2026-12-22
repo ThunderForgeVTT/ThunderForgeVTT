@@ -139,7 +139,7 @@ async fn hit_points_and_conditions_change_on_a_pool_of_one_connection() {
         false,
         t.ogre_actor,
         "prone".to_string(),
-        Change::Apply,
+        Change::Apply(None),
     )
     .await
     .expect("apply a condition on a pool of one");

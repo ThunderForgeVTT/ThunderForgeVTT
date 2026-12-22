@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.game_system_id FROM world_actors a JOIN worlds w ON w.id = a.world_id\n         WHERE a.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "game_system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "game_system_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a8cf36a74ae9ed0a8542f372d9d651509da76c9d6966e924bedf01ce3851184b"
+}

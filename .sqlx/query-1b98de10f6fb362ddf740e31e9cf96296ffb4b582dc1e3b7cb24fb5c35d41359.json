@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_conditions (actor_id, condition_id, applied_by, source_key)\n                 VALUES ($1, 'poisoned', $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b98de10f6fb362ddf740e31e9cf96296ffb4b582dc1e3b7cb24fb5c35d41359"
+}

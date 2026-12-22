@@ -39,6 +39,14 @@ pub(crate) mod fixtures;
 #[cfg(test)]
 mod pool_of_one_tests;
 
+/// Spec 126 T020: an attack reads both sides' conditions.
+#[cfg(test)]
+mod attack_conditions_tests;
+
+/// Spec 126 T023: critical hits and the world's critical damage mode.
+#[cfg(test)]
+mod critical_tests;
+
 /// Spec 084 US1: advantage on an attack's to-hit.
 #[cfg(test)]
 mod attack_facets_tests;

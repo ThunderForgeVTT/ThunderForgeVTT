@@ -368,7 +368,7 @@ async fn a_stored_condition_nothing_declares_is_not_sent_and_not_deleted() {
     data(change(&t, t.gm, APPLY, "prone").await);
     // As an older manifest would have left it.
     let mut pg = test_app_state().pg.acquire().await.expect("a connection");
-    crate::actor_conditions::apply_pg(&mut pg, t.ogre, "petrified", t.gm)
+    crate::actor_conditions::apply_pg(&mut pg, "", t.ogre, "petrified", t.gm, None)
         .await
         .expect("a stale row");
 

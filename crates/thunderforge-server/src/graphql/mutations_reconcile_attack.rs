@@ -68,6 +68,7 @@ pub(super) fn parse_attack_intent(
         bindings: Vec::new(),
         // A queued attack carries no choice (spec 084): it is rolled plainly.
         advantage: Default::default(),
+        declared_within_feet: None,
     })
 }
 

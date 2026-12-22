@@ -22,6 +22,9 @@ use crate::graphql::{app_state, authenticated_user};
 use crate::models::World;
 use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
+use crate::world_system_settings::{manifest_of_system, system_of_world_pg};
+use async_graphql::ErrorExtensions;
+use thunderforge_rules::manifest::{CombatRules, CriticalDamage};
 
 /// Testable core of `makeAttack`, with the RNG injected.
 pub async fn make_attack_impl<R: rand::Rng + Send + 'static>(
@@ -397,6 +400,20 @@ impl AttackMutation {
         update_world_auto_apply_npc_damage_impl(state, user.user_id, user.is_admin, input).await
     }
 
+    /// Spec 126 (R7b, FR-008): how a critical hit's damage is computed in
+    /// this world; null returns to the system's default. Game Master only;
+    /// refused with `NO_CRITICALS` when the system declares none.
+    async fn update_world_critical_damage(
+        &self,
+        ctx: &Context<'_>,
+        world_id: Uuid,
+        mode: Option<GraphQLCriticalDamage>,
+    ) -> GraphQLResult<GraphQLWorld> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        update_world_critical_damage_impl(state, user.user_id, user.is_admin, world_id, mode).await
+    }
+
     /// Override auto-apply for one encounter; null returns to the world's.
     async fn set_combat_auto_apply(
         &self,
@@ -454,3 +471,122 @@ impl AttackMutation {
 #[cfg(test)]
 #[path = "mutations_attacks_tests.rs"]
 mod tests;
+
+/// Spec 126 R7b: how a critical hit's damage is computed in a world.
+#[derive(async_graphql::Enum, Copy, Clone, Debug, PartialEq, Eq)]
+#[graphql(name = "CriticalDamage")]
+pub enum GraphQLCriticalDamage {
+    /// The damage dice rolled twice, modifiers once.
+    RollDiceTwice,
+    /// The damage rolled once and its total doubled.
+    DoubleTotal,
+}
+
+/// A world's critical damage mode, and whether it is the system's default.
+#[derive(async_graphql::SimpleObject, Clone, Debug, PartialEq, Eq)]
+pub struct CriticalDamageSetting {
+    pub mode: GraphQLCriticalDamage,
+    pub is_default: bool,
+}
+
+impl From<CriticalDamage> for GraphQLCriticalDamage {
+    fn from(mode: CriticalDamage) -> Self {
+        match mode {
+            CriticalDamage::RollDiceTwice => Self::RollDiceTwice,
+            CriticalDamage::DoubleTotal => Self::DoubleTotal,
+        }
+    }
+}
+
+impl From<GraphQLCriticalDamage> for CriticalDamage {
+    fn from(mode: GraphQLCriticalDamage) -> Self {
+        match mode {
+            GraphQLCriticalDamage::RollDiceTwice => Self::RollDiceTwice,
+            GraphQLCriticalDamage::DoubleTotal => Self::DoubleTotal,
+        }
+    }
+}
+
+/// The critical damage mode the world's system declares as its default;
+/// `None` when it declares no criticals (or the world has no system).
+async fn system_critical_default_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+) -> Result<Option<CriticalDamage>, sqlx::Error> {
+    let Some(system_id) = system_of_world_pg(conn, world_id).await? else {
+        return Ok(None);
+    };
+    Ok(manifest_of_system(systems_dir, &system_id)
+        .map(|manifest| CombatRules::from_manifest(&manifest))
+        .and_then(|rules| rules.critical)
+        .map(|critical| critical.damage))
+}
+
+/// The world's effective critical damage mode; `None` when its system
+/// declares no criticals.
+pub async fn critical_damage_of_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+) -> Result<Option<CriticalDamageSetting>, sqlx::Error> {
+    let Some(default) = system_critical_default_pg(conn, systems_dir, world_id).await? else {
+        return Ok(None);
+    };
+    let chosen = sqlx::query_scalar!("SELECT critical_damage FROM worlds WHERE id = $1", world_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .flatten()
+        .and_then(|mode| CriticalDamage::from_str_opt(&mode));
+    let mode = chosen.unwrap_or(default);
+    Ok(Some(CriticalDamageSetting {
+        mode: mode.into(),
+        is_default: mode == default,
+    }))
+}
+
+/// Set the world's critical damage mode; `None` returns to the system's
+/// default. Game Master only; `NO_CRITICALS` when the system has none.
+pub async fn update_world_critical_damage_impl(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+    mode: Option<GraphQLCriticalDamage>,
+) -> GraphQLResult<GraphQLWorld> {
+    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+        return Err(Error::new(
+            "Only the Game Master may choose how critical damage is rolled",
+        ));
+    }
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    // Before anything else is looked at, as every world setup write is.
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let systems_dir = &state.directories.systems_dir;
+    let default = system_critical_default_pg(&mut conn, systems_dir, world_id)
+        .await
+        .map_err(|_| Error::new("Failed to read the world's system"))?;
+    if default.is_none() {
+        return Err(Error::new("This world's system declares no critical hits")
+            .extend_with(|_, ext| ext.set("code", "NO_CRITICALS")));
+    }
+    let stored = mode.map(|mode| CriticalDamage::from(mode).as_str());
+    let updated = sqlx::query_as!(
+        World,
+        "UPDATE worlds SET critical_damage = $2 WHERE id = $1
+         RETURNING id, name, description, game_system_id, interface_pack_id, created_by,
+                   updated_by, created_at, updated_at, session_notes,
+                   allow_player_created_actors, genie_resource_carryover_enabled,
+                   default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                   allow_player_actor_art, rolls_cleared_at, players_recap,
+                   players_recap_updated_at, link_previews",
+        world_id,
+        stored,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Failed to update the critical damage setting"))?;
+    Ok(GraphQLWorld::from(updated))
+}

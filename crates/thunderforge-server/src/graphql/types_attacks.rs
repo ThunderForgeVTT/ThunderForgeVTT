@@ -24,6 +24,8 @@ use crate::models::RollRecord;
 #[graphql(name = "AttackOutcome")]
 pub enum AttackOutcome {
     Hit,
+    /// Spec 126 (FR-007): a hit the system's critical rule made critical.
+    Critical,
     Miss,
     NoDefence,
     NoTarget,
@@ -33,6 +35,7 @@ impl AttackOutcome {
     fn from_db_str(value: &str) -> Self {
         match value {
             OUTCOME_HIT => AttackOutcome::Hit,
+            OUTCOME_CRITICAL => AttackOutcome::Critical,
             OUTCOME_MISS => AttackOutcome::Miss,
             OUTCOME_NO_DEFENCE => AttackOutcome::NoDefence,
             _ => AttackOutcome::NoTarget,
@@ -53,6 +56,17 @@ pub enum AttackFlag {
     NoReachDeclared,
     Overspent,
     LegendaryOnOwnTurn,
+    /// Spec 126 (FR-005): a condition says the attacker may not take this
+    /// action. Flagged, never refused.
+    ConditionForbidsAction,
+    ConditionForbidsBonusAction,
+    ConditionForbidsReaction,
+    /// Spec 126 (R11): a distance-dependent condition was judged on the
+    /// distance the attacker declared.
+    DistanceDeclared,
+    /// Spec 126 (R11): a distance-dependent condition was not applied, the
+    /// distance being unknown.
+    DistanceUnknown,
 }
 
 impl AttackFlag {
@@ -65,6 +79,11 @@ impl AttackFlag {
             "no_reach_declared" => AttackFlag::NoReachDeclared,
             "overspent" => AttackFlag::Overspent,
             "legendary_on_own_turn" => AttackFlag::LegendaryOnOwnTurn,
+            "condition_forbids_action" => AttackFlag::ConditionForbidsAction,
+            "condition_forbids_bonus_action" => AttackFlag::ConditionForbidsBonusAction,
+            "condition_forbids_reaction" => AttackFlag::ConditionForbidsReaction,
+            "distance_declared" => AttackFlag::DistanceDeclared,
+            "distance_unknown" => AttackFlag::DistanceUnknown,
             _ => return None,
         })
     }
@@ -138,6 +157,10 @@ pub struct GraphQLAttack {
     /// System units, footprint to footprint (Phase 7).
     pub distance: Option<f64>,
     pub flags: Vec<AttackFlag>,
+    /// Spec 126: why it was rolled and judged as it was: the facet ids of
+    /// its to-hit and damage rolls (`condition:prone:advantage`,
+    /// `critical:range:19:actor`, `critical_damage:roll_dice_twice`, …).
+    pub reasons: Vec<String>,
     pub action_cost: ActionCost,
     /// Null on a miss, with no target, or when the system has no hit points.
     pub offer: Option<GraphQLOffer>,
@@ -190,6 +213,10 @@ pub struct AttackInput {
     /// Spec 084: every part's to-hit rolled with advantage or disadvantage.
     #[graphql(default_with = "Some(crate::graphql::types::GraphQLAdvantage::Normal)")]
     pub advantage: Option<crate::graphql::types::GraphQLAdvantage>,
+    /// Spec 126 R11: with nothing measured on the board, whether the target
+    /// is within the distance a condition's effect names. Null: unknown, and
+    /// a distance-bound effect is left out.
+    pub declared_within_feet: Option<bool>,
 }
 
 impl AttackInput {
@@ -221,6 +248,7 @@ impl AttackInput {
                 .map(|b| (b.name, b.value))
                 .collect(),
             advantage: self.advantage.unwrap_or_default().into(),
+            declared_within_feet: self.declared_within_feet,
         })
     }
 }
@@ -446,6 +474,12 @@ fn attack_for(
             // "No reach declared" is a note to the Game Master about their
             // own content (research R2), not something the table is told.
             .filter(|f| runs_the_world || *f != AttackFlag::NoReachDeclared)
+            .collect(),
+        reasons: [record.to_hit_roll_id, record.damage_roll_id]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| rolls.get(&id))
+            .flat_map(|roll| roll.facets.iter().flatten().cloned())
             .collect(),
         action_cost: ActionCost::from_db_str(&record.action_cost),
         offer: offers.remove(&record.id),

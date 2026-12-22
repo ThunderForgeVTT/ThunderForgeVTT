@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT c.actor_id, c.condition_id, w.game_system_id\n         FROM world_actor_conditions c\n         JOIN world_actors a ON a.id = c.actor_id\n         JOIN worlds w ON w.id = a.world_id\n         WHERE c.actor_id = ANY($1)",
+  "query": "SELECT c.actor_id, c.condition_id, c.source_key, c.level, w.game_system_id\n         FROM world_actor_conditions c\n         JOIN world_actors a ON a.id = c.actor_id\n         JOIN worlds w ON w.id = a.world_id\n         WHERE c.actor_id = ANY($1)\n         ORDER BY c.created_at, c.source_key",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,28 @@
       },
       {
         "ordinal": 2,
+        "name": "source_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_conditions",
+            "name": "source_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "world_actor_conditions",
+            "name": "level"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "game_system_id",
         "type_info": "Varchar",
         "origin": {
@@ -45,8 +67,10 @@
     "nullable": [
       false,
       false,
+      false,
+      true,
       true
     ]
   },
-  "hash": "a8a30ab8984b584efb0dfe4b95c25df84598adcef5c1d397ddb9073635af2317"
+  "hash": "81d15408a16de10bffb7a8f85ff4c121c3656d5e715671e86e2abf4c0952f256"
 }

@@ -320,6 +320,23 @@ pub async fn roll_check_from_impl<R: rand::Rng>(
         &slots,
     ));
     let bindings = bindings_for_check(check, &values).map_err(Error::new)?;
+    // Spec 126 (R3): the roller's conditions shape the check, and say so.
+    let rules = {
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| Error::new("Failed to get DB connection"))?;
+        crate::rules::checks::CheckRules::load_pg(
+            &mut conn,
+            &state.directories.systems_dir,
+            &system_id,
+            actor_id,
+            &check.id,
+            check.group.as_deref(),
+            advantage,
+        )
+        .await
+        .map_err(|_| Error::new("Failed to read the character's conditions"))?
+    };
     // Spec 084: the system shapes the formula (advantage, Halfling Luck)
     // against the sheet, and the record says what the roll was for.
     let trait_data = slots.trait_data.clone().unwrap_or(serde_json::Value::Null);
@@ -329,17 +346,19 @@ pub async fn roll_check_from_impl<R: rand::Rng>(
             kind: RollKind::Check,
             formula: &check.formula,
             trait_data: &trait_data,
-            advantage,
+            advantage: rules.advantage,
             melee: false,
             item_properties: &[],
         },
     )
     .map_err(Error::new)?;
+    let mut facets = shaped.facets;
+    facets.extend(rules.facets());
     let meta = RollMeta {
         actor_id: Some(actor_id),
         roll_kind: Some(RollKind::Check),
         check_id: Some(check.id.clone()),
-        facets: shaped.facets,
+        facets,
         source,
         ..RollMeta::default()
     };
@@ -357,7 +376,7 @@ pub async fn roll_check_from_impl<R: rand::Rng>(
         user_id,
         RollDiceInput {
             world_id,
-            formula: shaped.formula,
+            formula: rules.formula(&shaped.formula),
             bindings: Some(bindings),
             // Spec 081: a check is rolled for the table, by its name.
             visibility: None,

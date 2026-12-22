@@ -163,6 +163,7 @@ async fn make_attack_answers_the_caller_as_they_may_see_it() {
             action_cost: None,
             bindings: None,
             advantage: None,
+            declared_within_feet: None,
         },
         rng(),
     )
@@ -201,6 +202,7 @@ async fn make_attack_answers_the_caller_as_they_may_see_it() {
             action_cost: None,
             bindings: None,
             advantage: None,
+            declared_within_feet: None,
         },
         rng(),
     )

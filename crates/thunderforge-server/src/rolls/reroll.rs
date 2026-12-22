@@ -250,7 +250,7 @@ pub async fn attack_hit_pg(
     )
     .fetch_optional(&mut *conn)
     .await?
-    .is_some_and(|outcome| outcome == "hit"))
+    .is_some_and(|outcome| outcome == "hit" || outcome == "critical"))
 }
 
 /// Whether `user_id` has Editor on `actor_id`, as

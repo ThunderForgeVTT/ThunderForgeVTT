@@ -56,7 +56,7 @@ pub(crate) async fn reroll_attack_pg<R: Rng + Send>(
     .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(|| FightRefusal::Invalid(NOT_A_D20_TEST.to_string()))?;
-    if first.outcome == OUTCOME_HIT {
+    if crate::rules::attack::is_hit(&first.outcome) {
         return Err(FightRefusal::Invalid(A_HIT.to_string()));
     }
     let world_id = first.world_id;
@@ -92,6 +92,9 @@ pub(crate) async fn reroll_attack_pg<R: Rng + Send>(
                 system_id: world_system.as_deref().unwrap_or_default(),
                 trait_data: &trait_data,
                 melee: is_melee(first.distance, &part.reach),
+                // A reroll is judged hit or miss only (spec 126 leaves its
+                // critical to the original attack).
+                critical: None,
             };
             let meta = RollMeta {
                 actor_id: new_roll.actor_id,

@@ -4,7 +4,7 @@
 use rand::Rng;
 use sqlx::Connection as _;
 use thunderforge_canvas_core::roll_facets::{RollKind, ShapeInput};
-use thunderforge_combat::attack::{judge, roll};
+use thunderforge_combat::attack::roll;
 use thunderforge_dice::{PlaceholderBindings, ResolutionKind, RollResolution};
 use uuid::Uuid;
 
@@ -579,6 +579,18 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
         Some(actor_id) => sheet_of_pg(&mut tx, actor_id).await?,
         None => serde_json::Value::Null,
     };
+    // Spec 126: both sides' conditions, the system's critical rule and the
+    // world's critical damage mode, read once for the whole attack.
+    let rules = crate::rules::attack::AttackRules::load_pg(
+        &mut tx,
+        systems_dir,
+        world_id,
+        world_system.as_deref(),
+        attacker_actor_id,
+        &(0..parts.len()).filter_map(target_for).collect::<Vec<_>>(),
+    )
+    .await?;
+    let forbidden = rules.forbidden(action_cost);
     let meta = |roll_kind, facets| RollMeta {
         actor_id: attacker_actor_id,
         roll_kind: Some(roll_kind),
@@ -589,26 +601,35 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
 
     for (index, part) in parts.iter().enumerate() {
         let target = target_for(index);
+        let modification = rules.modify_to_hit(
+            target,
+            measured[index].distance,
+            request.declared_within_feet,
+        );
+        let advantage = rules.advantage(&system_id, request.advantage, &modification);
         let shaped = shape_roll(
             &system_id,
             ShapeInput {
                 kind: RollKind::ToHit,
                 formula: &part.to_hit,
                 trait_data: &trait_data,
-                advantage: request.advantage,
+                advantage,
                 melee: false,
                 item_properties: &[],
             },
         )
         .map_err(FightRefusal::Invalid)?;
-        let (to_hit_roll_id, _, total) = roll_and_record_pg(
+        let formula = crate::rules::attack::with_penalty(&shaped.formula, modification.penalty);
+        let mut facets = shaped.facets;
+        facets.extend(crate::rules::attack::reason_facets(&modification));
+        let (to_hit_roll_id, to_hit, total) = roll_and_record_pg(
             &mut tx,
             world_id,
             user_id,
-            &shaped.formula,
+            &formula,
             &part.name,
             &bindings,
-            meta(RollKind::ToHit, shaped.facets),
+            meta(RollKind::ToHit, facets),
             rng,
         )
         .await?;
@@ -619,19 +640,33 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
             }
             None => None,
         };
-        let outcome = judge(target.is_some(), defence, total);
+        let widening = rules.widening_pg(&mut tx, part).await?;
+        let (outcome, critical_reasons) = rules.judge(
+            target.is_some(),
+            defence,
+            total,
+            &to_hit,
+            widening,
+            &modification,
+        );
+        crate::rules::attack::add_facets_pg(&mut tx, to_hit_roll_id, &critical_reasons).await?;
         let Measured {
             distance,
             mut flags,
         } = measured[index].clone();
         flags.extend(spend_flags.iter().map(|flag| flag.to_string()));
+        flags.extend(crate::combat::attack::condition_flags(&modification));
+        flags.extend(forbidden.iter().cloned());
 
-        let damage = if outcome == OUTCOME_HIT {
+        let damage = if outcome == OUTCOME_HIT || outcome == OUTCOME_CRITICAL {
             let melee = thunderforge_combat::reach::is_melee(distance, &part.reach);
             let shape = DamageShape {
                 system_id: &system_id,
                 trait_data: &trait_data,
                 melee,
+                critical: (outcome == OUTCOME_CRITICAL)
+                    .then_some(rules.critical_mode())
+                    .flatten(),
             };
             let meta = meta(RollKind::Damage, Vec::new());
             roll_hit_damage_pg(

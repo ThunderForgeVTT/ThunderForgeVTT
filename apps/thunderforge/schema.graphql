@@ -351,8 +351,12 @@ type AppMutationRoot {
 	"""
 	Put a character under a condition its world's system declares. Game
 	Master only. Answers with every condition the character is now under.
+	
+	Spec 126 (R4): for a levelled condition, `level` sets the level
+	(clamped to the system's maximum); without it, applying it again
+	raises it by one. Ignored for a condition without levels.
 	"""
-	applyActorCondition(actorId: UUID!, conditionId: String!): [TokenCondition!]!
+	applyActorCondition(actorId: UUID!, conditionId: String!, level: Int): [TokenCondition!]!
 	"""
 	Lift a condition from a character. Game Master only. Answers with
 	every condition the character is still under.
@@ -1742,6 +1746,12 @@ type AppMutationRoot {
 	offer, by default, in this world. Off unless switched on.
 	"""
 	updateWorldAutoApplyNpcDamage(input: UpdateWorldAutoApplyNpcDamageInput!): GraphQLWorld!
+	"""
+	Spec 126 (R7b, FR-008): how a critical hit's damage is computed in
+	this world; null returns to the system's default. Game Master only;
+	refused with `NO_CRITICALS` when the system declares none.
+	"""
+	updateWorldCriticalDamage(worldId: UUID!, mode: CriticalDamage): GraphQLWorld!
 	"""
 	Override auto-apply for one encounter; null returns to the world's.
 	"""
@@ -3321,6 +3331,12 @@ type Attack {
 	"""
 	distance: Float
 	flags: [AttackFlag!]!
+	"""
+	Spec 126: why it was rolled and judged as it was: the facet ids of
+	its to-hit and damage rolls (`condition:prone:advantage`,
+	`critical:range:19:actor`, `critical_damage:roll_dice_twice`, …).
+	"""
+	reasons: [String!]!
 	actionCost: ActionCost!
 	"""
 	Null on a miss, with no target, or when the system has no hit points.
@@ -3366,6 +3382,23 @@ enum AttackFlag {
 	NO_REACH_DECLARED
 	OVERSPENT
 	LEGENDARY_ON_OWN_TURN
+	"""
+	Spec 126 (FR-005): a condition says the attacker may not take this
+	action. Flagged, never refused.
+	"""
+	CONDITION_FORBIDS_ACTION
+	CONDITION_FORBIDS_BONUS_ACTION
+	CONDITION_FORBIDS_REACTION
+	"""
+	Spec 126 (R11): a distance-dependent condition was judged on the
+	distance the attacker declared.
+	"""
+	DISTANCE_DECLARED
+	"""
+	Spec 126 (R11): a distance-dependent condition was not applied, the
+	distance being unknown.
+	"""
+	DISTANCE_UNKNOWN
 }
 
 input AttackInput {
@@ -3401,10 +3434,20 @@ input AttackInput {
 	Spec 084: every part's to-hit rolled with advantage or disadvantage.
 	"""
 	advantage: Advantage = NORMAL
+	"""
+	Spec 126 R11: with nothing measured on the board, whether the target
+	is within the distance a condition's effect names. Null: unknown, and
+	a distance-bound effect is left out.
+	"""
+	declaredWithinFeet: Boolean
 }
 
 enum AttackOutcome {
 	HIT
+	"""
+	Spec 126 (FR-007): a hit the system's critical rule made critical.
+	"""
+	CRITICAL
 	MISS
 	NO_DEFENCE
 	NO_TARGET
@@ -4018,6 +4061,28 @@ type CreatedLocalAiKey {
 	Shown once.
 	"""
 	secret: String!
+}
+
+"""
+Spec 126 R7b: how a critical hit's damage is computed in a world.
+"""
+enum CriticalDamage {
+	"""
+	The damage dice rolled twice, modifiers once.
+	"""
+	ROLL_DICE_TWICE
+	"""
+	The damage rolled once and its total doubled.
+	"""
+	DOUBLE_TOTAL
+}
+
+"""
+A world's critical damage mode, and whether it is the system's default.
+"""
+type CriticalDamageSetting {
+	mode: CriticalDamage!
+	isDefault: Boolean!
 }
 
 """
@@ -7684,6 +7749,12 @@ type GraphQLWorld {
 	"""
 	allowPlayerActorArt: Boolean!
 	"""
+	Spec 126 (R7b): how a critical hit's damage is computed here, and
+	whether that is the system's default. Null when the world's system
+	declares no critical hits.
+	"""
+	criticalDamage: CriticalDamageSetting
+	"""
 	Spec 107 (FR-027): what this world lets assistants do. Members see
 	what is allowed; who changed it last only those who run the world.
 	"""
@@ -11289,6 +11360,19 @@ type TokenCondition {
 	The marker's colour, as a token the client's theme resolves.
 	"""
 	color: String!
+	"""
+	Spec 126 (R4): a levelled condition's level.
+	"""
+	level: Int
+	"""
+	Spec 126 (R4): what holds it: `manual`, or an active effect's id.
+	Empty when it holds only because another condition implies it.
+	"""
+	sources: [String!]!
+	"""
+	Spec 126 (R4): the held conditions that imply it, by id.
+	"""
+	implied: [String!]!
 }
 
 """
@@ -12179,6 +12263,24 @@ type WorldSystemCondition {
 	The marker's colour, as a token the client's theme resolves.
 	"""
 	color: String!
+	"""
+	Spec 126 (R4): the highest level, for a condition applied again to
+	deepen it. Null for a condition without levels.
+	"""
+	maxLevel: Int
+	"""
+	Spec 126 (US1-6): the parts of its rule left to the table, in the
+	system's words, shown wherever it is in play.
+	"""
+	ruling: [WorldSystemConditionRuling!]!
+}
+
+"""
+One part of a condition's rule the engine leaves to people.
+"""
+type WorldSystemConditionRuling {
+	id: String!
+	text: String!
 }
 
 """

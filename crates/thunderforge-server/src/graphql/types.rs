@@ -132,6 +132,28 @@ impl From<World> for GraphQLWorld {
 
 #[async_graphql::ComplexObject]
 impl GraphQLWorld {
+    /// Spec 126 (R7b): how a critical hit's damage is computed here, and
+    /// whether that is the system's default. Null when the world's system
+    /// declares no critical hits.
+    async fn critical_damage(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::graphql::mutations_attacks::CriticalDamageSetting>>
+    {
+        let state = crate::graphql::app_state(ctx)?;
+        crate::auth::viewer::viewer_for(ctx, self.id).await?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        crate::graphql::mutations_attacks::critical_damage_of_pg(
+            &mut conn,
+            &state.directories.systems_dir,
+            self.id,
+        )
+        .await
+        .map_err(|_| async_graphql::Error::new("Failed to read the critical damage setting"))
+    }
+
     /// Spec 107 (FR-027): what this world lets assistants do. Members see
     /// what is allowed; who changed it last only those who run the world.
     async fn assistant_capabilities(

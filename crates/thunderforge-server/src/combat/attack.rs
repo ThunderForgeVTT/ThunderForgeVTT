@@ -136,6 +136,9 @@ pub struct AttackRequest {
     pub bindings: Vec<(String, f64)>,
     /// Spec 084: the attacker's choice for every part's to-hit.
     pub advantage: Advantage,
+    /// Spec 126 R11: with no measured distance, the attacker's answer to
+    /// "within the distance a condition's effect names?".
+    pub declared_within_feet: Option<bool>,
 }
 
 /// What `make_attack` wrote.
@@ -220,3 +223,62 @@ pub(crate) use pg::{record_attack_pg, roll_and_record_pg, targets_on_scene_pg};
 #[cfg(test)]
 #[path = "attack_tests.rs"]
 mod tests;
+
+/// Spec 126 R11: the distance a condition's effect is judged at — measured
+/// when the board has it, else the attacker's answer, else unknown.
+pub fn distance_for(
+    measured: Option<f64>,
+    declared: Option<bool>,
+) -> thunderforge_rules::conditions::Distance {
+    use thunderforge_rules::conditions::Distance;
+    match (measured, declared) {
+        (Some(feet), _) => Distance::Measured(feet),
+        (None, Some(within)) => Distance::Declared { within },
+        (None, None) => Distance::Unknown,
+    }
+}
+
+/// The flags a roll's condition changes add to an attack (R11).
+pub fn condition_flags(
+    modification: &thunderforge_rules::conditions::RollModification,
+) -> Vec<String> {
+    let mut flags = Vec::new();
+    if modification.distance_declared {
+        flags.push(FLAG_DISTANCE_DECLARED.to_string());
+    }
+    if modification.distance_unknown {
+        flags.push(FLAG_DISTANCE_UNKNOWN.to_string());
+    }
+    flags
+}
+
+/// R11: a distance-bound effect was decided by the attacker's answer.
+pub const FLAG_DISTANCE_DECLARED: &str = "distance_declared";
+/// R11: a distance-bound effect was left out, the distance unknown.
+pub const FLAG_DISTANCE_UNKNOWN: &str = "distance_unknown";
+
+/// FR-003: what the attacker's conditions forbid about this attack, as flags
+/// (never refusals): `condition_forbids_action` and its kin.
+pub fn forbidden_flags(
+    restrictions: &[(thunderforge_rules::manifest::Restriction, String)],
+    cost: ActionCost,
+) -> Vec<String> {
+    use thunderforge_rules::manifest::Restriction;
+    let needed = match cost {
+        ActionCost::Action | ActionCost::Legendary => Some(Restriction::Actions),
+        ActionCost::BonusAction => Some(Restriction::BonusActions),
+        ActionCost::Reaction => Some(Restriction::Reactions),
+        ActionCost::Free => None,
+    };
+    let flag = match needed {
+        Some(Restriction::Actions) => "condition_forbids_action",
+        Some(Restriction::BonusActions) => "condition_forbids_bonus_action",
+        Some(Restriction::Reactions) => "condition_forbids_reaction",
+        _ => return Vec::new(),
+    };
+    if restrictions.iter().any(|(r, _)| Some(*r) == needed) {
+        vec![flag.to_string()]
+    } else {
+        Vec::new()
+    }
+}

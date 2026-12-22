@@ -40,6 +40,8 @@ pub(crate) struct DamageShape<'a> {
     pub system_id: &'a str,
     pub trait_data: &'a serde_json::Value,
     pub melee: bool,
+    /// Spec 126 (O1): a critical hit's damage, in the world's mode.
+    pub critical: Option<thunderforge_combat::critical::CriticalDamage>,
 }
 
 /// A hit's damage roll, shaped by the attacker's pack and recorded like any
@@ -58,6 +60,20 @@ pub(crate) async fn roll_hit_damage_pg<R: Rng + Send>(
     let Some(source) = damage_source(&part.damage) else {
         return Ok(None);
     };
+    // Spec 126: a critical rolls the dice twice, or the whole roll doubled. A
+    // formula whose dice count is not a number cannot be rewritten, and is
+    // doubled instead; the facet says which.
+    use thunderforge_combat::critical::{self, CriticalDamage};
+    let critical =
+        shape.critical.map(
+            |mode| match critical::critical_damage_formula(&source, mode) {
+                Ok(formula) => (formula, mode),
+                Err(_) => (source.clone(), CriticalDamage::DoubleTotal),
+            },
+        );
+    let source = critical
+        .as_ref()
+        .map_or_else(|| source.clone(), |(formula, _)| formula.clone());
     let shaped = shape_roll(
         shape.system_id,
         ShapeInput {
@@ -72,6 +88,10 @@ pub(crate) async fn roll_hit_damage_pg<R: Rng + Send>(
     .map_err(FightRefusal::Invalid)?;
     meta.roll_kind = Some(RollKind::Damage);
     meta.facets = shaped.facets;
+    if let Some((_, mode)) = critical {
+        meta.facets.push(critical::critical_damage_facet(mode));
+    }
+    let doubled = critical.map(|(_, mode)| mode);
     crate::combat::attack::roll_and_record_pg(
         conn,
         world_id,
@@ -83,7 +103,10 @@ pub(crate) async fn roll_hit_damage_pg<R: Rng + Send>(
         rng,
     )
     .await
-    .map(Some)
+    .map(|(id, resolution, value)| {
+        let value = doubled.map_or(value, |mode| critical::critical_total(mode, value));
+        Some((id, resolution, value))
+    })
 }
 
 /// The damage a hit rolled, offered to whoever controls `target` (C5), or

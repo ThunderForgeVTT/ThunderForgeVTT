@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT critical_damage FROM worlds WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "critical_damage",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "critical_damage"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6c786a07100b015896ca1c08e5bedfc5a4cbb7a276c567245729125b24d8159e"
+}

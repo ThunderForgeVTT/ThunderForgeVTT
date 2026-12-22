@@ -17,7 +17,7 @@ const R4: &str = "Moderation, legal and operator reads: not an assistant's busin
 const R5: &str = "Play-time state (tokens, scene, rolls, combat, presence): not read in version 1.";
 const R6: &str =
     "Account-wide, or the person's own claim: a connection reaches only its granted worlds.";
-const R7: &str = "World and scene setup is the Game Master's own: not in version 1.";
+pub(crate) const R7: &str = "World and scene setup is the Game Master's own: not in version 1.";
 const R8: &str =
     "Imports, sharing, sync, staging and rollback are the person's decisions, made in the app.";
 const R9: &str = "A content write: US2/US5 decide whether it is tagged.";
@@ -366,6 +366,7 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("updateWorldAllowPlayerActorArt", R7),
     ("updateWorldAllowPlayerCreatedActors", R7),
     ("updateWorldAutoApplyNpcDamage", R7),
+    ("updateWorldCriticalDamage", R7),
     ("updateWorldDefaultSceneGridType", R7),
     ("updateWorldGameSystem", R7),
     ("updateWorldGenieResourceCarryover", R7),

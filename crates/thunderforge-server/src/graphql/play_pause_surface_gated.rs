@@ -265,6 +265,10 @@ pub const GATED_PLAY: &[(&str, &str)] = &[
         r#"mutation { updateWorldAutoApplyNpcDamage(input: { worldId: "{world}", enabled: true }) { __typename } }"#,
     ),
     (
+        "updateWorldCriticalDamage",
+        r#"mutation { updateWorldCriticalDamage(worldId: "{world}", mode: DOUBLE_TOTAL) { __typename } }"#,
+    ),
+    (
         "setCombatAutoApply",
         r#"mutation { setCombatAutoApply(combatId: "{combat}", enabled: true) { __typename } }"#,
     ),

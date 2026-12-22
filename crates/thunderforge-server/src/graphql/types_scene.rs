@@ -603,6 +603,24 @@ pub struct TokenCondition {
     pub glyph: String,
     /// The marker's colour, as a token the client's theme resolves.
     pub color: String,
+    /// Spec 126 (R4): a levelled condition's level.
+    pub level: Option<i32>,
+    /// Spec 126 (R4): what holds it: `manual`, or an active effect's id.
+    /// Empty when it holds only because another condition implies it.
+    pub sources: Vec<String>,
+    /// Spec 126 (R4): the held conditions that imply it, by id.
+    pub implied: Vec<String>,
+}
+
+impl From<crate::actor_conditions::HeldCondition> for TokenCondition {
+    fn from(held: crate::actor_conditions::HeldCondition) -> Self {
+        Self {
+            level: held.level.map(i32::from),
+            sources: held.sources,
+            implied: held.implied,
+            ..TokenCondition::from(held.condition)
+        }
+    }
 }
 
 impl From<thunderforge_pack_system_spec::conditions::SystemCondition> for TokenCondition {
@@ -611,6 +629,9 @@ impl From<thunderforge_pack_system_spec::conditions::SystemCondition> for TokenC
             id: condition.id,
             glyph: condition.marker.glyph.as_str().to_string(),
             color: condition.marker.color.as_str().to_string(),
+            level: None,
+            sources: Vec::new(),
+            implied: Vec::new(),
         }
     }
 }

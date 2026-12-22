@@ -34,11 +34,35 @@ pub struct WorldSystemCondition {
     pub glyph: String,
     /// The marker's colour, as a token the client's theme resolves.
     pub color: String,
+    /// Spec 126 (R4): the highest level, for a condition applied again to
+    /// deepen it. Null for a condition without levels.
+    pub max_level: Option<i32>,
+    /// Spec 126 (US1-6): the parts of its rule left to the table, in the
+    /// system's words, shown wherever it is in play.
+    pub ruling: Vec<WorldSystemConditionRuling>,
+}
+
+/// One part of a condition's rule the engine leaves to people.
+#[derive(SimpleObject, Debug, Clone)]
+pub struct WorldSystemConditionRuling {
+    pub id: String,
+    pub text: String,
 }
 
 impl From<SystemCondition> for WorldSystemCondition {
     fn from(condition: SystemCondition) -> Self {
         Self {
+            max_level: condition.levels.map(|levels| i32::from(levels.max)),
+            ruling: condition
+                .effects
+                .map(|effects| effects.ruling)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| WorldSystemConditionRuling {
+                    id: item.id,
+                    text: item.text,
+                })
+                .collect(),
             id: condition.id,
             label: condition.label,
             description: condition.description,
@@ -94,11 +118,16 @@ pub struct ActorConditionsMutation;
 impl ActorConditionsMutation {
     /// Put a character under a condition its world's system declares. Game
     /// Master only. Answers with every condition the character is now under.
+    ///
+    /// Spec 126 (R4): for a levelled condition, `level` sets the level
+    /// (clamped to the system's maximum); without it, applying it again
+    /// raises it by one. Ignored for a condition without levels.
     async fn apply_actor_condition(
         &self,
         ctx: &Context<'_>,
         actor_id: Uuid,
         condition_id: String,
+        level: Option<i32>,
     ) -> GraphQLResult<Vec<TokenCondition>> {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
@@ -108,7 +137,7 @@ impl ActorConditionsMutation {
             user.is_admin,
             actor_id,
             condition_id,
-            Change::Apply,
+            Change::Apply(level.map(|level| level.clamp(1, 20) as u8)),
         )
         .await
     }
@@ -137,7 +166,8 @@ impl ActorConditionsMutation {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
-    Apply,
+    /// With the level to set, for a levelled condition.
+    Apply(Option<u8>),
     Clear,
 }
 
@@ -170,7 +200,7 @@ pub async fn change_condition_impl(
     crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id).await?;
 
     match change {
-        Change::Apply => {
+        Change::Apply(level) => {
             let system_id = system_of_world_pg(&mut conn, world_id)
                 .await
                 .map_err(|_| Error::new("World not found"))?
@@ -183,9 +213,16 @@ pub async fn change_condition_impl(
                     "This world's system has no condition \"{condition_id}\""
                 )));
             }
-            apply_pg(&mut conn, actor_id, &condition_id, user_id)
-                .await
-                .map_err(|e| Error::new(format!("Failed to apply the condition: {e}")))?;
+            apply_pg(
+                &mut conn,
+                systems_dir,
+                actor_id,
+                &condition_id,
+                user_id,
+                level,
+            )
+            .await
+            .map_err(|e| Error::new(format!("Failed to apply the condition: {e}")))?;
         }
         Change::Clear => {
             clear_pg(&mut conn, actor_id, &condition_id)
