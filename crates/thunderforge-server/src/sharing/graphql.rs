@@ -33,10 +33,9 @@ impl ShareableKindName {
         }
     }
 
-    fn of(raw: &str) -> Self {
-        match raw {
-            _ => Self::LocalAi,
-        }
+    /// The only kind there is today; a second kind adds its arm here.
+    fn of(_raw: &str) -> Self {
+        Self::LocalAi
     }
 }
 
