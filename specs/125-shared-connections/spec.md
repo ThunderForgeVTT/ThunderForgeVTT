@@ -32,6 +32,16 @@ and the Game Master may turn sharing off for their world.
 - Q: Who may share? → A: Any member of the world; the Game Master may turn
   sharing off in their world.
 
+### Session 2026-12-21
+
+- Q: The sharer's computer necessarily receives the asker's description to
+  draw it (research OD1); how does FR-050 hold? → A: Narrow it and tell.
+  The sharer never sees other members' descriptions in ThunderForge (the
+  app and their assistant), except requests awaiting their approval; the
+  Generate dialog tells the asker when a shared generator is chosen ("Made
+  on {sharer}'s computer, which receives your description to draw it.").
+  Clearing ComfyUI's history is a later local AI suite change, out of scope.
+
 ## Context
 
 ### What already exists, and is not respecified here
@@ -321,9 +331,14 @@ change to the sharing code beyond its declaration.
 
 **Privacy, parity and telemetry**
 
-- **FR-050**: The sharer MUST NOT see other members' prompts except for
-  requests awaiting their approval; members MUST NOT see each other's
-  prompts or candidates beyond what spec 112 already shows.
+- **FR-050**: The sharer MUST NOT see other members' prompts in
+  ThunderForge (the app and their assistant) except for requests awaiting
+  their approval; members MUST NOT see each other's prompts or candidates
+  beyond what spec 112 already shows. When the asker chooses a shared
+  generator, the Generate dialog MUST tell them: "Made on {sharer}'s
+  computer, which receives your description to draw it." What the sharer's
+  own computer keeps (ComfyUI's prompt history) is outside ThunderForge and
+  out of scope here.
 - **FR-051**: Everything in this spec MUST be doable in the app and through
   the person's own assistant (Constitution VIII), with the same checks.
 - **FR-052**: Telemetry MUST count shares, shared requests and their
@@ -368,8 +383,9 @@ change to the sharing code beyond its declaration.
 - To make a picture, the shared generator receives the asker's description
   on the sharer's own computer. FR-050 governs what ThunderForge shows (the
   app and the sharer's assistant); the asker is told in the Generate dialog
-  that the description goes to the sharer's computer. Pending the owner's
-  confirmation (plan research OD1).
+  that the description goes to the sharer's computer. Decided by the owner
+  on 2026-12-21 (plan research OD1). Having the local AI suite clear each
+  job from ComfyUI's history is a later change outside this spec.
 - The Discord companion (spec 123) may later let members ask for shared
   pictures from Discord; that would follow this spec's rules unchanged and
   is not part of it.

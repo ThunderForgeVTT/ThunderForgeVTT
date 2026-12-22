@@ -388,6 +388,10 @@ the default and asserts it.
 
 ### OD1 — The sharer's machine necessarily receives the asker's description
 
+**Status**: decided by the owner on 2026-12-21: "narrow it and tell",
+(a) and (b) as recommended; (c) stays out of scope (spec Clarifications,
+Session 2026-12-21).
+
 **Finding**: to make a picture, the shared generator's worker receives the
 prompt and hands it to ComfyUI on the sharer's computer, which keeps a
 history of prompts by default. FR-050 ("the sharer MUST NOT see other
@@ -400,5 +404,6 @@ their assistant)"; (b) tell the asker in the Generate dialog when a shared
 generator is chosen: "Made on {sharer}'s computer, which receives your
 description to draw it."; (c) later, outside this spec, have the local AI
 suite clear each job from ComfyUI's history once it has the picture (it
-helps the owner's own privacy as much). The plan and tasks proceed on (a)
-and (b); (c) is not built here.
+helps the owner's own privacy as much). The plan and tasks build (a) and
+(b): FR-050 as amended, the dialog line in T033 with its e2e assertion in
+T022; (c) is not built here.
