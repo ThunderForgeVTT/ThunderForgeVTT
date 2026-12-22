@@ -164,7 +164,8 @@ mod tests {
         );
         // Spec 123: a world's Discord registration, seen and changed (3), and
         // sessions started and ended, post choices, a recap posted to
-        // Discord (4), under `connections:read` and `connections:write`.
-        assert_eq!(tools.len(), 181, "{tools:?}");
+        // Discord (4), and what a lost Discord role does (1), under
+        // `connections:read` and `connections:write`.
+        assert_eq!(tools.len(), 182, "{tools:?}");
     }
 }
