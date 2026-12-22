@@ -1,4 +1,4 @@
-.PHONY: gc-cache ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length sqlx-prepare sqlx-dev-db check-sqlx test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
+.PHONY: gc-cache ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway discord-image push-discord clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length sqlx-prepare sqlx-dev-db check-sqlx test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
 
 # Loads DATABASE_URL (and anything else) from the repo-root .env for targets
 # that shell out to tools which don't read it themselves.
@@ -34,6 +34,8 @@ help:
 	@echo "  make push-landing     Build and push the thunderforge.dev image (LANDING_IMAGE, a release build) and restart deploy/$(LANDING_DEPLOY)"
 	@echo "  make telemetry-gateway-image  Build the public telemetry gateway image (TELEMETRY_GATEWAY_IMAGE)"
 	@echo "  make push-telemetry-gateway   Build and push it; Flux's Deployment pulls Always, so restart it to roll out"
+	@echo "  make discord-image            Build the Discord companion image (DISCORD_IMAGE)"
+	@echo "  make push-discord             Build and push it"
 	@echo "  make clean-builds     Show what old cargo output and finished worktrees can go (ARGS=--apply deletes it)"
 	@echo "  make format           Run prettier + cargo fmt"
 	@echo "  make ci               The CI pipeline (verify, lint, web typecheck + unit tests) in a container, via paws"
@@ -272,6 +274,16 @@ telemetry-gateway-image:
 
 push-telemetry-gateway: telemetry-gateway-image
 	docker push $(TELEMETRY_GATEWAY_IMAGE)
+
+# Spec 123: the Discord companion, a program of its own beside the server
+# (docs/guides/discord-companion.md). Its Deployment is the operator's, so
+# this only builds and pushes. Locally: compose.discord.yml.
+DISCORD_IMAGE ?= mbround18/thunderforgevtt:discord
+discord-image:
+	docker build --target thunderforge-discord -t $(DISCORD_IMAGE) .
+
+push-discord: discord-image
+	docker push $(DISCORD_IMAGE)
 
 # Spec 086 (contracts/observability-apply.md): dashboards and alert rules.
 # The landing's exporter sidecar and the server's OTLP endpoint are in the

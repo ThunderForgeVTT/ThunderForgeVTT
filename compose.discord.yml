@@ -1,0 +1,82 @@
+# The Discord companion (spec 123), beside the local instance of compose.yml.
+#
+#   docker compose -f compose.yml -f compose.discord.yml up -d --build
+#   docker compose -f compose.yml -f compose.discord.yml logs discord
+#
+# The guide is docs/guides/discord-companion.md: it says how to make the
+# Discord application this needs, and what the companion stores and posts.
+#
+# # The .env beside compose.yml
+#
+#   DISCORD_BOT_TOKEN=...          # Developer Portal -> Bot -> Reset Token
+#   DISCORD_APPLICATION_ID=...     # Developer Portal -> General Information
+#   DISCORD_CLIENT_ID=...          # the same id, for members linking Discord
+#   DISCORD_CLIENT_SECRET=...      # Developer Portal -> OAuth2
+#
+# Never commit it. The bot token goes to the companion alone: the server
+# never sees it. The client id and secret go to the server alone.
+#
+# # The database role
+#
+# The companion connects to the instance's Postgres as a login role that is
+# a member of `thunderforge_discord`, the group role the server's migrations
+# make and grant (only the Discord tables, and only what the companion
+# needs). `discord-role` below makes that login role once the app has
+# migrated, and does nothing more on a second run. Its password is
+# DISCORD_DB_PASSWORD (a local default below; set your own for anything
+# reachable).
+#
+# # Restarts
+#
+# Nothing here starts again after a reboot unless you ask for it with
+# RESTART_POLICY=unless-stopped in the .env.
+
+services:
+  app:
+    environment:
+      THUNDERFORGE_FEATURE_DISCORD_COMPANION: ${THUNDERFORGE_FEATURE_DISCORD_COMPANION:-true}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+
+  # Makes the companion's login role, after the app's migrations made the
+  # group role it joins. Runs once and exits.
+  discord-role:
+    image: postgres:18-alpine
+    restart: ${RESTART_POLICY:-no}
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-password}
+      PGDATABASE: thunderforge
+      DISCORD_DB_PASSWORD: ${DISCORD_DB_PASSWORD:-thunderforge-discord-local}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        psql -v ON_ERROR_STOP=1 -v pw="$$DISCORD_DB_PASSWORD" <<'SQL'
+        SELECT format(
+          CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'thunderforge_discord_companion')
+               THEN 'ALTER ROLE thunderforge_discord_companion WITH LOGIN PASSWORD %L'
+               ELSE 'CREATE ROLE thunderforge_discord_companion LOGIN PASSWORD %L IN ROLE thunderforge_discord'
+          END, :'pw') \gexec
+        GRANT thunderforge_discord TO thunderforge_discord_companion;
+        SQL
+
+  discord:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: thunderforge-discord
+    image: thunderforge-discord:local
+    restart: ${RESTART_POLICY:-no}
+    depends_on:
+      discord-role:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://thunderforge_discord_companion:${DISCORD_DB_PASSWORD:-thunderforge-discord-local}@postgres:5432/thunderforge
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:?set DISCORD_BOT_TOKEN in .env (docs/guides/discord-companion.md)}
+      DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID:?set DISCORD_APPLICATION_ID in .env (docs/guides/discord-companion.md)}
+      RUST_LOG: ${RUST_LOG:-info}

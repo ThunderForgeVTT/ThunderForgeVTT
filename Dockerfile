@@ -384,6 +384,40 @@ USER 65532:65532
 EXPOSE 4318
 ENTRYPOINT ["/usr/local/bin/thunderforge-telemetry-gateway"]
 
+# --- the Discord companion (spec 123) -----------------------------------------
+#
+#   docker build --target thunderforge-discord -t thunderforge-discord .
+#
+# Its own image, published by `make push-discord`, and like the gateway's
+# before `server`, so a plain `docker build` still ends on the server. It
+# cooks only its own dependencies (no wasm, no server crate: the companion
+# reaches the server only through Postgres). Its queries are checked against
+# the committed `.sqlx/`, never a database. Release always: it is small.
+FROM toolchain AS discord-cook
+WORKDIR /build
+ENV CARGO_TERM_COLOR=never \
+  SQLX_OFFLINE=true
+COPY .cargo .cargo
+COPY --from=planner /build/recipe.json recipe.json
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-discord \
+  cargo chef cook --release --recipe-path recipe.json -p thunderforge-discord-companion
+
+FROM discord-cook AS discord-build
+COPY . .
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-discord \
+  cargo build --release -p thunderforge-discord-companion \
+  && install -D target/release/thunderforge-discord /out/thunderforge-discord \
+  && strip /out/thunderforge-discord
+
+# Distroless and nonroot, for the gateway's reasons above. It listens on
+# nothing: it connects out to Discord and to the instance's Postgres. The
+# bot token and the database URL come from the environment
+# (docs/guides/discord-companion.md).
+FROM gcr.io/distroless/cc-debian13:nonroot AS thunderforge-discord
+COPY --from=discord-build /out/thunderforge-discord /usr/local/bin/
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/thunderforge-discord"]
+
 # --- the server ---------------------------------------------------------------
 #
 # The same Debian release the binary was linked on, so glibc matches.
