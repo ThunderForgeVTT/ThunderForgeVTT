@@ -1355,13 +1355,13 @@
     {
       "kind": "creature",
       "shape": "anchored",
-      "anchor": "Armor Class",
+      "anchor": "Armor Class | AC",
       "name": { "position": "before", "withinLines": 6, "prefer": "largest" },
       "fields": [
-        { "key": "armorClass", "label": "Armor Class", "as": "integer" },
-        { "key": "hitPoints", "label": "Hit Points", "as": "integer" },
+        { "key": "armorClass", "label": "Armor Class | AC", "as": "integer" },
+        { "key": "hitPoints", "label": "Hit Points | HP", "as": "integer" },
         { "key": "speed", "label": "Speed", "as": "text" },
-        { "key": "challenge", "label": "Challenge", "as": "text" },
+        { "key": "challenge", "label": "Challenge | CR", "as": "text" },
         { "key": "resistances", "label": "Resistances", "as": "text" },
         { "key": "vulnerabilities", "label": "Vulnerabilities", "as": "text" },
         { "key": "immunities", "label": "Immunities", "as": "text" }

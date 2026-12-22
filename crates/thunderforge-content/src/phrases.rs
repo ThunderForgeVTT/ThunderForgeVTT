@@ -394,6 +394,53 @@ pub fn read_rules(kind: PhraseKind, texts: &[&str], manifest: &Value) -> Option<
     Some(block)
 }
 
+/// An imported entry's rules (spec 126 T063, FR-035), read the way
+/// [`read_rules`] reads any text, with the entry's kind as the phrase kind.
+///
+/// A kind no phrase kind names carries none, and so does an entry with
+/// nothing to read. A labelled field joins the reading only when a phrase
+/// reads it (a duration with concentration in it): the rest are labels, not
+/// rule text, and counting them as unread rules would lower every entry for
+/// its casting time. What is read is kept only when it validates against the
+/// same manifest; the server reads it again on arrival rather than trusting
+/// a payload.
+pub fn rules_of_entry(entry: &crate::Entry, manifest: &Value) -> Option<Value> {
+    let kind: PhraseKind = serde_json::from_value(Value::String(entry.kind.clone())).ok()?;
+    let mut texts: Vec<&str> = entry
+        .values
+        .values()
+        .filter_map(crate::ReadValue::text)
+        .filter(|field| {
+            read_rules(kind, &[field], manifest)
+                .and_then(|block| block.get("parts").cloned())
+                .and_then(|parts| parts.as_array().cloned())
+                .is_some_and(|parts| parts.iter().any(|p| p.get("expressedBy").is_some()))
+        })
+        .collect();
+    if let Some(text) = entry.text.as_deref().filter(|t| !t.trim().is_empty()) {
+        texts.push(text);
+    }
+    let read = read_rules(kind, &texts, manifest)?;
+    let block: thunderforge_rules::block::RulesBlock = serde_json::from_value(read.clone()).ok()?;
+    block.validate(manifest).ok()?;
+    Some(read)
+}
+
+/// An imported entry's status at review (spec 126 T063, FR-035), judged
+/// the way the server judges the stored entry: its rules as
+/// [`rules_of_entry`] reads them, and whether it has any text or fields.
+pub fn status_of_entry(
+    entry: &crate::Entry,
+    manifest: &Value,
+) -> thunderforge_rules::status::RulesStatus {
+    let rules = rules_of_entry(entry, manifest).and_then(|read| {
+        serde_json::from_value::<thunderforge_rules::block::RulesBlock>(read).ok()
+    });
+    let has_text =
+        entry.text.as_deref().is_some_and(|t| !t.trim().is_empty()) || !entry.values.is_empty();
+    thunderforge_rules::status::of(rules.as_ref(), has_text, manifest, None)
+}
+
 /// A save read from several sentences may lack what none of them said: the
 /// DC comes from the caster, and an outcome no sentence names does nothing.
 fn complete_save(block: &mut Value) {

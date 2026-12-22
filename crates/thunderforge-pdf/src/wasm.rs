@@ -220,59 +220,8 @@ pub fn read_content(
         .map_err(|error| JsValue::from_str(&format!("could not read the document: {error}")))?;
 
     let pages = document.pages();
-    let mut lines: Vec<thunderforge_content::SourceLine> = Vec::new();
-    let mut silent_pages = 0usize;
-
-    // Selected by page *number*, exactly as `read_pdf` does. Skipping by index
-    // instead would disagree with it on any document whose page numbering does
-    // not start at one, and two readers of the same book disagreeing about
-    // which pages they read is the kind of difference nobody notices until it
-    // matters.
-    for page in pages
-        .iter()
-        .filter(|page| page.number >= from.max(1))
-        .take(count as usize)
-    {
-        let Ok(runs) = document.runs(page) else {
-            silent_pages += 1;
-            continue;
-        };
-        let assembled = layout::lines(&runs);
-        if assembled.is_empty() {
-            silent_pages += 1;
-            continue;
-        }
-        let body = layout::body_size(&assembled);
-        for line in layout::reading_order(assembled, page.geometry) {
-            if line.text.trim().is_empty() {
-                continue;
-            }
-            let suspect =
-                layout::looks_letter_spaced(&line.text) || layout::looks_unreadable(&line.text);
-            let heading = layout::is_heading(&line, body);
-            lines.push(thunderforge_content::SourceLine {
-                text: line.text,
-                size: line.size,
-                bold: line.bold,
-                page: page.number,
-                suspect,
-                heading,
-            });
-        }
-    }
-
-    let mut entries: Vec<thunderforge_content::Entry> = Vec::new();
-    for pattern in &declared.patterns {
-        let found = match pattern.shape {
-            thunderforge_canvas_core::content_patterns::Shape::Anchored => {
-                thunderforge_content::anchored::entries(&lines, pattern)
-            }
-            thunderforge_canvas_core::content_patterns::Shape::Prose => {
-                thunderforge_content::prose::entries(&lines, pattern)
-            }
-        };
-        entries.extend(found);
-    }
+    let (lines, silent_pages) = crate::book::source_lines(&document, from, count);
+    let entries = crate::book::entries(&lines, &declared);
 
     serde_json::to_string(&WasmContent {
         entries,
@@ -281,6 +230,27 @@ pub fn read_content(
         repaired,
     })
     .map_err(|error| JsValue::from_str(&format!("could not report what was read: {error}")))
+}
+
+/// Each entry's rules status, for the review before anything is kept (spec
+/// 126 T063, FR-035).
+///
+/// `entries` is what [`read_content`] returned; `manifest` the system's whole
+/// manifest, verbatim, because its phrases and vocabularies decide what a
+/// sentence says. The server reads the same entries again on arrival with
+/// the same crate, so the status shown here is the status stored.
+#[wasm_bindgen]
+pub fn rules_statuses(entries: &str, manifest: &str) -> Result<String, JsValue> {
+    let entries: Vec<thunderforge_content::Entry> = serde_json::from_str(entries)
+        .map_err(|error| JsValue::from_str(&format!("could not read the entries: {error}")))?;
+    let manifest: serde_json::Value = serde_json::from_str(manifest)
+        .map_err(|error| JsValue::from_str(&format!("could not read the manifest: {error}")))?;
+    let statuses: Vec<_> = entries
+        .iter()
+        .map(|entry| thunderforge_content::phrases::status_of_entry(entry, &manifest))
+        .collect();
+    serde_json::to_string(&statuses)
+        .map_err(|error| JsValue::from_str(&format!("could not report the statuses: {error}")))
 }
 
 #[cfg(test)]

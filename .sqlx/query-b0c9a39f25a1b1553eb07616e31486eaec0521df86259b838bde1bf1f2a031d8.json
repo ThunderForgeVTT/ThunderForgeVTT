@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO compendium_entries (id, compendium_id, kind, name, page, field_values,\n                                           prose_text)\n           VALUES ($1, $2, 'creature', 'Goblin', 165,\n                   '{\"armour\": {\"state\": \"clear\", \"value\": \"15\"}}'::jsonb, 'Nimble Escape.')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b0c9a39f25a1b1553eb07616e31486eaec0521df86259b838bde1bf1f2a031d8"
+}

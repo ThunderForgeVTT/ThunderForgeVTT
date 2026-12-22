@@ -1,0 +1,324 @@
+[e2e][0m Load at start: 7.2 (5 min 6.17) on 32 CPUs, 16.2 GiB free.
+[e2e][0m Preparing 1 shard.
+[pdf][0m PDF reader is out of date, building...
+[pdf][0m Building the WebAssembly PDF reader...
+[pdf][0m [INFO]: 🎯  Checking for the Wasm target...
+[pdf][0m [INFO]: 🌀  Compiling to Wasm...
+[pdf][0m warning: failed to parse serde attribute
+[pdf][0m   | 
+[pdf][0m   | transparent 
+[pdf][0m   | 
+[pdf][0m   = note: ts-rs failed to parse this attribute. It will be ignored.
+[pdf][0m    Compiling thunderforge-rules v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-rules)
+[pdf][0m    Compiling thunderforge-content v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-content)
+[pdf][0m    Compiling thunderforge-pdf v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pdf)
+[pdf][0m     Finished `release` profile [optimized] target(s) in 11.67s
+[pdf][0m [INFO]: ⬇️  Installing wasm-bindgen...
+[pdf][0m [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[pdf][0m [INFO]: Optional fields missing from Cargo.toml: 'description', 'repository'. These are not necessary, but recommended
+[pdf][0m [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[pdf][0m [INFO]: ✨   Done in 12.55s
+[pdf][0m [INFO]: 📦   Your wasm pkg is ready to publish at ../../dist/pdf.
+[pdf][0m Build complete and pkg.sum updated.
+[sheet][0m Building the dnd5e sheet reader...
+[sheet][0m [INFO]: 🎯  Checking for the Wasm target...
+[sheet][0m [INFO]: 🌀  Compiling to Wasm...
+[sheet][0m warning: failed to parse serde attribute
+[sheet][0m   | 
+[sheet][0m   | transparent 
+[sheet][0m   | 
+[sheet][0m   = note: ts-rs failed to parse this attribute. It will be ignored.
+[sheet][0m    Compiling thunderforge-pdf v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pdf)
+[sheet][0m    Compiling thunderforge-sheet-import v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-sheet-import)
+[sheet][0m    Compiling thunderforge-system-dnd5e-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/dnd5e/sheet)
+[sheet][0m     Finished `release` profile [optimized] target(s) in 9.94s
+[sheet][0m [INFO]: ⬇️  Installing wasm-bindgen...
+[sheet][0m [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[sheet][0m [INFO]: Optional fields missing from Cargo.toml: 'description', 'repository'. These are not necessary, but recommended
+[sheet][0m [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[sheet][0m [INFO]: ✨   Done in 11.85s
+[sheet][0m [INFO]: 📦   Your wasm pkg is ready to publish at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/dist/sheet-dnd5e.
+[sheet][0m The dnd5e sheet reader is built and pkg.sum updated.
+[sheet][0m Building the roll_for_shoes sheet reader...
+[sheet][0m [INFO]: 🎯  Checking for the Wasm target...
+[sheet][0m [INFO]: 🌀  Compiling to Wasm...
+[sheet][0m warning: failed to parse serde attribute
+[sheet][0m   | 
+[sheet][0m   | transparent 
+[sheet][0m   | 
+[sheet][0m   = note: ts-rs failed to parse this attribute. It will be ignored.
+[sheet][0m    Compiling thunderforge-system-roll-for-shoes-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/sheet)
+[sheet][0m     Finished `release` profile [optimized] target(s) in 1.62s
+[sheet][0m [INFO]: ⬇️  Installing wasm-bindgen...
+[sheet][0m [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[sheet][0m [INFO]: Optional fields missing from Cargo.toml: 'description', 'repository'. These are not necessary, but recommended
+[sheet][0m [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[sheet][0m [INFO]: ✨   Done in 3.14s
+[sheet][0m [INFO]: 📦   Your wasm pkg is ready to publish at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/dist/sheet-roll_for_shoes.
+[sheet][0m The roll_for_shoes sheet reader is built and pkg.sum updated.
+[35m[engine][0m Engine is up to date, skipping build...
+[e2e][0m    Compiling tokio v1.54.2
+[e2e][0m warning: failed to parse serde attribute
+[e2e][0m   | 
+[e2e][0m   | transparent 
+[e2e][0m   | 
+[e2e][0m   = note: ts-rs failed to parse this attribute. It will be ignored.
+[e2e][0m    Compiling rmcp v3.14.0
+[e2e][0m    Compiling sqlx-core v0.9.1
+[e2e][0m    Compiling prost v0.14.4
+[e2e][0m    Compiling opentelemetry_sdk v0.33.0
+[e2e][0m    Compiling tracing-opentelemetry v0.34.0
+[e2e][0m    Compiling opentelemetry-appender-tracing v0.33.0
+[e2e][0m    Compiling sqlx-postgres v0.9.1
+[e2e][0m    Compiling opentelemetry-proto v0.33.0
+[e2e][0m    Compiling tokio-util v0.7.19
+[e2e][0m    Compiling tower v0.5.3
+[e2e][0m    Compiling aws-smithy-async v1.3.0
+[e2e][0m    Compiling tokio-rustls v0.26.4
+[e2e][0m    Compiling h2 v0.4.19
+[e2e][0m    Compiling aws-smithy-types v1.6.2
+[e2e][0m    Compiling tokio-stream v0.1.19
+[e2e][0m    Compiling h2 v0.3.27
+[e2e][0m    Compiling tower-http v0.6.11
+[e2e][0m    Compiling aws-smithy-runtime-api v1.15.0
+[e2e][0m    Compiling aws-smithy-eventstream v0.61.2
+[e2e][0m    Compiling tokio-rustls v0.24.1
+[e2e][0m    Compiling aws-smithy-schema v0.2.0
+[e2e][0m    Compiling aws-smithy-http v0.64.0
+[e2e][0m    Compiling aws-credential-types v1.3.0
+[e2e][0m    Compiling aws-smithy-observability v0.3.0
+[e2e][0m    Compiling hyper v1.11.0
+[e2e][0m    Compiling tokio-tungstenite v0.29.0
+[e2e][0m    Compiling hyper v0.14.32
+[e2e][0m    Compiling aws-sigv4 v1.5.1
+[e2e][0m    Compiling aws-types v1.5.0
+[e2e][0m    Compiling aws-smithy-xml v0.62.0
+[e2e][0m    Compiling hyper-util v0.1.20
+[e2e][0m    Compiling aws-smithy-json v0.63.0
+[e2e][0m    Compiling hyper-rustls v0.27.9
+[e2e][0m    Compiling reqwest v0.13.4
+[e2e][0m    Compiling hyper-rustls v0.24.2
+[e2e][0m    Compiling aws-smithy-http-client v1.4.0
+[e2e][0m    Compiling axum v0.8.9
+[e2e][0m    Compiling sqlx-macros-core v0.9.1
+[e2e][0m    Compiling aws-smithy-runtime v1.14.0
+[e2e][0m    Compiling sqlx-macros v0.9.1
+[e2e][0m    Compiling jsonschema v0.52.0
+[e2e][0m    Compiling aws-runtime v1.9.1
+[e2e][0m    Compiling aws-smithy-query v0.62.0
+[e2e][0m    Compiling aws-smithy-checksums v0.65.0
+[e2e][0m    Compiling thunderforge-pg-sockets v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg-sockets)
+[e2e][0m    Compiling mbr-mcp-core v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+[e2e][0m    Compiling async-compression v0.4.43
+[e2e][0m    Compiling aws-sdk-s3 v1.144.0
+[e2e][0m    Compiling sqlx v0.9.1
+[e2e][0m    Compiling tower-http v0.7.0
+[e2e][0m    Compiling thunderforge-mcp v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-mcp)
+[e2e][0m    Compiling thunderforge-pg v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg)
+[e2e][0m    Compiling mbr-mcp-http v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+[e2e][0m    Compiling aws-sdk-sts v1.113.0
+[e2e][0m    Compiling thunderforge-pack-system-spec v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pack-system-spec)
+[e2e][0m    Compiling thunderforge-crucible v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-crucible)
+[e2e][0m    Compiling async-graphql-axum v7.2.1
+[e2e][0m    Compiling thunderforge-imagegen v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-imagegen)
+[e2e][0m    Compiling lettre v0.11.23
+[e2e][0m    Compiling tokio-postgres v0.7.18
+[e2e][0m    Compiling opentelemetry-http v0.33.0
+[e2e][0m    Compiling opentelemetry-otlp v0.33.0
+[e2e][0m    Compiling thunderforge-server v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-server)
+[e2e][0m    Compiling thunderforge-system-roll-for-shoes v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/server)
+[e2e][0m    Compiling thunderforge-system-genie v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/genie/server)
+[e2e][0m    Compiling thunderforge v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/thunderforge)
+[e2e][0m     Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 10s
+[e2e][0m warning: failed to parse serde attribute
+[e2e][0m   | 
+[e2e][0m   | transparent 
+[e2e][0m   | 
+[e2e][0m   = note: ts-rs failed to parse this attribute. It will be ignored.
+[e2e][0m [demo-maps] azheim-meeting: 2048x2048 at 256px, 4 walls, 0 lights
+[e2e][0m [demo-maps] camp-sample: 1024x1024 at 128px, 4 walls, 0 lights
+[e2e][0m [demo-maps] chamber-of-echoing-grief: 1280x1280 at 128px, 4 walls, 0 lights
+[e2e][0m [demo-maps] demo: 4095x2340 at 117px, 33 walls, 12 lights
+[e2e][0m [demo-maps] dungeon-sample: 1408x1024 at 128px, 24 walls, 0 lights
+[e2e][0m [demo-maps] dwarven-forge: 2712x4068 at 113px, 1008 walls, 0 lights
+[e2e][0m [demo-maps] grassy-path-ambush: 4080x2295 at 85px, 4 walls, 0 lights
+[e2e][0m [demo-maps] little-fish-academy: 4080x2295 at 85px, 81 walls, 0 lights
+[e2e][0m [demo-maps] road-side-in: 4080x2295 at 85px, 49 walls, 4 lights
+[e2e][0m [demo-maps] tavern-sample: 1408x1024 at 128px, 12 walls, 0 lights
+[e2e][0m [demo-maps] 10 maps in target/base-maps
+[e2e][0m The demo at data/demo is reused; delete it to rebuild.
+[e2e][0m Stack: tf-agent-ad21e68e764d56543-3d2772.
+[e2e][0m Building the template database (thunderforge_e2e_template)...
+[e2e][0m migrations: applied 201
+[e2e][0m Template ready.
+[db0][0m dndbeyond stub listening on http://127.0.0.1:41545
+[gh0][0m github stub listening on http://127.0.0.1:38901
+[be0][0m migrations: up to date
+[oa0][0m oauth stub listening on http://127.0.0.1:46179
+[be0][0m [Server] 🗄️  Database pool: max_size=8 min_idle=4 connection_timeout=10s
+[be0][0m {"v":0,"name":"thunderforge","msg":"telemetry: off (TELEMETRY=false). Nothing is sent anywhere. See docs/guides/telemetry.md","level":30,"hostname":"pop-os","pid":3812870,"time":"2026-12-22T19:22:53.113307473Z","target":"thunderforge","line":419,"file":"apps/thunderforge/src/main.rs"}
+[be0][0m [Server] 🚀 Materializing environment-configured OAuth providers
+[be0][0m [Server] 🚀 Starting PostgreSQL LISTEN background task
+[be0][0m [Server] 🚀 Starting world-event delivery loop
+[be0][0m [Server] ✅ git is available — lore repository sync can run
+[be0][0m [PubSub] 👂 Waking on world_events_channel, assistant_connection_ended, discord_requests notifications
+[be0][0m [Server] 🪪 Instance identity cd5f0438-35e1-4b91-b762-ce65d0d3597b
+[be0][0m [Server] 🚀 Starting lore repository sync task
+[be0][0m [Server] 🚀 Starting mail outbox sender task
+[be0][0m [Server] 🚀 Starting feedback delivery task
+[be0][0m [Server] 🚀 Starting account standing task
+[be0][0m [Server] 🚀 Starting presence listener task
+[be0][0m [Server] 🚀 Starting session cleanup task
+[be0][0m [Presence] Presence listener started (polling fallback)
+[be0][0m {"v":0,"name":"thunderforge","msg":"the database role this server connects as is a superuser or has BYPASSRLS, so row-level security is off for it: people's stored credentials (user_credentials) are guarded only by the server's own queries. Connect as a role that is neither (ADR-125).","level":40,"hostname":"pop-os","pid":3812870,"time":"2026-12-22T19:22:53.154567801Z","target":"thunderforge_server::db_role","line":47,"file":"crates/thunderforge-server/src/db_role.rs","superuser":true,"bypass_rls":true}
+[be0][0m [Server] 🚀 Starting canvas asset content-hash backfill task
+[be0][0m [mcp] ⚠️  THUNDERFORGE_E2E_MINT_ASSISTANT is set — /api/test/assistant-connection mints assistant connections without consent. Debug builds only.
+[be0][0m [Server] 🤖 Assistants: 199 tools at /mcp
+
+[fe0][0m > @thunderforge/web@1.0.0 dev /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web
+[fe0][0m > vite
+
+
+[fe0][0m [41m[30m ERROR [39m[49m (node:3813104) [DEP0205] DeprecationWarning: [36mmodule.register()[39m is deprecated. Use [36mmodule.registerHooks()[39m instead.
+[fe0][0m (Use `node --trace-deprecation ...` to show where the warning was created)
+
+
+[fe0][0m   [32m[1mVITE[22m v8.0.10[39m  [2mready in [0m[1m435[22m[2m[0m ms[22m
+
+[fe0][0m   [32m➜[39m  [1mLocal[22m:   [36mhttp://127.0.0.1:[1m38147[22m/[39m
+
+[fe0][0m [43m[30m WARN [39m[49m [36m[vite-plugin-static-copy][39m [33mNo items found.[39m
+
+[e2e][0m Shard 0 up on :38147 (db thunderforge_e2e_0).
+[e2e][0m 1 spec files sharded, 0 measured serially, 0 on the GitHub-applications stack.
+[e2e][0m   shard 0: 1 files, ~0.1 min estimated.
+[sh0][0m DELETE 0
+[sh0][0m DELETE 0
+[sh0][0m DELETE 0
+[sh0][0m DELETE 0
+[sh0][0m INSERT 0 1
+[sh0][0m INSERT 0 1
+[sh0][0m DELETE 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 0
+[sh0][0m INSERT 0 3
+[be0][0m [auth] ⚠️  THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT is set — login and registration rate limiting is OFF. Debug builds only; never use this for anything reachable from outside this machine.
+
+[sh0][0m [2mRunning [22m9[2m tests using [22m1[2m worker[22m
+
+[sh0][0m   [32m✓[39m  [2m1 [22m[chromium] › e2e/book-import-review.spec.ts:155:7 › Reading a book into entries, in the browser (spec 049 US1) › the declaration finds a system's content with no server involved[2m (632ms)[22m
+[sh0][0m   [32m✓[39m  [2m2 [22m[chromium] › e2e/book-import-review.spec.ts:207:7 › Reading a book into entries, in the browser (spec 049 US1) › a page that yielded no text is reported, not quietly skipped[2m (344ms)[22m
+[be0][0m [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=59 (+59), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=0, subs_refused=0, subs_delivered=0, subs_lagged=0
+[sh0][0m   [32m✓[39m  [2m3 [22m[chromium] › e2e/book-import-review.spec.ts:251:7 › Reading a book into entries, in the browser (spec 049 US1) › nothing carrying the book's content crosses the wire before submit[2m (1.3s)[22m
+[sh0][0m   [31m✘[39m  [2m4 [22m[31m[chromium] › e2e/book-import-review.spec.ts:334:7 › The confirmation window (spec 049 US1) › shows everything found, grouped and counted, with nothing sent[39m[2m (5.5s)[22m
+[sh0][0m   [32m✓[39m  [2m5 [22m[chromium] › e2e/book-import-review.spec.ts:384:7 › The confirmation window (spec 049 US1) › submit hands back only what was not excluded[2m (813ms)[22m
+[sh0][0m   [32m✓[39m  [2m6 [22m[chromium] › e2e/book-import-review.spec.ts:413:7 › The confirmation window (spec 049 US1) › excluding a whole kind excludes everything in it[2m (471ms)[22m
+[sh0][0m   [32m✓[39m  [2m7 [22m[chromium] › e2e/book-import-review.spec.ts:426:7 › The confirmation window (spec 049 US1) › closing the window leaves nothing behind[2m (451ms)[22m
+[sh0][0m   [32m✓[39m  [2m8 [22m[chromium] › e2e/book-import-review.spec.ts:439:7 › The confirmation window (spec 049 US1) › a book that is all images is refused, not imported empty[2m (392ms)[22m
+[be0][0m [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=156 (+97), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=0, subs_refused=0, subs_delivered=0, subs_lagged=0
+[sh0][0m   [31m✘[39m  [2m9 [22m[31m[chromium] › e2e/book-import-review.spec.ts:565:7 › Rules status at review (spec 126 FR-035) › each entry shows its status before anything is kept[39m[2m (5.4s)[22m
+
+
+[sh0][0m [31m  1) [chromium] › e2e/book-import-review.spec.ts:334:7 › The confirmation window (spec 049 US1) › shows everything found, grouped and counted, with nothing sent [39m
+
+[sh0][0m     Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m failed
+
+[sh0][0m     Locator: locator('[data-testid^=\'entry-\']').filter({ hasText: 'ADULT RED DRAGON' }).locator('[data-field=\'armorClass\']')
+[sh0][0m     Expected: [32m"22"[39m
+[sh0][0m     Timeout: 5000ms
+[sh0][0m     Error: element(s) not found
+
+[sh0][0m     Call log:
+[sh0][0m     [2m  - Expect "toHaveText" with timeout 5000ms[22m
+[sh0][0m     [2m  - waiting for locator('[data-testid^=\'entry-\']').filter({ hasText: 'ADULT RED DRAGON' }).locator('[data-field=\'armorClass\']')[22m
+
+
+[sh0][0m     [0m [90m 357 |[39m     [36mawait[39m expect(dragon)[33m.[39mtoContainText([32m"page 1"[39m)[33m;[39m
+[sh0][0m      [90m 358 |[39m     [36mawait[39m dragon[33m.[39mlocator([32m"summary"[39m)[33m.[39mclick()[33m;[39m
+[sh0][0m     [31m[1m>[22m[39m[90m 359 |[39m     [36mawait[39m expect(dragon[33m.[39mlocator([32m"[data-field='armorClass']"[39m))[33m.[39mtoHaveText([32m"22"[39m)[33m;[39m
+[sh0][0m      [90m     |[39m                                                               [31m[1m^[22m[39m
+[sh0][0m      [90m 360 |[39m
+[sh0][0m      [90m 361 |[39m     [90m// FR-023: read, unsure and unread are three visibly different things, and[39m
+[sh0][0m      [90m 362 |[39m     [90m// the unread one shows no value because it has none to show.[39m[0m
+[sh0][0m     [2m    at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/e2e/book-import-review.spec.ts:359:63[22m
+
+[sh0][0m [2m    attachment #1: [1mscreenshot[2m (image/png) [2m──────────────────────────────────────────────────────────[2m[22m
+[sh0][0m [2m    test-results/shard-0/book-import-review-The-con-135e6-d-counted-with-nothing-sent-chromium/test-failed-1.png[22m
+[sh0][0m [2m    [2m────────────────────────────────────────────────────────────────────────────────────────────────[2m[22m
+
+[sh0][0m [2m    attachment #2: [1mload-diagnostics[2m (text/plain) [2m───────────────────────────────────────────────────[2m[22m
+[sh0][0m [2m    No open page had an empty #root.[22m
+[sh0][0m [2m    [22m
+[sh0][0m [2m    [console] Failed to load resource: the server responded with a status of 401 (Unauthorized) (http://127.0.0.1:38147/api/authentication/session)[22m
+[sh0][0m [2m    [2m────────────────────────────────────────────────────────────────────────────────────────────────[2m[22m
+
+[sh0][0m [2m    Error Context: test-results/shard-0/book-import-review-The-con-135e6-d-counted-with-nothing-sent-chromium/error-context.md[22m
+
+[sh0][0m [31m  2) [chromium] › e2e/book-import-review.spec.ts:565:7 › Rules status at review (spec 126 FR-035) › each entry shows its status before anything is kept [39m
+
+[sh0][0m     Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveAttribute[2m([22m[32mexpected[39m[2m)[22m failed
+
+[sh0][0m     Locator: locator('[data-testid^=\'entry-\']').filter({ hasText: 'HOLD PERSON' }).getByTestId('rules-status-badge')
+[sh0][0m     Expected: [32m"PARTLY"[39m
+[sh0][0m     Timeout: 5000ms
+[sh0][0m     Error: element(s) not found
+
+[sh0][0m     Call log:
+[sh0][0m     [2m  - Expect "toHaveAttribute" with timeout 5000ms[22m
+[sh0][0m     [2m  - waiting for locator('[data-testid^=\'entry-\']').filter({ hasText: 'HOLD PERSON' }).getByTestId('rules-status-badge')[22m
+
+
+[sh0][0m     [0m [90m 599 |[39m     [90m// left to the table, so it runs partly.[39m
+[sh0][0m      [90m 600 |[39m     [36mconst[39m badge [33m=[39m spell[33m.[39mgetByTestId([32m"rules-status-badge"[39m)[33m;[39m
+[sh0][0m     [31m[1m>[22m[39m[90m 601 |[39m     [36mawait[39m expect(badge)[33m.[39mtoHaveAttribute([32m"data-status"[39m[33m,[39m [32m"PARTLY"[39m)[33m;[39m
+[sh0][0m      [90m     |[39m                         [31m[1m^[22m[39m
+[sh0][0m      [90m 602 |[39m     [36mawait[39m badge[33m.[39mclick()[33m;[39m
+[sh0][0m      [90m 603 |[39m     [36mawait[39m expect(spell[33m.[39mgetByTestId([32m"rules-unexpressed"[39m)[33m.[39mfirst())[33m.[39mtoContainText(
+[sh0][0m      [90m 604 |[39m       [32m"Choose a Humanoid"[39m[33m,[39m[0m
+[sh0][0m     [2m    at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web/e2e/book-import-review.spec.ts:601:25[22m
+
+[sh0][0m [2m    attachment #1: [1mscreenshot[2m (image/png) [2m──────────────────────────────────────────────────────────[2m[22m
+[sh0][0m [2m    test-results/shard-0/book-import-review-Rules-s-484e6-tus-before-anything-is-kept-chromium/test-failed-1.png[22m
+[sh0][0m [2m    [2m────────────────────────────────────────────────────────────────────────────────────────────────[2m[22m
+
+[sh0][0m [2m    attachment #2: [1mload-diagnostics[2m (text/plain) [2m───────────────────────────────────────────────────[2m[22m
+[sh0][0m [2m    No open page had an empty #root.[22m
+[sh0][0m [2m    [22m
+[sh0][0m [2m    [console] Failed to load resource: the server responded with a status of 401 (Unauthorized) (http://127.0.0.1:38147/api/authentication/session)[22m
+[sh0][0m [2m    [2m────────────────────────────────────────────────────────────────────────────────────────────────[2m[22m
+
+[sh0][0m [2m    Error Context: test-results/shard-0/book-import-review-Rules-s-484e6-tus-before-anything-is-kept-chromium/error-context.md[22m
+
+[sh0][0m [31m  2 failed[39m
+[sh0][0m [31m    [chromium] › e2e/book-import-review.spec.ts:334:7 › The confirmation window (spec 049 US1) › shows everything found, grouped and counted, with nothing sent [39m
+[sh0][0m [31m    [chromium] › e2e/book-import-review.spec.ts:565:7 › Rules status at review (spec 126 FR-035) › each entry shows its status before anything is kept [39m
+[sh0][0m [32m  7 passed[39m[2m (22.1s)[22m
+[e2e][0m Finished in 0.4 minutes.
+[e2e][0m   parallel lane, shard 0: FAILED (exit 1, 2 test(s) failed)
+[e2e][0m 1 lane run(s) failed: parallel lane, shard 0
+[36m[dev][0m Stopping 5 process(es) with SIGTERM...
+[be0][0m {"v":0,"name":"thunderforge","msg":"signal received, starting graceful shutdown","level":30,"hostname":"pop-os","pid":3812870,"time":"2026-12-22T19:23:17.886274202Z","target":"thunderforge","line":942,"file":"apps/thunderforge/src/main.rs"}
+[fe0][0m /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/apps/web:
+[fe0][0m [41m[30m ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL [39m[49m [31m@thunderforge/web@1.0.0 dev: `vite`[39m
+[fe0][0m [31mCommand failed with signal "SIGTERM"[39m
+[e2e][0m Totals: 7 passed, 2 failed, 0 flaky, 0 skipped.
+[e2e][0m Failure digest (2):
+[e2e][0m   - [parallel 0] e2e/book-import-review.spec.ts:334 › The confirmation window (spec 049 US1) › shows everything found, grouped and counted, with nothing sent
+[e2e][0m       Error: expect(locator).toHaveText(expected) failed
+[e2e][0m       screenshot: apps/web/test-results/shard-0/book-import-review-The-con-135e6-d-counted-with-nothing-sent-chromium/test-failed-1.png
+[e2e][0m       errorContext: apps/web/test-results/shard-0/book-import-review-The-con-135e6-d-counted-with-nothing-sent-chromium/error-context.md
+[e2e][0m   - [parallel 0] e2e/book-import-review.spec.ts:565 › Rules status at review (spec 126 FR-035) › each entry shows its status before anything is kept
+[e2e][0m       Error: expect(locator).toHaveAttribute(expected) failed
+[e2e][0m       screenshot: apps/web/test-results/shard-0/book-import-review-Rules-s-484e6-tus-before-anything-is-kept-chromium/test-failed-1.png
+[e2e][0m       errorContext: apps/web/test-results/shard-0/book-import-review-Rules-s-484e6-tus-before-anything-is-kept-chromium/error-context.md
+[e2e][0m Summary: e2e-summary.json; history: .e2e-history.jsonl (node scripts/e2e-flakes.mjs).

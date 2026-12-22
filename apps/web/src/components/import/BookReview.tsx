@@ -5,6 +5,8 @@ import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { cn } from "@/lib/utils";
+import type { RulesStatus } from "@/api/rules";
+import { RulesStatusBadge } from "@/components/rules/RulesStatusBadge";
 import type { ContentEntry } from "@/engine/sdk/ContentEntry";
 import type { ReadValue } from "@/engine/sdk/ReadValue";
 import {
@@ -45,6 +47,11 @@ export interface BookReviewProps {
   /** What to call the book. The file's name, until somebody renames it. */
   title: string;
   book: ReadBook;
+  /**
+   * Spec 126 FR-035: each entry's rules status, position for position with
+   * `book.entries`, read on this machine. Absent when it could not be read.
+   */
+  statuses?: RulesStatus[] | null;
   /** The entries the Game Master approved, corrections already applied. */
   onSubmit: (entries: ContentEntry[]) => void;
   onClose: () => void;
@@ -69,6 +76,7 @@ function groupsOf(entries: readonly ContentEntry[]): Group[] {
 export function BookReview({
   title,
   book,
+  statuses,
   onSubmit,
   onClose,
 }: BookReviewProps) {
@@ -158,6 +166,7 @@ export function BookReview({
             key={group.kind}
             group={group}
             book={book}
+            statuses={statuses}
             review={review}
             onReview={setReview}
           />
@@ -210,11 +219,13 @@ export function BookReview({
 function KindSection({
   group,
   book,
+  statuses,
   review,
   onReview,
 }: {
   group: Group;
   book: ReadBook;
+  statuses?: RulesStatus[] | null;
   review: Review;
   onReview: (review: Review) => void;
 }) {
@@ -239,6 +250,7 @@ function KindSection({
             key={at}
             at={at}
             entry={book.entries[at]!}
+            status={statuses?.[at] ?? null}
             included={isIncluded(review, book.entries, at)}
             review={review}
             onReview={onReview}
@@ -252,12 +264,14 @@ function KindSection({
 function EntryRow({
   at,
   entry,
+  status,
   included,
   review,
   onReview,
 }: {
   at: number;
   entry: ContentEntry;
+  status: RulesStatus | null;
   included: boolean;
   review: Review;
   onReview: (review: Review) => void;
@@ -311,6 +325,11 @@ function EntryRow({
           />
         </details>
       </div>
+      {status && (
+        <div className="mt-1 pl-6" data-testid={`rules-${at}`}>
+          <RulesStatusBadge status={status} />
+        </div>
+      )}
     </li>
   );
 }
@@ -326,32 +345,36 @@ function EntryDetail({
   review: Review;
   onReview: (review: Review) => void;
 }) {
-  if (entry.text !== null) {
-    // A prose kind has no fields to be certain about — it is a name, its text
-    // and where it came from, and the importer invents nothing else (FR-001b).
-    return (
+  // A prose kind has no fields to be certain about — it is a name, its text
+  // and where it came from, and the importer invents nothing else (FR-001b).
+  // An anchored kind keeps its text beside its fields (spec 126 FR-035).
+  const text =
+    entry.text !== null ? (
       <p
         className="mt-2 text-sm whitespace-pre-wrap"
         data-testid={`text-${at}`}
       >
         {entry.text}
       </p>
-    );
-  }
+    ) : null;
+  if (Object.keys(entry.values).length === 0) return text;
 
   return (
-    <dl className="mt-2 grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1 text-sm">
-      {Object.entries(entry.values).map(([field, value]) => (
-        <FieldRow
-          key={field}
-          at={at}
-          field={field}
-          value={value}
-          review={review}
-          onReview={onReview}
-        />
-      ))}
-    </dl>
+    <>
+      <dl className="mt-2 grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1 text-sm">
+        {Object.entries(entry.values).map(([field, value]) => (
+          <FieldRow
+            key={field}
+            at={at}
+            field={field}
+            value={value}
+            review={review}
+            onReview={onReview}
+          />
+        ))}
+      </dl>
+      {text}
+    </>
   );
 }
 

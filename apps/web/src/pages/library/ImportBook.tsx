@@ -66,6 +66,8 @@ type Stage =
       phase: "reviewing";
       file: File;
       patterns: ContentPatterns;
+      /** The system's manifest, for rules statuses at review (spec 126). */
+      manifest: unknown;
       replaces?: string;
     }
   | { phase: "sending"; progress: ImportProgress | null }
@@ -105,7 +107,9 @@ export function ImportBook({ onImported }: ImportBookProps) {
 
   /** The patterns the chosen system declares, or a refusal naming the system. */
   const patternsFor = useCallback(
-    async (id: string): Promise<ContentPatterns> => {
+    async (
+      id: string,
+    ): Promise<{ patterns: ContentPatterns; manifest: unknown }> => {
       const manifest = await getGameSystemManifest(id);
       const declared = manifest.contentPatterns;
       const patterns = Array.isArray(declared) ? declared : [];
@@ -114,7 +118,7 @@ export function ImportBook({ onImported }: ImportBookProps) {
           `${manifest.title} does not say how to find its content in a book, so a book cannot be read into it.`,
         );
       }
-      return { patterns } as ContentPatterns;
+      return { patterns: { patterns } as ContentPatterns, manifest };
     },
     [],
   );
@@ -122,10 +126,12 @@ export function ImportBook({ onImported }: ImportBookProps) {
   const begin = useCallback(
     async (file: File, replaces?: string) => {
       try {
+        const { patterns, manifest } = await patternsFor(systemId);
         setStage({
           phase: "reviewing",
           file,
-          patterns: await patternsFor(systemId),
+          patterns,
+          manifest,
           replaces,
         });
       } catch (cause: unknown) {
@@ -317,6 +323,7 @@ export function ImportBook({ onImported }: ImportBookProps) {
         <ImportReview
           file={stage.file}
           patterns={stage.patterns}
+          manifest={stage.manifest}
           onSubmit={(approved) => void send(approved, stage.replaces)}
           onClose={() => setStage({ phase: "idle" })}
         />

@@ -38,6 +38,8 @@ export function mountImportReview(
   pdf: string,
   name: string,
   patterns: ContentPatterns,
+  /** The system's manifest, for rules statuses (spec 126 FR-035). */
+  manifest?: unknown,
 ): void {
   const outcome: ReviewOutcome = { submitted: null, closes: 0 };
   window.importReviewOutcome = outcome;
@@ -51,6 +53,7 @@ export function mountImportReview(
     createElement(ImportReview, {
       file,
       patterns,
+      manifest,
       onSubmit: (approved) => {
         outcome.submitted = approved;
       },

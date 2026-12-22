@@ -1,0 +1,6 @@
+thread 'anchored_tests::alternative_labels_whole_words_and_continued_lists' (658591) panicked at crates/thunderforge-content/src/anchored_tests.rs:350:5:
+assertion `left == right` failed: Actions is no anchor
+  left: []
+ right: ["Fire Elemental", "GOBLIN"]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
+error: test failed, to rerun pass `--lib`

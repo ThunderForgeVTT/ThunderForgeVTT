@@ -10,3 +10,7 @@ pub mod metrics;
 #[cfg(test)]
 #[path = "coverage_tests.rs"]
 mod coverage_tests;
+
+#[cfg(test)]
+#[path = "import_tests.rs"]
+mod import_tests;

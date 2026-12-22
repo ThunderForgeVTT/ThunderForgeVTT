@@ -21,6 +21,7 @@
  */
 import type { ContentEntry } from "@/engine/sdk/ContentEntry";
 import type { ContentPatterns } from "@/engine/sdk/ContentPatterns";
+import type { RulesStatus, RulesStatusKind } from "@/api/rules";
 
 export type { ContentEntry };
 
@@ -33,6 +34,7 @@ type PdfModule = {
     count: number,
   ) => string;
   pdf_page_count: (bytes: Uint8Array) => number;
+  rules_statuses: (entries: string, manifest: string) => string;
 };
 
 let loading: Promise<PdfModule> | null = null;
@@ -186,4 +188,36 @@ export function byKind(entries: ContentEntry[]): Map<string, ContentEntry[]> {
 export function unreadCount(entry: ContentEntry): number {
   return Object.values(entry.values).filter((value) => value.state === "unread")
     .length;
+}
+
+/** A status as the wasm reports it: the rules crate's own spelling. */
+interface WasmStatus {
+  status: "runs" | "partly" | "ruling";
+  unexpressed: { text: string; missingKind?: string }[];
+  markedByGm: boolean;
+}
+
+/**
+ * Spec 126 FR-035: each entry's rules status, read on this machine before
+ * anything is kept, by the same crate the server reads the entries with on
+ * arrival. `manifest` is the system's whole manifest: its phrases and
+ * vocabularies decide what a sentence says. Nothing is sent.
+ */
+export async function statusesOf(
+  entries: readonly ContentEntry[],
+  manifest: unknown,
+): Promise<RulesStatus[]> {
+  const module = await load();
+  const read = JSON.parse(
+    module.rules_statuses(JSON.stringify(entries), JSON.stringify(manifest)),
+  ) as WasmStatus[];
+  return read.map((status) => ({
+    status: status.status.toUpperCase() as RulesStatusKind,
+    unexpressed: status.unexpressed.map((part) => ({
+      text: part.text,
+      missingKind: part.missingKind ?? null,
+    })),
+    markedByGm: status.markedByGm,
+    sourcePage: null,
+  }));
 }

@@ -163,7 +163,42 @@ fn read_one(block: &[SourceLine], named: bool, pattern: &Pattern) -> Option<Entr
         values.insert(field.key.clone(), ReadValue::Unread);
     }
 
-    for line in block {
+    let opens_field = |text: &str| {
+        pattern
+            .fields
+            .iter()
+            .any(|field| after_label(text, &field.label).is_some())
+    };
+
+    // Spec 126 FR-035: what is not a field is the entry's text, kept so its
+    // rules can be read at review. A line a field label opens is left out,
+    // read or not, and so is a line that continues a field's list.
+    let mut kept: Vec<&str> = Vec::new();
+    let mut index = 1;
+    while index < block.len() {
+        let text = block[index].text.trim();
+        index += 1;
+        if text.is_empty() {
+            continue;
+        }
+        if !opens_field(text) {
+            kept.push(text);
+            continue;
+        }
+        // A list that ends in a comma carries on to the next line (SRD 5.2.1
+        // sets a long Immunities line over two).
+        let mut last = text;
+        while last.ends_with(',')
+            && index < block.len()
+            && !block[index].text.trim().is_empty()
+            && !opens_field(block[index].text.trim())
+        {
+            last = block[index].text.trim();
+            index += 1;
+        }
+    }
+
+    for (at, line) in block.iter().enumerate() {
         let text = line.text.trim();
         for field in &pattern.fields {
             if !values
@@ -178,7 +213,18 @@ fn read_one(block: &[SourceLine], named: bool, pattern: &Pattern) -> Option<Entr
             if rest.is_empty() {
                 continue;
             }
-            values.insert(field.key.clone(), read_as(rest, field.value_kind));
+            let mut value = rest.to_string();
+            let mut next = at + 1;
+            while value.ends_with(',')
+                && next < block.len()
+                && !block[next].text.trim().is_empty()
+                && !opens_field(block[next].text.trim())
+            {
+                value.push(' ');
+                value.push_str(block[next].text.trim());
+                next += 1;
+            }
+            values.insert(field.key.clone(), read_as(&value, field.value_kind));
         }
     }
 
@@ -201,7 +247,7 @@ fn read_one(block: &[SourceLine], named: bool, pattern: &Pattern) -> Option<Entr
         },
         page: first.page,
         values,
-        text: None,
+        text: (!kept.is_empty()).then(|| kept.join(" ")),
         suspect: block.iter().any(|line| line.suspect),
         // Filled by the system pack's refinement, if it has one (FR-016).
         extras: None,

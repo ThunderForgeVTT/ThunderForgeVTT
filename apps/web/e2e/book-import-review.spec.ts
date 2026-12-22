@@ -468,3 +468,154 @@ test.describe("The confirmation window (spec 049 US1)", () => {
     await expect(page.getByTestId("submit-import")).toHaveCount(0);
   });
 });
+
+/**
+ * Spec 126 FR-035 (T059, T063): before anything is kept, each entry shows how
+ * much of it the engine will run, read on this machine by the same crate the
+ * server reads it with on arrival.
+ *
+ * Hold Person and its duration are quoted from the System Reference Document
+ * 5.2.1 by Wizards of the Coast LLC (https://www.dndbeyond.com/srd), licensed
+ * CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/legalcode), p. 141.
+ * The manifest is a fixture in the shape a pack declares.
+ */
+test.describe("Rules status at review (spec 126 FR-035)", () => {
+  const SPELL_PATTERNS = {
+    patterns: [
+      {
+        kind: "spell",
+        shape: "anchored",
+        anchor: "Casting Time",
+        name: { position: "before", withinLines: 6, prefer: "largest" },
+        fields: [
+          { key: "castingTime", label: "Casting Time", as: "text" },
+          { key: "duration", label: "Duration", as: "text" },
+        ],
+      },
+    ],
+  };
+
+  const MANIFEST = {
+    contentPatterns: SPELL_PATTERNS.patterns,
+    conditions: [{ id: "paralyzed", label: "Paralyzed" }],
+    damageTypes: [{ id: "fire", label: "Fire" }],
+    combat: {
+      saves: {
+        checks: { wisdom: "saveWisdom" },
+        dcFrom: "caster.dc",
+      },
+    },
+    rulesPhrases: [
+      {
+        id: "save-or-condition",
+        kind: "spell",
+        template:
+          "{area} must succeed on a {ability} saving throw or have the {condition} condition {area}",
+        yields: {
+          save: {
+            ability: "{ability}",
+            dc: { from: "caster" },
+            onFail: { conditions: ["{condition}"] },
+          },
+        },
+      },
+      {
+        id: "concentration-minute",
+        kind: "spell",
+        template: "concentration, up to {n} minute",
+        yields: { concentration: true, duration: { minutes: "{n}" } },
+      },
+    ],
+  };
+
+  /** One page: Hold Person, as a spell block lays it out. */
+  function spellPdf(): string {
+    const lines = [
+      "BT /F1 18 Tf 72 720 Td (HOLD PERSON) Tj ET",
+      "BT /F1 9 Tf 72 700 Td (Level 2 Enchantment) Tj ET",
+      "BT /F1 9 Tf 72 686 Td (Casting Time: Action) Tj ET",
+      "BT /F1 9 Tf 72 672 Td (Duration: Concentration, up to 1 minute) Tj ET",
+      "BT /F1 9 Tf 72 658 Td (Choose a Humanoid that you can see within range.) Tj ET",
+      "BT /F1 9 Tf 72 644 Td (The target must succeed on a Wisdom saving throw) Tj ET",
+      "BT /F1 9 Tf 72 630 Td (or have the Paralyzed condition for the duration.) Tj ET",
+    ].join("\n");
+    const stream = `<< /Length ${lines.length} >>\nstream\n${lines}\nendstream`;
+    const objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+      stream,
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ];
+    let pdf = "%PDF-1.4\n";
+    const offsets: number[] = [];
+    objects.forEach((body, index) => {
+      offsets.push(pdf.length);
+      pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
+    });
+    const xref = pdf.length;
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (const offset of offsets) {
+      pdf += `${offset.toString().padStart(10, "0")} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return pdf;
+  }
+
+  test("each entry shows its status before anything is kept", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const bodies: string[] = [];
+    page.on("request", (request) => {
+      const body = request.postData();
+      if (body) bodies.push(body);
+    });
+
+    await page.goto("/");
+    await page.evaluate(
+      async ([pdf, patterns, manifest]) => {
+        const url = "/e2e/harness/mountImportReview.tsx";
+        const harness = (await import(
+          /* @vite-ignore */ url
+        )) as typeof import("./harness/mountImportReview");
+        harness.mountImportReview(
+          pdf as string,
+          "Spells.pdf",
+          JSON.parse(patterns as string),
+          JSON.parse(manifest as string),
+        );
+      },
+      [spellPdf(), JSON.stringify(SPELL_PATTERNS), JSON.stringify(MANIFEST)],
+    );
+    await expect(page.getByTestId("found-total")).toContainText("1 found", {
+      timeout: 120_000,
+    });
+
+    const spell = page
+      .locator("[data-testid^='entry-']")
+      .filter({ hasText: "HOLD PERSON" });
+    // The save and the concentration are read; the sentences before it are
+    // left to the table, so it runs partly.
+    const badge = spell.getByTestId("rules-status-badge");
+    await expect(badge).toHaveAttribute("data-status", "PARTLY");
+    await badge.click();
+    await expect(spell.getByTestId("rules-unexpressed").first()).toContainText(
+      "Choose a Humanoid",
+    );
+    // Its fields still show beside the text it now keeps.
+    await spell.locator("summary").click();
+    await expect(spell.locator("[data-field='castingTime']")).toHaveText(
+      "Action",
+    );
+    await expect(spell.getByTestId(/^text-/)).toContainText(
+      "Wisdom saving throw",
+    );
+
+    // Judged here: still nothing on the wire (spec 049 FR-020).
+    expect(
+      bodies.filter((body) => body.includes("HOLD PERSON")),
+      "the status is read on this machine",
+    ).toEqual([]);
+  });
+});

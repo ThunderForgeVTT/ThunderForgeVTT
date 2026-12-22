@@ -195,3 +195,84 @@ fn sentences_split_on_full_stops_only() {
         ]
     );
 }
+
+fn imported(kind: &str, fields: &[(&str, &str)], text: Option<&str>) -> crate::Entry {
+    crate::Entry {
+        kind: kind.into(),
+        name: "An entry".into(),
+        name_state: crate::NameState::Clear,
+        page: 141,
+        values: fields
+            .iter()
+            .map(|(k, v)| (k.to_string(), crate::ReadValue::Clear(v.to_string())))
+            .collect(),
+        text: text.map(str::to_string),
+        suspect: false,
+        extras: None,
+    }
+}
+
+/// Spec 126 T063: an imported entry is read by the phrases of its kind. A
+/// field joins the reading only when a phrase reads it (Hold Person's
+/// duration); a field no phrase reads (its range) is a label, not an
+/// unread rule.
+#[test]
+fn an_imported_entry_reads_its_text_and_the_fields_a_phrase_reads() {
+    let entry = imported(
+        "spell",
+        &[("duration", HOLD_PERSON_DURATION), ("range", "60 feet")],
+        Some(HOLD_PERSON),
+    );
+    let rules = rules_of_entry(&entry, &manifest()).expect("read");
+    assert_eq!(rules["concentration"], json!(true));
+    assert_eq!(rules["save"]["ability"], json!("wisdom"));
+    let texts: Vec<&str> = rules["parts"]
+        .as_array()
+        .expect("parts")
+        .iter()
+        .filter_map(|p| p["text"].as_str())
+        .collect();
+    assert!(texts.contains(&HOLD_PERSON_DURATION), "{texts:?}");
+    assert!(!texts.contains(&"60 feet"), "{texts:?}");
+}
+
+#[test]
+fn an_entry_of_a_kind_with_no_phrases_or_no_text_carries_no_rules() {
+    assert_eq!(
+        rules_of_entry(&imported("magicItem", &[], Some(FIREBALL)), &manifest()),
+        None
+    );
+    assert_eq!(
+        rules_of_entry(
+            &imported("spell", &[("range", "60 feet")], None),
+            &manifest()
+        ),
+        None
+    );
+}
+
+/// Spec 126 T063: the status a Game Master sees at review, judged as the
+/// server judges a stored entry (FR-035).
+#[test]
+fn an_imported_entry_has_a_status_at_review() {
+    use thunderforge_rules::status::StatusKind;
+    let hold = imported(
+        "spell",
+        &[("duration", HOLD_PERSON_DURATION)],
+        Some(HOLD_PERSON),
+    );
+    let status = status_of_entry(&hold, &manifest());
+    assert_eq!(status.status, StatusKind::Partly);
+    assert!(
+        status
+            .unexpressed
+            .iter()
+            .any(|u| u.text.starts_with("Choose a Humanoid")),
+        "{status:?}"
+    );
+    let item = imported("magicItem", &[], Some("This bag has an interior space."));
+    assert_eq!(
+        status_of_entry(&item, &manifest()).status,
+        StatusKind::Ruling
+    );
+}

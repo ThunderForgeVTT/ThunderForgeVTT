@@ -362,14 +362,12 @@ async fn a_reimport_that_fails_partway_changes_nothing() {
     let counts_before = counts_of(&mut conn, t.book.id).await;
 
     // Six hundred good creatures fill the first batch of five hundred and
-    // start the second; the last entry is prose that also carries fields,
-    // which the table refuses (`compendium_entries_prose_has_no_fields`).
+    // start the second; the last entry claims page 0, which the table
+    // refuses (`compendium_entries_page_is_one_based`).
     let mut broken: Vec<Entry> = (0..600)
         .map(|n| a_creature(&format!("Kobold {n:03}"), "12", 195))
         .collect();
-    let mut both = a_feat("Tough", "Your hit point maximum increases.");
-    both.values = [("hits".to_string(), clear("2"))].into_iter().collect();
-    broken.push(both);
+    broken.push(a_creature("Kobold on no page", "12", 0));
 
     let failed = reread(&mut conn, &t, &broken).await;
     assert!(

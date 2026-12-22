@@ -1,0 +1,35 @@
+   Compiling thunderforge-content v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-content)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.90s
+     Running unittests src/lib.rs (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/target/debug/build/thunderforge-content/a5e47ef93f21b52e/out/thunderforge_content-a5e47ef93f21b52e)
+
+running 2 tests
+test anchored_tests::an_anchored_entry_keeps_its_text_beyond_its_fields ... FAILED
+test anchored_tests::an_anchored_entry_with_only_fields_has_no_text ... ok
+
+failures:
+
+---- anchored_tests::an_anchored_entry_keeps_its_text_beyond_its_fields stdout ----
+
+thread 'anchored_tests::an_anchored_entry_keeps_its_text_beyond_its_fields' (3403308) panicked at crates/thunderforge-content/src/anchored_tests.rs:279:5:
+assertion `left == right` failed
+  left: None
+ right: Some("Small humanoid Nimble Escape. The goblin can take the Disengage action as a bonus action.")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    anchored_tests::an_anchored_entry_keeps_its_text_beyond_its_fields
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 35 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+error[E0425]: cannot find function `rules_of_entry` in this scope
+error[E0425]: cannot find function `rules_of_entry` in this scope
+error[E0425]: cannot find function `rules_of_entry` in this scope
+error: could not compile `thunderforge-content` (lib test) due to 3 previous errors
+
+== server: rules::import_tests (red, before the import reads rules) ==
+test rules::import_tests::an_imported_spell_carries_the_rules_read_from_its_text ... FAILED
+thread 'rules::import_tests::an_imported_spell_carries_the_rules_read_from_its_text' (3604913) panicked at crates/thunderforge-server/src/rules/import_tests.rs:104:6:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2981 filtered out; finished in 0.26s
+    .expect("imported");

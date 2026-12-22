@@ -63,6 +63,8 @@ Each string below is pulled directly from `legal.attributionText` in the corresp
 
 **Do not** use "Dungeons & Dragons" as a product/module name. Use "5E Compatible" / "5E System Core" instead.
 
+**The SRD 5.2.1 PDF we generate from** (spec 126): `SRD_CC_v5.2.1.pdf`, 6,031,375 bytes, SHA-256 `8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87`. It lives only in a checkout's gitignored `research/srd-5.2.1/` and is never committed. What ships is the data `scripts/srd/generate.mjs` reads out of it (`packs/systems/dnd5e/srd/*.json`), each file carrying the attribution above and this hash; a file generated from a PDF with any other hash is refused by the 5e pack's content tests.
+
 ### Pathfinder 2e (ORC License)
 
 > Pathfinder Player Core 2 / Pathfinder Monster Core © 2024, Paizo Inc.; licensed under the ORC License located at the Library of Congress at TX 9-307-067 and available online at various locations including paizo.com/orclicense, azoralaw.com/orclicense, and others. All warranties are disclaimed as set forth therein.

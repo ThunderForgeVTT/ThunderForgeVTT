@@ -11,9 +11,11 @@ import type { ContentPatterns } from "@/engine/sdk/ContentPatterns";
 import {
   hashOf,
   readBook,
+  statusesOf,
   type ReadBook,
   type ReadProgress,
 } from "@/services/bookImport";
+import type { RulesStatus } from "@/api/rules";
 import { BookReview } from "./BookReview";
 
 /**
@@ -49,6 +51,11 @@ export interface ImportReviewProps {
   file: File;
   patterns: ContentPatterns;
   /**
+   * The system's whole manifest, for each entry's rules status at review
+   * (spec 126 FR-035). Without it the review shows no statuses.
+   */
+  manifest?: unknown;
+  /**
    * Called once, and only from the submit button. There is no other route out
    * of this component that produces entries (FR-024).
    */
@@ -66,11 +73,17 @@ export interface ImportReviewProps {
 type Reading =
   | { phase: "reading"; progress: ReadProgress | null }
   | { phase: "failed"; reason: string }
-  | { phase: "read"; book: ReadBook; sha256: string };
+  | {
+      phase: "read";
+      book: ReadBook;
+      sha256: string;
+      statuses: RulesStatus[] | null;
+    };
 
 export function ImportReview({
   file,
   patterns,
+  manifest,
   onSubmit,
   onClose,
 }: ImportReviewProps) {
@@ -90,7 +103,13 @@ export function ImportReview({
       const book = await readBook(bytes, patterns, (progress) => {
         if (!cancelled) setReading({ phase: "reading", progress });
       });
-      if (!cancelled) setReading({ phase: "read", book, sha256 });
+      // A status that cannot be read is no reason to refuse the review: the
+      // entries are still worth keeping, and the server reads them again.
+      const statuses =
+        manifest === undefined
+          ? null
+          : await statusesOf(book.entries, manifest).catch(() => null);
+      if (!cancelled) setReading({ phase: "read", book, sha256, statuses });
     })().catch((error: unknown) => {
       if (cancelled) return;
       // Named, not swallowed. A file that is not a PDF, a document the reader
@@ -104,7 +123,7 @@ export function ImportReview({
     return () => {
       cancelled = true;
     };
-  }, [file, patterns]);
+  }, [file, patterns, manifest]);
 
   return (
     <Dialog
@@ -151,6 +170,7 @@ export function ImportReview({
           <BookReview
             title={file.name}
             book={reading.book}
+            statuses={reading.statuses}
             onClose={onClose}
             onSubmit={(entries) =>
               onSubmit({

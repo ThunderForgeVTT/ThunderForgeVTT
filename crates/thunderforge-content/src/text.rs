@@ -16,6 +16,16 @@
 /// Lifted verbatim in behaviour from the 5e reader, which learned each of
 /// those forms from a real book rather than from a specification.
 pub fn after_label<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    // Spec 126: a label may name the alternatives books print for one field,
+    // `Armor Class | AC`; the first that fits wins.
+    label
+        .split('|')
+        .map(str::trim)
+        .filter(|one| !one.is_empty())
+        .find_map(|one| after_one_label(text, one))
+}
+
+fn after_one_label<'a>(text: &'a str, label: &str) -> Option<&'a str> {
     let trimmed = text.trim_start();
     let label_len = label.chars().count();
     let candidate: String = trimmed.chars().take(label_len).collect();
@@ -23,6 +33,11 @@ pub fn after_label<'a>(text: &'a str, label: &str) -> Option<&'a str> {
         return None;
     }
     let rest = &trimmed[candidate.len()..];
+    // A label is a word: `AC` does not begin `Actions`.
+    let ends_in_letter = label.chars().last().is_some_and(char::is_alphanumeric);
+    if ends_in_letter && rest.chars().next().is_some_and(char::is_alphanumeric) {
+        return None;
+    }
     let rest = rest.trim_start_matches([':', '.', '—', '-', ' ', '\t']);
     Some(rest.trim())
 }

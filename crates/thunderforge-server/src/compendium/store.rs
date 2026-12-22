@@ -136,6 +136,8 @@ struct NewStoredEntry {
     prose_text: Option<String>,
     suspect: bool,
     extras: Option<serde_json::Value>,
+    /// Spec 126 T063: what the server read of its rules, if anything.
+    rules: Option<serde_json::Value>,
 }
 
 /// How many of each kind this read produced (FR-041).
@@ -162,10 +164,12 @@ fn count_by_kind(entries: &[Entry]) -> serde_json::Value {
 fn encode_entries(
     compendium_id: Uuid,
     entries: &[Entry],
+    rules: &[Option<serde_json::Value>],
 ) -> Result<Vec<NewStoredEntry>, ImportError> {
     entries
         .iter()
-        .map(|entry| {
+        .enumerate()
+        .map(|(at, entry)| {
             let field_values = serde_json::to_value(&entry.values)
                 .map_err(|e| ImportError::Unstorable(e.to_string()))?;
             let page = i32::try_from(entry.page).map_err(|_| {
@@ -182,6 +186,7 @@ fn encode_entries(
                 prose_text: entry.text.clone(),
                 suspect: entry.suspect,
                 extras: entry.extras.clone(),
+                rules: rules.get(at).cloned().flatten(),
             })
         })
         .collect()
@@ -245,9 +250,21 @@ pub async fn import_book_pg(
     book: NewBook,
     entries: &[Entry],
 ) -> Result<Compendium, ImportError> {
+    import_book_with_rules_pg(conn, owner, book, entries, &[]).await
+}
+
+/// [`import_book_pg`], with each entry's rules as the server read them
+/// (spec 126 T063), position for position; a missing one is none.
+pub async fn import_book_with_rules_pg(
+    conn: &mut sqlx::PgConnection,
+    owner: Uuid,
+    book: NewBook,
+    entries: &[Entry],
+    rules: &[Option<serde_json::Value>],
+) -> Result<Compendium, ImportError> {
     use sqlx::Connection as _;
     let id = Uuid::now_v7();
-    let rows = encode_entries(id, entries)?;
+    let rows = encode_entries(id, entries, rules)?;
     let counts = count_by_kind(entries);
 
     let mut tx = conn.begin().await?;
@@ -306,10 +323,22 @@ pub async fn replace_entries_pg(
     parser_version: &str,
     entries: &[Entry],
 ) -> Result<(), ImportError> {
+    replace_entries_with_rules_pg(conn, caller, compendium_id, parser_version, entries, &[]).await
+}
+
+/// [`replace_entries_pg`], with each entry's rules (spec 126 T063).
+pub async fn replace_entries_with_rules_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    compendium_id: Uuid,
+    parser_version: &str,
+    entries: &[Entry],
+    rules: &[Option<serde_json::Value>],
+) -> Result<(), ImportError> {
     use sqlx::Connection as _;
     require_account_owner_pg(conn, caller, AccountOwned::Compendium(compendium_id)).await?;
 
-    let rows = encode_entries(compendium_id, entries)?;
+    let rows = encode_entries(compendium_id, entries, rules)?;
     let counts = count_by_kind(entries);
 
     let mut tx = conn.begin().await?;
@@ -495,12 +524,14 @@ async fn insert_entries_pg(
         let suspect: Vec<bool> = chunk.iter().map(|r| r.suspect).collect();
         let extras: Vec<Option<serde_json::Value>> =
             chunk.iter().map(|r| r.extras.clone()).collect();
+        let rules: Vec<Option<serde_json::Value>> = chunk.iter().map(|r| r.rules.clone()).collect();
         sqlx::query!(
             "INSERT INTO compendium_entries (id, compendium_id, kind, name, name_uncertain,
-                                             page, field_values, prose_text, suspect, extras)
+                                             page, field_values, prose_text, suspect, extras,
+                                             rules)
              SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::varchar[], $4::text[],
                                   $5::bool[], $6::int4[], $7::jsonb[], $8::text[],
-                                  $9::bool[], $10::jsonb[])",
+                                  $9::bool[], $10::jsonb[], $11::jsonb[])",
             &ids,
             &compendium_ids,
             &kinds,
@@ -511,6 +542,7 @@ async fn insert_entries_pg(
             &prose as &[Option<String>],
             &suspect,
             &extras as &[Option<serde_json::Value>],
+            &rules as &[Option<serde_json::Value>],
         )
         .execute(&mut *conn)
         .await?;

@@ -544,7 +544,7 @@ promise nobody keeps, and the place to find that out is before it ships.
 | `checks`                             | The host's `rollCheck`.                                                            |
 | `itemProperties`                     | The host's item editor and `setItemAttack`; your `roll_facets` gives them meaning. |
 | `settings`                           | The host's world settings.                                                         |
-| `contentPatterns`                    | The host's book import.                                                            |
+| `contentPatterns`                    | The host's book import. A label (or anchor) may list what different books print for one field, `"Armor Class \| AC"`; each is matched as a whole word. |
 | `abilityVocabulary`, `abilityFacets` | The host's ability editor. `abilityFacets` is the older spelling.                  |
 | `skills`                             | Your own rules, if they publish a value per skill (5e's do). Not the host.         |
 | `conditions`                         | The host: the states a character may be in, and the marker the board draws.        |

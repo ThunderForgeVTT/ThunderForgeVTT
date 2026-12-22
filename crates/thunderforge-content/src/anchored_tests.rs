@@ -257,3 +257,134 @@ fn the_page_a_thing_was_found_on_is_carried() {
     lines[1].page = 212;
     assert_eq!(entries(&lines, &pattern())[0].page, 212);
 }
+
+/// Spec 126 T063 (FR-035): an anchored entry keeps the text it carries
+/// beyond its fields, so its rules can be read at review time. The lines a
+/// field was read from are not repeated in it; the text stays in the GM's
+/// own world, as uploaded content already does (spec 049 SC-008).
+#[test]
+fn an_anchored_entry_keeps_its_text_beyond_its_fields() {
+    let lines = vec![
+        line("GOBLIN", 14.0, true),
+        line("Small humanoid", 9.0, false),
+        line("Armor Class 15", 9.0, false),
+        line("Hit Points 7", 9.0, false),
+        line("Speed 30 ft.", 9.0, false),
+        line("", 9.0, false),
+        line("Nimble Escape. The goblin can take the", 9.0, false),
+        line("Disengage action as a bonus action.", 9.0, false),
+    ];
+    let found = entries(&lines, &pattern());
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].text.as_deref(),
+        Some(
+            "Small humanoid Nimble Escape. The goblin can take the \
+             Disengage action as a bonus action."
+        ),
+    );
+}
+
+#[test]
+fn an_anchored_entry_with_only_fields_has_no_text() {
+    let lines = vec![
+        line("GOBLIN", 14.0, true),
+        line("Armor Class 15", 9.0, false),
+        line("Hit Points 7", 9.0, false),
+    ];
+    let found = entries(&lines, &pattern());
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].text, None);
+}
+
+/// A pattern whose labels name the alternatives a book may print, as a pack
+/// declares them: `"Armor Class | AC"`.
+fn pattern_with_alternatives() -> Pattern {
+    let mut p = pattern();
+    p.anchor = Some("Armor Class | AC".into());
+    p.fields = vec![
+        FieldSpec {
+            key: "armorClass".into(),
+            label: "Armor Class | AC".into(),
+            value_kind: FieldKind::Integer,
+        },
+        FieldSpec {
+            key: "hitPoints".into(),
+            label: "Hit Points | HP".into(),
+            value_kind: FieldKind::Integer,
+        },
+        FieldSpec {
+            key: "immunities".into(),
+            label: "Immunities".into(),
+            value_kind: FieldKind::Text,
+        },
+    ];
+    p
+}
+
+/// Spec 126 T067: SRD 5.2.1 prints `AC` and `HP` where older books print
+/// `Armor Class` and `Hit Points`; one pattern reads both. A label is a word:
+/// `AC` does not begin `Actions`, so no stat block's actions heading is
+/// taken for an anchor. And a list that ends in a comma carries on to the
+/// next line.
+///
+/// Quoted lines: System Reference Document 5.2.1 by Wizards of the Coast LLC
+/// (https://www.dndbeyond.com/srd), CC-BY-4.0, p. 284.
+#[test]
+fn alternative_labels_whole_words_and_continued_lists() {
+    let lines = vec![
+        line("Fire Elemental", 14.0, true),
+        line("Large Elemental, Neutral", 9.0, false),
+        line("AC 13 Initiative +3 (13)", 9.0, false),
+        line("HP 93 (11d10 + 33)", 9.0, false),
+        line(
+            "Immunities Fire, Poison; Exhaustion, Grappled, Paralyzed,",
+            9.0,
+            false,
+        ),
+        line(
+            "Petrified, Poisoned, Prone, Restrained, Unconscious",
+            9.0,
+            false,
+        ),
+        line("Actions", 11.0, true),
+        line(
+            "Multiattack. The elemental makes two Burn attacks.",
+            9.0,
+            false,
+        ),
+        line("GOBLIN", 14.0, true),
+        line("Armor Class 15", 9.0, false),
+        line("Hit Points 7", 9.0, false),
+    ];
+    let found = entries(&lines, &pattern_with_alternatives());
+    let names: Vec<&str> = found.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Fire Elemental", "GOBLIN"], "Actions is no anchor");
+
+    let elemental = &found[0];
+    assert_eq!(
+        elemental.values["armorClass"].text(),
+        Some("13 Initiative +3 (13)")
+    );
+    assert!(matches!(
+        elemental.values["armorClass"],
+        ReadValue::Clear(_)
+    ));
+    assert_eq!(
+        elemental.values["hitPoints"].text(),
+        Some("93 (11d10 + 33)")
+    );
+    assert_eq!(
+        elemental.values["immunities"].text(),
+        Some(
+            "Fire, Poison; Exhaustion, Grappled, Paralyzed, \
+             Petrified, Poisoned, Prone, Restrained, Unconscious"
+        ),
+    );
+    // The continued line is the field's, not the entry's text.
+    let text = elemental.text.as_deref().unwrap_or_default();
+    assert!(!text.contains("Petrified"), "{text}");
+    assert!(text.contains("Multiattack"), "{text}");
+
+    assert_eq!(found[1].values["armorClass"].text(), Some("15"));
+}

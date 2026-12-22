@@ -1,8 +1,9 @@
 //! What the store must be true about, against a real database.
 //!
-//! Three of these prove properties the schema enforces rather than the Rust
-//! does — origin's immutability, prose with no mechanical fields, a page
-//! number that is one-based. They are written as attempts to break the rule
+//! Two of these prove properties the schema enforces rather than the Rust
+//! does — origin's immutability and a page number that is one-based. (Prose
+//! with no mechanical fields was a third until spec 126 T063 let an anchored
+//! entry keep its text; the prose reader still writes none.) They are written as attempts to break the rule
 //! from outside this module, because that is the only way to find out whether
 //! the rule is in the database or merely in the discipline of the code that
 //! happens to be calling it today.
@@ -162,10 +163,11 @@ async fn an_unread_field_is_stored_with_no_value_at_all() {
     );
 }
 
-/// FR-001b: a prose entry has nowhere to put a mechanical field, and the
-/// constraint is in the table rather than in the importer's good manners.
+/// FR-001b: a prose entry is stored with no mechanical field. Spec 126 T063
+/// (FR-035) lets an anchored entry keep its text beside its fields, so the
+/// table no longer refuses a row with both.
 #[tokio::test]
-async fn a_prose_entry_may_not_carry_mechanical_fields() {
+async fn a_prose_entry_is_stored_without_fields_and_an_anchored_one_keeps_its_text() {
     let state = test_app_state();
     let mut conn = state.pg.acquire().await.unwrap();
     let owner = insert_test_user(&mut test_db());
@@ -185,11 +187,11 @@ async fn a_prose_entry_may_not_carry_mechanical_fields() {
     assert!(stored[0].suspect);
     assert!(stored[0].name_uncertain);
 
-    let smuggled = sqlx::query!(
+    let both = sqlx::query!(
         r#"INSERT INTO compendium_entries (id, compendium_id, kind, name, page, field_values,
                                            prose_text)
-           VALUES ($1, $2, 'feat', 'Alert', 165,
-                   '{"armour": {"state": "clear", "value": "15"}}'::jsonb, 'prose')"#,
+           VALUES ($1, $2, 'creature', 'Goblin', 165,
+                   '{"armour": {"state": "clear", "value": "15"}}'::jsonb, 'Nimble Escape.')"#,
         Uuid::now_v7(),
         book.id
     )
@@ -197,8 +199,8 @@ async fn a_prose_entry_may_not_carry_mechanical_fields() {
     .await;
 
     assert!(
-        smuggled.is_err(),
-        "prose with mechanical fields must be refused by the table itself"
+        both.is_ok(),
+        "an anchored entry keeps its text beside its fields: {both:?}"
     );
 }
 

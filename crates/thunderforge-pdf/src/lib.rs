@@ -221,6 +221,7 @@ pub struct OutlineEntry {
     pub page: Option<u32>,
 }
 
+pub mod book;
 pub mod form;
 pub mod layout;
 pub mod region;

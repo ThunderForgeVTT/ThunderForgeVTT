@@ -91,7 +91,8 @@ pub struct ImportedEntryInput {
     /// deserialise at all. A pair of `{ state, value }` fields would have
     /// admitted exactly that, and anything admissible eventually arrives.
     pub values: Option<Json<BTreeMap<String, ReadValue>>>,
-    /// Prose kinds only: what the entry says.
+    /// What the entry says beyond its fields: a prose entry's whole text, an
+    /// anchored entry's description (spec 126 T063).
     pub text: Option<String>,
     /// The reader distrusted the lines this was built from (FR-004).
     pub suspect: bool,
@@ -363,6 +364,15 @@ pub async fn create_compendium_from_import_impl(
     // Checks three and four, before a connection is even taken.
     let entries = checked_entries(&patterns, &input.system_id, input.entries)?;
 
+    // Spec 126 T063 (FR-035): each entry's rules, read here from its text by
+    // the system's phrases. Nothing in the payload is trusted for them.
+    let manifest = crate::world_system_settings::manifest_of_system(systems_dir, &input.system_id)
+        .unwrap_or(serde_json::Value::Null);
+    let rules: Vec<Option<serde_json::Value>> = entries
+        .iter()
+        .map(|entry| thunderforge_content::phrases::rules_of_entry(entry, &manifest))
+        .collect();
+
     let book = NewBook {
         book_title: input.book_title,
         source_hash: input.source_hash,
@@ -381,7 +391,9 @@ pub async fn create_compendium_from_import_impl(
         // A first import. Check one holds by construction: the owner is the
         // authenticated caller and the payload had nowhere to name anybody
         // else.
-        return match store::import_book_pg(&mut conn, owner, book, &entries).await {
+        return match store::import_book_with_rules_pg(&mut conn, owner, book, &entries, &rules)
+            .await
+        {
             Ok(compendium) => Ok(GraphQLCompendium::from(compendium)),
             Err(ImportError::Sql(e))
                 if Failure::of(&e).constraint() == Some("compendiums_owner_source_hash_unique") =>
@@ -419,12 +431,13 @@ pub async fn create_compendium_from_import_impl(
         ));
     }
 
-    store::replace_entries_pg(
+    store::replace_entries_with_rules_pg(
         &mut conn,
         owner,
         existing_id,
         &book.parser_version,
         &entries,
+        &rules,
     )
     .await
     .map_err(|e| refusal(format!("The re-import did not happen: {e}")))?;

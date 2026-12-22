@@ -8440,7 +8440,8 @@ input ImportedEntryInput {
 	"""
 	values: JSON
 	"""
-	Prose kinds only: what the entry says.
+	What the entry says beyond its fields: a prose entry's whole text, an
+	anchored entry's description (spec 126 T063).
 	"""
 	text: String
 	"""
