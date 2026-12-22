@@ -5,7 +5,11 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
 use serde_json::Value;
+
+use crate::manifest::CombatRules;
 
 fn is_false(value: &bool) -> bool {
     !*value
@@ -166,10 +170,86 @@ pub struct CriticalWidening {
 }
 
 impl RulesBlock {
-    /// Whether every reference points at something `manifest` declares
-    /// (abilities, conditions, criticals; V9 for `critical.from`).
-    pub fn validate(&self, _manifest: &Value) -> Result<(), Vec<String>> {
-        Ok(())
+    /// Whether every reference points at something `manifest` declares:
+    /// the save's ability is a key of `combat.saves.checks`, every condition
+    /// an outcome or a part names is declared, a repeat has a save to
+    /// repeat, and a critical widening lies on the die in a system that
+    /// declares criticals (V9: `1..=` the highest natural face).
+    pub fn validate(&self, manifest: &Value) -> Result<(), Vec<String>> {
+        let rules = CombatRules::from_manifest(manifest);
+        let conditions: BTreeSet<String> = manifest
+            .get("conditions")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|c| c.get("id").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut errors = Vec::new();
+        let mut condition = |at: &str, id: &str, errors: &mut Vec<String>| {
+            if !conditions.contains(id) {
+                errors.push(format!("{at}: condition \"{id}\" is not declared"));
+            }
+        };
+        if let Some(save) = &self.save {
+            let declared = rules
+                .saves
+                .as_ref()
+                .is_some_and(|saves| saves.checks.contains_key(&save.ability));
+            if !declared {
+                errors.push(format!(
+                    "save.ability: \"{}\" is not a save the system declares",
+                    save.ability
+                ));
+            }
+            for (at, outcome) in [
+                ("save.onFail", &save.on_fail),
+                ("save.onSuccess", &save.on_success),
+            ] {
+                for id in &outcome.conditions {
+                    condition(at, id, &mut errors);
+                }
+            }
+        }
+        if self.repeat.is_some() && self.save.is_none() {
+            errors.push("repeat: a repeat needs a save to repeat".to_string());
+        }
+        for (i, part) in self.parts.iter().enumerate() {
+            let Some(PartRef(reference)) = &part.expressed_by else {
+                continue;
+            };
+            let at = format!("parts[{i}].expressedBy");
+            if let Some(id) = reference.strip_prefix("condition:") {
+                condition(&at, id, &mut errors);
+            } else if !PART_REFS.contains(&reference.as_str()) {
+                errors.push(format!(
+                    "{at}: \"{reference}\" is not something the engine resolves"
+                ));
+            }
+        }
+        if let Some(widening) = &self.critical {
+            match rules
+                .critical
+                .as_ref()
+                .and_then(|c| c.natural.iter().max().copied())
+            {
+                None => errors
+                    .push("critical: the system declares no critical hits to widen".to_string()),
+                Some(top) if widening.from == 0 || widening.from > top => errors.push(format!(
+                    "critical.from: {} is not a face of the attack die (1 to {top})",
+                    widening.from
+                )),
+                Some(_) => {}
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 }
 
