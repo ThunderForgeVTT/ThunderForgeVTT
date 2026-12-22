@@ -163,6 +163,13 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("setAbilityAttack", "multiattack", IdKind::Ability),
     ("removeItemEffect", "effectId", IdKind::ItemEffect),
     ("removeAbilityEffect", "effectId", IdKind::AbilityEffect),
+    // Spec 126: a damage effect's type.
+    ("setItemEffectDamageType", "effectId", IdKind::ItemEffect),
+    (
+        "setAbilityEffectDamageType",
+        "effectId",
+        IdKind::AbilityEffect,
+    ),
     ("detachAbilityFromActor", "entryId", IdKind::ActorAbility),
     // Spec 112: `input.target.id`.
     ("generateImage", "id", IdKind::ImageTarget),

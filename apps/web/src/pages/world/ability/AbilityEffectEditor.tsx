@@ -8,6 +8,7 @@ import {
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
+import { DamageTypeField } from "./DamageTypeField";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type {
   AbilityEffectRecord,
@@ -216,6 +217,13 @@ export function AbilityEffectEditor({
                   >
                     Remove
                   </Button>
+                  {effect.effectType === "DAMAGE" ? (
+                    <DamageTypeField
+                      kind="ability"
+                      effectId={effect.id}
+                      initial={effect.damageType}
+                    />
+                  ) : null}
                 </>
               ) : (
                 <span className="col-span-full text-sm text-muted-foreground">

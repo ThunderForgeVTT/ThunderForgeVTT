@@ -96,6 +96,32 @@ enum ActionCost {
 }
 
 """
+An effect a source keeps running on the board (R9).
+"""
+type ActiveEffect {
+	id: UUID!
+	sceneId: UUID!
+	name: String!
+	caster: AttackParty
+	concentration: Boolean!
+	active: Boolean!
+	endedReason: EffectEndedReason
+	"""
+	The round it ends in, inside a turn order.
+	"""
+	endsRound: Int
+	"""
+	Outside a turn order: when it runs out (shown, ended by people).
+	"""
+	endsWallClock: NaiveDateTime
+	"""
+	Whether this viewer may end it.
+	"""
+	mayEnd: Boolean!
+	updatedAt: NaiveDateTime!
+}
+
+"""
 The encounter running right now, if one is.
 
 At most one per world: `world_combats` carries a partial unique index on
@@ -172,6 +198,16 @@ An actor that links a piece.
 type ActorSummary {
 	id: UUID!
 	label: String!
+}
+
+"""
+A Game Master's save with no entry behind it (a trap).
+"""
+input AdHocSaveInput {
+	ability: String!
+	dc: Int!
+	onFail: SaveOutcomeInput!
+	onSuccess: SaveOutcomeInput!
 }
 
 input AddCollectionMemberInput {
@@ -1766,6 +1802,62 @@ type AppMutationRoot {
 	"""
 	setItemAttack(itemId: UUID!, attack: AttackFieldsInput!): Boolean! @mcp(scope: "items:write", writes: "item")
 	"""
+	Spec 126 US2: call for a saving throw from up to twenty creatures, as
+	one action. Rolled and judged on the server (unless the world lets
+	players roll their own); each outcome is offered to whoever controls
+	the creature.
+	"""
+	callForSave(input: CallForSaveInput!): SaveAction!
+	"""
+	Roll a save that waits for its player (R7). Its controller, or a Game
+	Master.
+	"""
+	rollSave(saveId: UUID!): SaveResolution!
+	"""
+	Give the modifier for a creature whose sheet has none. Game Master
+	only.
+	"""
+	answerSaveModifier(saveId: UUID!, modifier: Int!): SaveResolution!
+	"""
+	End an active effect: its conditions go, its waiting saves are not
+	rolled. The caster's controller, or a Game Master.
+	"""
+	endActiveEffect(effectId: UUID!): ActiveEffect!
+	"""
+	Whether players roll their own characters' saves (R7). Off unless
+	switched on. Game Master only.
+	"""
+	updateWorldPlayersRollSaves(worldId: UUID!, enabled: Boolean!): GraphQLWorld!
+	"""
+	An ability's rules (R8): its save, outcomes, repeat, duration and
+	concentration. A JSON null clears them.
+	"""
+	setAbilityRules(abilityId: UUID!, rules: JSON!): RulesEntry! @mcp(scope: "items:write", writes: "ability")
+	"""
+	An item's rules, as `setAbilityRules`.
+	"""
+	setItemRules(itemId: UUID!, rules: JSON!): RulesEntry! @mcp(scope: "items:write", writes: "item")
+	"""
+	The damage type of an ability's damage effect; null clears it. The
+	type must be one the system declares.
+	"""
+	setAbilityEffectDamageType(effectId: UUID!, damageType: String): Boolean! @mcp(scope: "items:write", writes: "ability")
+	"""
+	The damage type of an item's damage effect, as above.
+	"""
+	setItemEffectDamageType(effectId: UUID!, damageType: String): Boolean! @mcp(scope: "items:write", writes: "item")
+	"""
+	R13: mark an entry "needs a ruling" (an `ability`, `item`,
+	`compendium_entry` or `condition`), with an optional note. Game
+	Masters only; a mark never raises a status (FR-032).
+	"""
+	setRulesMark(worldId: UUID!, entryKind: String!, entryId: String!, note: String): Boolean! @mcp(scope: "items:write")
+	"""
+	R13: take an entry's "needs a ruling" mark away. A removal, so it
+	sits under `content:delete` with the other removals.
+	"""
+	clearRulesMark(worldId: UUID!, entryKind: String!, entryId: String!): Boolean! @mcp(scope: "content:delete")
+	"""
 	Start a session of this world (Game Master only). Recorded as a world
 	event; a world whose Discord channel hears sessions is told. Refused
 	while one is under way.
@@ -2923,6 +3015,21 @@ type AppQueryRoot {
 	nothing.
 	"""
 	previewAttack(input: AttackInput!): AttackPreview!
+	"""
+	A scene's saves, newest first, fifty at a time, as this viewer may
+	see them. `before` is the last save of the previous page.
+	"""
+	sceneSaves(sceneId: UUID!, before: UUID): [Save!]!
+	"""
+	A scene's active effects, and those that ended in the last hour.
+	"""
+	sceneEffects(sceneId: UUID!): [ActiveEffect!]!
+	"""
+	R14: how much of this world's rules content the engine runs, per
+	kind, and the missing pieces that would move the most entries.
+	Game Masters only.
+	"""
+	worldRulesCoverage(worldId: UUID!): RulesCoverage! @mcp(scope: "world:read")
 	worldSyncPlan(worldId: UUID!, held: [HeldItemInput!]!): SyncPlan!
 	"""
 	Every event in this world newer than `after_id`.
@@ -3677,6 +3784,17 @@ input CalendarMonthInput {
 	days: Int!
 }
 
+input CallForSaveInput {
+	worldId: UUID!
+	sceneId: UUID!
+	casterTokenId: UUID
+	abilityId: UUID
+	itemId: UUID
+	adHoc: AdHocSaveInput
+	targetTokenIds: [UUID!]!
+	visibility: RollVisibility
+}
+
 """
 Spec 088: what `clearWorldRolls` answers, the time every client drops its
 feed's entries at or before.
@@ -3770,6 +3888,11 @@ type CompendiumEntry {
 	review so a suspect entry stays visibly suspect on the shelf).
 	"""
 	suspect: Boolean!
+	"""
+	Spec 126 (R12): how much of it the engine runs, judged by its book's
+	system. A library entry belongs to no world, so no mark applies.
+	"""
+	rulesStatus: RulesStatus!
 	"""
 	Written through an AI assistant connection, if it was (spec 107).
 	"""
@@ -4541,6 +4664,15 @@ input EditLoreEntryInput {
 	dryRun: Boolean! = false
 }
 
+enum EffectEndedReason {
+	DURATION
+	CONCENTRATION_LOST
+	CONCENTRATION_REPLACED
+	INCAPACITATED
+	BY_PERSON
+	SAVED
+}
+
 type FeatureFlag {
 	key: String!
 	on: Boolean!
@@ -4992,6 +5124,16 @@ type GraphQLAbility {
 	"""
 	properties: [String!]!
 	"""
+	Spec 126 (R12): how much of it the engine runs, what it leaves to the
+	table, and whether a Game Master marked it.
+	"""
+	rulesStatus: RulesStatus!
+	"""
+	Spec 126 (R8): its rules — a save, its outcomes, repeat, duration,
+	concentration, a widened critical range — as a `RulesBlock`.
+	"""
+	rules: JSON
+	"""
 	Written through an AI assistant connection, if it was (spec 107).
 	"""
 	aiAssisted: AiAssistedTag
@@ -5021,6 +5163,11 @@ type GraphQLAbilityEffect {
 	target: String!
 	triggerKind: AbilityEffectTrigger
 	sortOrder: Int!
+	"""
+	Spec 126 (R10): a damage effect's type, one the system declares; null
+	when none is set.
+	"""
+	damageType: String
 }
 
 """
@@ -6169,6 +6316,16 @@ type GraphQLItem {
 	"""
 	properties: [String!]!
 	"""
+	Spec 126 (R12): how much of it the engine runs, what it leaves to the
+	table, and whether a Game Master marked it.
+	"""
+	rulesStatus: RulesStatus!
+	"""
+	Spec 126 (R8): its rules — a save, its outcomes, repeat, duration,
+	concentration, a widened critical range — as a `RulesBlock`.
+	"""
+	rules: JSON
+	"""
 	Written through an AI assistant connection, if it was (spec 107).
 	"""
 	aiAssisted: AiAssistedTag
@@ -6233,6 +6390,11 @@ type GraphQLItemEffect {
 	target: String!
 	triggerKind: ItemEffectTrigger
 	sortOrder: Int!
+	"""
+	Spec 126 (R10): a damage effect's type, one the system declares; null
+	when none is set.
+	"""
+	damageType: String
 }
 
 type GraphQLItemPermission {
@@ -7754,6 +7916,11 @@ type GraphQLWorld {
 	declares no critical hits.
 	"""
 	criticalDamage: CriticalDamageSetting
+	"""
+	Spec 126 (R7): whether players roll their own characters' saves.
+	Off unless the Game Master switches it on.
+	"""
+	playersRollSaves: Boolean!
 	"""
 	Spec 107 (FR-027): what this world lets assistants do. Members see
 	what is allowed; who changed it last only those who run the world.
@@ -9528,8 +9695,33 @@ type Offer {
 	The attack it came from; null for a direct offer.
 	"""
 	attackId: UUID
+	"""
+	Damage or healing; a condition, an ending or an effect's end is
+	DAMAGE here and told apart by `offerKind`.
+	"""
 	kind: HitPointChange!
+	"""
+	Spec 126: what taking it does.
+	"""
+	offerKind: OfferKind!
 	amount: Int!
+	"""
+	Spec 126: damage as rolled, before a save halved it.
+	"""
+	rolledAmount: Int
+	"""
+	Spec 126: a condition offer's condition, or the one it ends.
+	"""
+	conditionId: String
+	level: Int
+	"""
+	Spec 126: the save it came from.
+	"""
+	saveId: UUID
+	"""
+	Spec 126: the effect it belongs to.
+	"""
+	effectId: UUID
 	target: AttackParty!
 	status: OfferStatus!
 	"""
@@ -9543,6 +9735,26 @@ type Offer {
 	"""
 	mayResolve: Boolean!
 	createdAt: NaiveDateTime!
+}
+
+"""
+Spec 126: what an offer would do when taken.
+"""
+enum OfferKind {
+	DAMAGE
+	HEALING
+	"""
+	Put the creature under `conditionId`.
+	"""
+	CONDITION
+	"""
+	Lift the hold an effect has on the creature's `conditionId`.
+	"""
+	CONDITION_END
+	"""
+	End an active effect (lost concentration, an incapacitated caster).
+	"""
+	EFFECT_END
 }
 
 enum OfferStatus {
@@ -10424,6 +10636,184 @@ enum RollVisibility {
 	EVERYONE
 	GM_EYES
 	GM_ONLY
+}
+
+type RulesCoverage {
+	kinds: [RulesCoverageKind!]!
+	missing: [RulesCoverageMissing!]!
+}
+
+type RulesCoverageKind {
+	kind: String!
+	runs: Int!
+	partly: Int!
+	ruling: Int!
+	markedByGm: Int!
+	total: Int!
+}
+
+type RulesCoverageMissing {
+	missingKind: String!
+	entries: Int!
+}
+
+"""
+An ability or item's rules, as just written.
+"""
+type RulesEntry {
+	id: UUID!
+	"""
+	The `RulesBlock`, or null when cleared.
+	"""
+	rules: JSON
+}
+
+"""
+How much of an entry the engine runs (R12), derived each time.
+"""
+type RulesStatus {
+	status: RulesStatusKind!
+	unexpressed: [RulesUnexpressed!]!
+	"""
+	A Game Master marked it "needs a ruling" (FR-032).
+	"""
+	markedByGm: Boolean!
+	"""
+	The book page the entry came from, when it came from one.
+	"""
+	sourcePage: Int
+}
+
+enum RulesStatusKind {
+	RUNS
+	PARTLY
+	RULING
+}
+
+"""
+A part of an entry's rule the engine does not run.
+"""
+type RulesUnexpressed {
+	text: String!
+	"""
+	`save_with_condition`, `area`, `difficult_terrain`, `forced_movement`,
+	`summon`, `healing_rider`, `sight_rule` or `other`; null when the
+	part is a Game Master's note.
+	"""
+	missingKind: String
+}
+
+"""
+One target's save, as a viewer reads it.
+"""
+type Save {
+	id: UUID!
+	sceneId: UUID!
+	"""
+	The saves of one call share it.
+	"""
+	actionId: UUID!
+	effectId: UUID
+	cause: SaveCause!
+	"""
+	What called for it: the spell or ability's name, "Saving throw" for
+	a Game Master's own.
+	"""
+	sourceName: String!
+	target: AttackParty!
+	"""
+	The system's save ability id (`wisdom`).
+	"""
+	ability: String!
+	dc: Int!
+	total: Int
+	status: SaveStatus!
+	outcome: SaveOutcome
+	"""
+	Why it was rolled and judged as it was (fixed codes).
+	"""
+	reasons: [String!]!
+	"""
+	What the sheet says that the rules could only remind of.
+	"""
+	reminders: [String!]!
+	"""
+	The part of the outcome left to the table.
+	"""
+	ruling: String
+	visibility: RollVisibility!
+	"""
+	Whether this viewer may roll it now.
+	"""
+	mayRoll: Boolean!
+	"""
+	Whether this viewer may give its modifier.
+	"""
+	mayAnswer: Boolean!
+	createdAt: NaiveDateTime!
+}
+
+"""
+One `callForSave`.
+"""
+type SaveAction {
+	id: UUID!
+	effectId: UUID
+	saves: [Save!]!
+	offers: [Offer!]!
+}
+
+enum SaveCause {
+	ABILITY
+	ITEM
+	AD_HOC
+	REPEAT
+	CONCENTRATION
+}
+
+enum SaveDamage {
+	FULL
+	HALF
+	NONE
+}
+
+enum SaveOutcome {
+	SUCCESS
+	FAILURE
+}
+
+input SaveOutcomeInput {
+	damage: SaveDamage!
+	conditions: [String!]! = []
+	ruling: String
+}
+
+"""
+A save settled later.
+"""
+type SaveResolution {
+	save: Save!
+	offers: [Offer!]!
+}
+
+enum SaveStatus {
+	ROLLED
+	"""
+	Its player rolls it (R7).
+	"""
+	AWAITING_ROLL
+	"""
+	No modifier on the sheet: a Game Master gives one.
+	"""
+	NEEDS_MODIFIER
+	"""
+	A condition fails it without a roll.
+	"""
+	AUTO_FAILED
+	"""
+	Its effect ended first.
+	"""
+	NOT_ROLLED
 }
 
 """
@@ -12279,6 +12669,10 @@ type WorldSystemCondition {
 	system's words, shown wherever it is in play.
 	"""
 	ruling: [WorldSystemConditionRuling!]!
+	"""
+	Spec 126 (R12): how much of it runs, with a Game Master's mark.
+	"""
+	rulesStatus: RulesStatus!
 }
 
 """

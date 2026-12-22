@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,\n                status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,\n                created_at, updated_at\n         FROM world_offers WHERE world_id = $1 AND status = $2\n         ORDER BY created_at, id",
+  "query": "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,\n                status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,\n                created_at, updated_at, rolled_amount, parts, save_id, effect_id,\n                condition_id, level\n         FROM world_offers WHERE save_id = $1 ORDER BY created_at, id",
   "describe": {
     "columns": [
       {
@@ -178,12 +178,77 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 16,
+        "name": "rolled_amount",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "rolled_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "parts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "parts"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "save_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "save_id"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "effect_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "effect_id"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "condition_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "condition_id"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "level"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -202,8 +267,14 @@
       false,
       false,
       false,
-      false
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
     ]
   },
-  "hash": "d773948c60bf764867261c0c2452b2ba3fca854e1bc8fa68520a0971e7c9fb88"
+  "hash": "40d9a36856aa34ea429b7ac02a3b1277e7a2ff53ea3fe6d1dc0ee9cb3f1a944e"
 }

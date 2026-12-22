@@ -618,6 +618,22 @@ pub async fn advance_turn_impl(
         crate::combat::budget::start_turn_pg(&mut conn, ordered[idx].id, user_id)
             .await
             .map_err(|e| format!("Failed to advance turn: {e}"))?;
+        // Spec 126 R9: the boundary crossed ends what runs out there, and
+        // the creature whose turn ends repeats its saves.
+        let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::from_rng(&mut rand::rng());
+        crate::combat::effects::turn_boundary_rounds_pg(
+            &mut conn,
+            systems_dir,
+            combat_id,
+            active_id,
+            round,
+            Some(ordered[idx].id),
+            if wrapped { round + 1 } else { round },
+            user_id,
+            &mut rng,
+        )
+        .await
+        .map_err(|e| e.message())?;
 
         touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
         let combat = combat_world_pg(&mut conn, combat_id).await?;

@@ -33,6 +33,9 @@ pub mod models;
 mod registration_tests;
 pub mod roll_facets;
 pub mod rules;
+#[cfg(test)]
+#[path = "rules_phrases_tests.rs"]
+mod rules_phrases_tests;
 pub mod sheet_import;
 pub mod srd;
 pub mod stat_blocks;

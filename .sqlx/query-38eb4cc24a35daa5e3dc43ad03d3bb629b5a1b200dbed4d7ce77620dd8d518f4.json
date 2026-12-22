@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM world_active_effects\n             WHERE combat_id = $1 AND status = 'active' AND ends_combatant_id = $2\n               AND ends_at = $3 AND ends_round <= $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "38eb4cc24a35daa5e3dc43ad03d3bb629b5a1b200dbed4d7ce77620dd8d518f4"
+}

@@ -194,6 +194,29 @@ pub async fn apply_pg(
     applied_by: Uuid,
     level: Option<u8>,
 ) -> Result<(), sqlx::Error> {
+    apply_from_pg(
+        conn,
+        systems_dir,
+        actor_id,
+        condition_id,
+        applied_by,
+        level,
+        "manual",
+    )
+    .await
+}
+
+/// [`apply_pg`] for any source: `manual`, or the id of the active effect
+/// that holds it (spec 126 R9), so the effect's ending lifts it.
+pub async fn apply_from_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    actor_id: Uuid,
+    condition_id: &str,
+    applied_by: Uuid,
+    level: Option<u8>,
+    source_key: &str,
+) -> Result<(), sqlx::Error> {
     let max = levels_of(conn, systems_dir, actor_id, condition_id)
         .await?
         .map(|levels| i16::from(levels.max.max(1)));
@@ -202,7 +225,7 @@ pub async fn apply_pg(
     let level = max.map(|max| level.map(|l| i16::from(l).clamp(1, max)));
     sqlx::query!(
         "INSERT INTO world_actor_conditions (actor_id, condition_id, applied_by, source_key, level)
-         VALUES ($1, $2, $3, 'manual', CASE WHEN $5::smallint IS NULL THEN NULL
+         VALUES ($1, $2, $3, $6, CASE WHEN $5::smallint IS NULL THEN NULL
                                             ELSE COALESCE($4::smallint, 1) END)
          ON CONFLICT (actor_id, condition_id, source_key) DO UPDATE
          SET level = CASE WHEN $5::smallint IS NULL THEN NULL
@@ -212,6 +235,7 @@ pub async fn apply_pg(
         applied_by,
         level.flatten(),
         max,
+        source_key,
     )
     .execute(&mut *conn)
     .await?;

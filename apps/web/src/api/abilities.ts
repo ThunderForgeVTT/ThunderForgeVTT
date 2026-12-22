@@ -31,6 +31,7 @@ const ABILITY_EFFECT_FIELDS = `
   target
   triggerKind
   sortOrder
+  damageType
 `;
 
 const WORLD_ABILITY_FIELDS = `

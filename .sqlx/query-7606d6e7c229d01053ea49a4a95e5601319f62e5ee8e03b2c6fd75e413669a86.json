@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(note, '') AS \"note!\" FROM world_rules_marks\n         WHERE world_id = $1 AND entry_kind = 'condition' AND entry_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "note!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7606d6e7c229d01053ea49a4a95e5601319f62e5ee8e03b2c6fd75e413669a86"
+}

@@ -14,6 +14,8 @@ export type ItemEffectRecord = {
   target: string;
   triggerKind: ItemEffectTrigger | null;
   sortOrder: number;
+  /** Spec 126: a damage effect's type; null when none is set. */
+  damageType?: string | null;
 };
 
 export type WorldItemRecord = {

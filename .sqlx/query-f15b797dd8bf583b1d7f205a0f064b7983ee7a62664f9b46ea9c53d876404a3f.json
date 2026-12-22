@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_offers (id, world_id, scene_id, attack_id, target_token_id,\n             target_linked, kind, amount, status, resolved_by, resolved_on_behalf, resolved_at,\n             created_by, updated_by, created_at, updated_at, rolled_amount, parts, save_id,\n             effect_id, condition_id, level)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,\n             $18, $19, $20, $21, $22)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Int4",
+        "Text",
+        "Uuid",
+        "Bool",
+        "Timestamp",
+        "Uuid",
+        "Uuid",
+        "Timestamp",
+        "Timestamp",
+        "Int4",
+        "Jsonb",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f15b797dd8bf583b1d7f205a0f064b7983ee7a62664f9b46ea9c53d876404a3f"
+}

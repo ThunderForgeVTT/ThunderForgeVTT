@@ -3,4 +3,10 @@
 
 pub(crate) mod attack;
 pub(crate) mod checks;
+pub mod coverage;
+pub mod marks;
 pub mod metrics;
+
+#[cfg(test)]
+#[path = "coverage_tests.rs"]
+mod coverage_tests;

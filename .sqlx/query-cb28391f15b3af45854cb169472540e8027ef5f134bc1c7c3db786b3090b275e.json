@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT players_roll_saves FROM worlds WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "players_roll_saves",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "players_roll_saves"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cb28391f15b3af45854cb169472540e8027ef5f134bc1c7c3db786b3090b275e"
+}

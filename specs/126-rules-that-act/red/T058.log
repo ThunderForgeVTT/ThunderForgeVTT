@@ -1,0 +1,10 @@
+# T058 red, 2026-12-22: make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- rules::coverage" (coverage, marks absent; their queries not in the offline cache)
+      1 error: could not compile `thunderforge-server` (lib test) due to 5 previous errors
+      1 error[E0432]: unresolved imports `crate::rules::coverage::CoverageRefusal`, `crate::rules::coverage::world_coverage_pg`
+      1 error[E0432]: unresolved imports `crate::rules::marks::MarkRefusal`, `crate::rules::marks::clear_mark_pg`, `crate::rules::marks::set_mark_pg`
+      3 error: `SQLX_OFFLINE=true` but there is no cached data for this query, run `cargo sqlx prepare` to update the query cache or unset `SQLX_OFFLINE`
+  --> crates/thunderforge-server/src/rules/coverage_tests.rs:36:13
+  --> crates/thunderforge-server/src/rules/coverage_tests.rs:48:13
+  --> crates/thunderforge-server/src/rules/coverage_tests.rs:66:13
+  --> crates/thunderforge-server/src/rules/coverage_tests.rs:11:30
+  --> crates/thunderforge-server/src/rules/coverage_tests.rs:12:27

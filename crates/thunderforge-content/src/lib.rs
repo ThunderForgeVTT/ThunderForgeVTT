@@ -27,6 +27,7 @@
 //!   heading in every book — measured, and the reason `confirmedBy` exists.
 
 pub mod anchored;
+pub mod phrases;
 pub mod prose;
 pub mod text;
 
@@ -36,6 +37,9 @@ pub use thunderforge_canvas_core::content_entry::{Entry, NameState, ReadValue, S
 #[cfg(test)]
 #[path = "anchored_tests.rs"]
 mod anchored_tests;
+#[cfg(test)]
+#[path = "phrases_tests.rs"]
+mod phrases_tests;
 #[cfg(test)]
 #[path = "prose_tests.rs"]
 mod prose_tests;

@@ -154,6 +154,27 @@ impl GraphQLWorld {
         .map_err(|_| async_graphql::Error::new("Failed to read the critical damage setting"))
     }
 
+    /// Spec 126 (R7): whether players roll their own characters' saves.
+    /// Off unless the Game Master switches it on.
+    async fn players_roll_saves(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<bool> {
+        let state = crate::graphql::app_state(ctx)?;
+        crate::auth::viewer::viewer_for(ctx, self.id).await?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        sqlx::query_scalar!(
+            "SELECT players_roll_saves FROM worlds WHERE id = $1",
+            self.id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map(|v| v.unwrap_or(false))
+        .map_err(|_| async_graphql::Error::new("Failed to read who rolls saves"))
+    }
+
     /// Spec 107 (FR-027): what this world lets assistants do. Members see
     /// what is allowed; who changed it last only those who run the world.
     async fn assistant_capabilities(

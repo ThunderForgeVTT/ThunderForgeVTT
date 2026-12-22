@@ -1,0 +1,8 @@
+# T056 red, 2026-12-22: cargo test -p thunderforge-rules --lib status (status::of, of_condition, coverage absent)
+      1 error: could not compile `thunderforge-rules` (lib test) due to 18 previous errors
+      1 error[E0422]: cannot find struct, variant or union type `RulesStatus` in this scope
+      2 error[E0422]: cannot find struct, variant or union type `Unexpressed` in this scope
+      1 error[E0423]: cannot find function `coverage` in this scope
+      3 error[E0425]: cannot find function `of_condition` in this scope
+     10 error[E0425]: cannot find function `of` in this scope
+      1 error[E0425]: cannot find type `Unexpressed` in this scope

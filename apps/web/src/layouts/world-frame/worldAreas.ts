@@ -21,6 +21,8 @@ export type WorldAreaId =
   | "books"
   | "abilities"
   | "brought"
+  // Spec 126 US4: how much of the world's rules run.
+  | "rules"
   | "settings"
   // Spec 123 US3: the world's links to the outside.
   | "connections"
@@ -159,6 +161,17 @@ export function worldAreas({
       group: "admin",
       description:
         "What players brought in on their sheets, waiting to be adopted into this world.",
+    },
+    isGm && {
+      id: "rules",
+      href: `${base}/rules`,
+      destination: `${base}/rules`,
+      label: "Rules coverage",
+      icon: "spells",
+      group: "admin",
+      navTestId: "world-nav-rules",
+      description:
+        "How much of this world's spells, monsters, items and conditions the table runs, and what needs a ruling.",
     },
     (isGm || playerAskedForSettings) && {
       id: "settings",

@@ -38,3 +38,9 @@ pub const OFFER_APPLIED: &str = "applied";
 /// `world_offers.kind`.
 pub const OFFER_DAMAGE: &str = "damage";
 pub const OFFER_HEALING: &str = "healing";
+/// Spec 126: put the creature under a condition.
+pub const OFFER_CONDITION: &str = "condition";
+/// Spec 126: lift an effect's hold on a condition.
+pub const OFFER_CONDITION_END: &str = "condition_end";
+/// Spec 126: end an active effect.
+pub const OFFER_EFFECT_END: &str = "effect_end";

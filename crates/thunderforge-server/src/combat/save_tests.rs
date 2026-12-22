@@ -33,7 +33,7 @@ pub(crate) fn spell(
             sqlx::query!(
                 "INSERT INTO world_abilities (origin, id, world_id, name, classification,
                      created_by, updated_by, rules)
-                 VALUES ('authored', $1, $2, $3, 'spell', $4, $4, $5)",
+                 VALUES ('Authored', $1, $2, $3, 'spell', $4, $4, $5)",
                 id,
                 world_id,
                 name,

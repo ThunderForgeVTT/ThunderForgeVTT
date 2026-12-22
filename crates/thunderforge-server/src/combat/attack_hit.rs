@@ -172,6 +172,12 @@ pub(crate) async fn settle_hit_pg(
             updated_by: user_id,
             created_at: now,
             updated_at: now,
+            rolled_amount: None,
+            parts: None,
+            save_id: None,
+            effect_id: None,
+            condition_id: None,
+            level: None,
         },
     )
     .await?;
@@ -195,6 +201,17 @@ pub(crate) async fn settle_hit_pg(
             )
             .await
             .map_err(FightRefusal::Invalid)?;
+            // Spec 126 R9: damage tests a concentrating creature.
+            let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::from_rng(&mut rand::rng());
+            crate::combat::effects::after_damage_pg(
+                &mut savepoint,
+                systems_dir,
+                target,
+                amount,
+                user_id,
+                &mut rng,
+            )
+            .await?;
             sqlx::query!(
                 "UPDATE world_offers SET status = $2, resolved_at = $3 WHERE id = $1",
                 offer_id,
@@ -245,4 +262,18 @@ async fn target_system_pg(
     .await?
     .flatten();
     Ok(actor_system.or_else(|| world_system.map(str::to_string)))
+}
+
+/// Whether `target`'s system declares hit points (M1): a pack without them
+/// shows the number and offers nothing. Spec 126's saves ask too.
+pub(crate) async fn declares_hit_points_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_system: Option<&str>,
+    target: Uuid,
+) -> Result<bool, FightRefusal> {
+    let target_system = target_system_pg(&mut *conn, world_system, target).await?;
+    Ok(target_system
+        .as_deref()
+        .is_some_and(|id| combat_for_system(systems_dir, id).hit_points.is_some()))
 }

@@ -9349,7 +9349,9 @@ dependencies = [
 name = "thunderforge-content"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "thunderforge-canvas-core",
+ "thunderforge-rules",
 ]
 
 [[package]]
@@ -9759,6 +9761,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thunderforge-canvas-core",
+ "thunderforge-content",
  "thunderforge-dice",
  "thunderforge-pdf",
  "thunderforge-rules",

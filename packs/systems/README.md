@@ -550,6 +550,7 @@ promise nobody keeps, and the place to find that out is before it ships.
 | `conditions`                         | The host: the states a character may be in, and the marker the board draws.        |
 | `rewards`                            | The host: the currencies and advancement a Game Master may grant.                  |
 | `damageTypes`                        | Your own validators, which check a resistance names one (5e's do).                 |
+| `rulesPhrases`                       | The host's rules reader (spec 126): rule-text sentences it turns into saves and traits. |
 | `sheetImport`                        | The host's sheet import: where a read value lands. Your `sheet_import` refines it. |
 | `wishPoints`                         | Genie's rules.                                                                     |
 | `startingSkills`                     | Roll for Shoes' crate.                                                             |

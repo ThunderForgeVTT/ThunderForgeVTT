@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.world_id, e.scene_id, e.caster_token_id\n         FROM world_active_effects e\n         WHERE e.caster_actor_id = $1 AND e.status = 'active' AND e.concentration\n           AND NOT EXISTS (SELECT 1 FROM world_offers o\n                           WHERE o.effect_id = e.id AND o.kind = 'effect_end'\n                             AND o.status = 'pending')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "caster_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "caster_token_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "ffe4769529ec90b126227c75775b7e51118babaa416519754c7ae0dc44b47056"
+}

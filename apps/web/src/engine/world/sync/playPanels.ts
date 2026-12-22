@@ -46,6 +46,15 @@ export interface PlayPanelEventHandlers {
   onAttackMade?: (attackId: string | undefined) => void;
   /** Spec 046: an offer changed — re-read `pendingOffers(worldId)`. */
   onOfferChanged?: (offerId: string | undefined) => void;
+  /** Spec 126: a save was recorded or rolled — re-read `sceneSaves`. */
+  onSaveMade?: (saveId: string | undefined) => void;
+  /** Spec 126: an effect started or ended — re-read `sceneEffects`. */
+  onEffectChanged?: (effectId: string | undefined) => void;
+  /** Spec 126: a GM marked or unmarked an entry — re-read its status. */
+  onRulesMarkChanged?: (
+    entryKind: string | undefined,
+    entryId: string | undefined,
+  ) => void;
   /** Spec 081: a roll was made or revealed — read `worldRoll(rollId)`. */
   onRoll?: (rollId: string | undefined) => void;
 }
@@ -81,6 +90,24 @@ export function applyPlayPanelWorldEvent(
 
   if (eventCode === OFFER_CHANGED_EVENT_CODE) {
     handlers.onOfferChanged?.(payload?.offerId as string | undefined);
+    return;
+  }
+
+  if (eventCode === SAVE_MADE_EVENT_CODE) {
+    handlers.onSaveMade?.(payload?.saveId as string | undefined);
+    return;
+  }
+
+  if (eventCode === EFFECT_CHANGED_EVENT_CODE) {
+    handlers.onEffectChanged?.(payload?.effectId as string | undefined);
+    return;
+  }
+
+  if (eventCode === RULES_MARK_CHANGED_EVENT_CODE) {
+    handlers.onRulesMarkChanged?.(
+      payload?.entryKind as string | undefined,
+      payload?.entryId as string | undefined,
+    );
     return;
   }
 

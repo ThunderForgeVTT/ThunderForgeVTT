@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.id, e.kind, e.rules,\n                  (COALESCE(btrim(e.prose_text), '') <> '' OR e.field_values <> '{}'::jsonb)\n                      AS \"has_text!\"\n           FROM compendium_entries e\n           JOIN world_books wb ON wb.compendium_id = e.compendium_id\n           WHERE wb.world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "rules",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "rules"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "has_text!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "5e0f321561c381c946920e6e357378fbe957ebdd9e6a5f8d11117b462e3cd741"
+}

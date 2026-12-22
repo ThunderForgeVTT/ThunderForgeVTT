@@ -673,6 +673,28 @@ fn attack(row: &Value, spell_range: Option<&str>) -> Value {
         "range_long": ranges.map(|r| r.1),
         "save_ability": row.get("save_ability").and_then(Value::as_str).and_then(ability_name),
         "save_dc": row.get("save_dc"),
+        "rules": save_rules(
+            row.get("save_ability").and_then(Value::as_str).and_then(ability_name),
+            row.get("save_dc"),
+        ),
+    })
+}
+
+/// Spec 126 T045 (R8): a printed save as rules the world runs — its ability
+/// and fixed DC. What a failure or a success does is the spell's text, left
+/// as a ruling until that text is read for more (the coverage phrases).
+fn save_rules(ability: Option<&str>, dc: Option<&Value>) -> Value {
+    let (Some(ability), Some(dc)) = (ability, dc.and_then(Value::as_i64)) else {
+        return Value::Null;
+    };
+    let ruling = "As the spell's text says";
+    json!({
+        "save": {
+            "ability": ability,
+            "dc": { "fixed": dc },
+            "onFail": { "damage": "none", "ruling": ruling },
+            "onSuccess": { "damage": "none", "ruling": ruling },
+        }
     })
 }
 
@@ -689,14 +711,16 @@ fn spell_saves(plan: &mut ImportPlan) {
         if save_dc.is_none() && to_hit.is_none() {
             continue;
         }
+        let save_ability = change
+            .fields
+            .get("save_ability")
+            .and_then(Value::as_str)
+            .and_then(ability_name);
         change.link.attack = Some(json!({
             "to_hit": to_hit,
             "save_dc": save_dc,
-            "save_ability": change
-                .fields
-                .get("save_ability")
-                .and_then(Value::as_str)
-                .and_then(ability_name),
+            "save_ability": save_ability,
+            "rules": save_rules(save_ability, save_dc),
             "effects": [],
         }));
     }

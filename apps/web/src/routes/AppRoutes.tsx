@@ -36,6 +36,7 @@ const NpcsPage = lazy(pageLoaders.npcsDestination);
 const ItemsPage = lazy(pageLoaders.itemsDestination);
 const AbilitiesPage = lazy(pageLoaders.abilitiesDestination);
 const BooksPage = lazy(pageLoaders.booksDestination);
+const RulesCoveragePage = lazy(pageLoaders.rulesCoverage);
 const ObjectivesPage = lazy(pageLoaders.objectives);
 const ObjectiveDetailPage = lazy(pageLoaders.objectiveDetail);
 const ObjectiveLogPage = lazy(pageLoaders.objectiveLog);
@@ -604,6 +605,14 @@ export default function AppRoutes({
           <Route
             path="books"
             element={renderFramePage(<BooksPage />, "Loading books")}
+          />
+          {/* Spec 126 US4: how much of the world's rules run. */}
+          <Route
+            path="rules"
+            element={renderFramePage(
+              <RulesCoveragePage />,
+              "Loading the rules coverage",
+            )}
           />
           {/* Spec 105 US2: the lore's own page. */}
           <Route

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_active_effects (id, world_id, scene_id, caster_token_id,\n             caster_actor_id, ability_id, item_id, name, concentration, combat_id, ends_round,\n             ends_combatant_id, ends_at, ends_wall_clock, repeat, status, created_by, updated_by,\n             created_at, updated_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'active',\n             $16, $16, $17, $17)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Uuid",
+        "Int4",
+        "Uuid",
+        "Text",
+        "Timestamp",
+        "Jsonb",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d4dccdc769f551197446d436a8531e1551194a9acc17a664be62b660bb3818fc"
+}

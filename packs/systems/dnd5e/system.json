@@ -1361,7 +1361,10 @@
         { "key": "armorClass", "label": "Armor Class", "as": "integer" },
         { "key": "hitPoints", "label": "Hit Points", "as": "integer" },
         { "key": "speed", "label": "Speed", "as": "text" },
-        { "key": "challenge", "label": "Challenge", "as": "text" }
+        { "key": "challenge", "label": "Challenge", "as": "text" },
+        { "key": "resistances", "label": "Resistances", "as": "text" },
+        { "key": "vulnerabilities", "label": "Vulnerabilities", "as": "text" },
+        { "key": "immunities", "label": "Immunities", "as": "text" }
       ]
     },
     {
@@ -1527,6 +1530,30 @@
     "legendary": {
       "slot": "traitData",
       "field": "legendary_actions"
+    },
+    "saves": {
+      "checks": {
+        "strength": "saveStrength",
+        "dexterity": "saveDexterity",
+        "constitution": "saveConstitution",
+        "intelligence": "saveIntelligence",
+        "wisdom": "saveWisdom",
+        "charisma": "saveCharisma"
+      },
+      "dcFrom": "spell_data.spell_save_dc",
+      "modifiersFrom": "proficiency_data.saving_throw_modifiers",
+      "concentration": {
+        "ability": "constitution",
+        "dc": { "base": 10, "halfDamage": true, "max": 30 }
+      }
+    },
+    "damageTraits": {
+      "resistances": "trait_data.resistances",
+      "vulnerabilities": "trait_data.vulnerabilities",
+      "immunities": "trait_data.immunities",
+      "conditionImmunities": "trait_data.condition_immunities",
+      "rounding": "down",
+      "order": ["half_on_success", "resistance", "vulnerability"]
     }
   },
   "abilityVocabulary": {
@@ -1630,6 +1657,32 @@
       "id": "thunder",
       "label": "Thunder"
     }
+  ],
+  "rulesPhrases": [
+    { "id": "save-takes-half", "kind": "spell", "template": "{area} makes a {ability} saving throw, taking {dice} {damageType} damage on a failed save or half as much damage on a successful one", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "damage": "full" }, "onSuccess": { "damage": "half" } } } },
+    { "id": "save-must-takes-half", "kind": "spell", "template": "{area} must make a {ability} saving throw, taking {dice} {damageType} damage on a failed save or half as much damage on a successful one", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "damage": "full" }, "onSuccess": { "damage": "half" } } } },
+    { "id": "save-against-dc-takes-half", "kind": "spell", "template": "{area} must make a {ability} saving throw against your spell save dc, taking {dice} {damageType} damage on a failed save or half as much damage on a successful one", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "damage": "full" }, "onSuccess": { "damage": "half" } } } },
+    { "id": "save-makes", "kind": "spell", "template": "{area} makes a {ability} saving throw", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" } } } },
+    { "id": "save-must-make", "kind": "spell", "template": "{area} must make a {ability} saving throw", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" } } } },
+    { "id": "save-or-condition", "kind": "spell", "template": "{area} must succeed on a {ability} saving throw or have the {condition} condition {area}", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "conditions": ["{condition}"] } } } },
+    { "id": "save-or-condition-plain", "kind": "spell", "template": "{area} must succeed on a {ability} saving throw or have the {condition} condition", "yields": { "save": { "ability": "{ability}", "dc": { "from": "caster" }, "onFail": { "conditions": ["{condition}"] } } } },
+    { "id": "fail-damage", "kind": "spell", "template": "on a failed save, {area} takes {dice} {damageType} damage", "yields": { "save": { "onFail": { "damage": "full" } } } },
+    { "id": "half-on-success", "kind": "spell", "template": "on a successful save, {area} takes half as much damage only", "yields": { "save": { "onSuccess": { "damage": "half" } } } },
+    { "id": "half-on-success-plain", "kind": "spell", "template": "on a successful save, {area} takes half as much damage", "yields": { "save": { "onSuccess": { "damage": "half" } } } },
+    { "id": "fail-condition", "kind": "spell", "template": "on a failed save, {area} has the {condition} condition {area}", "yields": { "save": { "onFail": { "conditions": ["{condition}"] } } } },
+    { "id": "fail-condition-plain", "kind": "spell", "template": "on a failed save, {area} has the {condition} condition", "yields": { "save": { "onFail": { "conditions": ["{condition}"] } } } },
+    { "id": "repeat-end-spell", "kind": "spell", "template": "at the end of each of its turns, {area} repeats the save, ending the spell on itself on a success", "yields": { "repeat": { "at": "end_of_turn", "ends": "condition" } } },
+    { "id": "repeat-end-effect", "kind": "spell", "template": "at the end of each of its turns, {area} repeats the save, ending the effect on itself on a success", "yields": { "repeat": { "at": "end_of_turn", "ends": "condition" } } },
+    { "id": "concentration-minute", "kind": "spell", "template": "concentration, up to {n} minute", "yields": { "concentration": true, "duration": { "minutes": "{n}" } } },
+    { "id": "concentration-minutes", "kind": "spell", "template": "concentration, up to {n} minutes", "yields": { "concentration": true, "duration": { "minutes": "{n}" } } },
+    { "id": "concentration-hour", "kind": "spell", "template": "concentration, up to {n} hour", "yields": { "concentration": true } },
+    { "id": "concentration-hours", "kind": "spell", "template": "concentration, up to {n} hours", "yields": { "concentration": true } },
+    { "id": "concentration-round", "kind": "spell", "template": "concentration, up to {n} round", "yields": { "concentration": true, "duration": { "rounds": "{n}" } } },
+    { "id": "duration-minute", "kind": "spell", "template": "{n} minute", "yields": { "duration": { "minutes": "{n}" } } },
+    { "id": "duration-minutes", "kind": "spell", "template": "{n} minutes", "yields": { "duration": { "minutes": "{n}" } } },
+    { "id": "duration-round", "kind": "spell", "template": "{n} round", "yields": { "duration": { "rounds": "{n}" } } },
+    { "id": "difficult-terrain", "kind": "spell", "template": "{area} difficult terrain{area}", "yields": { "missingKind": "difficult_terrain" } },
+    { "id": "pushed", "kind": "spell", "template": "{area} pushed {n} feet {area}", "yields": { "missingKind": "forced_movement" } }
   ],
   "conditions": [
     {

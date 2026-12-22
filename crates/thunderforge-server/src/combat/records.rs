@@ -60,6 +60,18 @@ pub struct OfferRecord {
     pub updated_by: Uuid,
     pub created_at: chrono::NaiveDateTime,
     pub updated_at: chrono::NaiveDateTime,
+    /// Spec 126: damage before a save's outcome halved it (R6).
+    pub rolled_amount: Option<i32>,
+    /// Spec 126 R10: `[{ type, rolled, applied, reasons }]`; for an
+    /// `effect_end` offer, `{ reason }`.
+    pub parts: Option<serde_json::Value>,
+    /// Spec 126: the save it came from.
+    pub save_id: Option<Uuid>,
+    /// Spec 126: the effect it belongs to.
+    pub effect_id: Option<Uuid>,
+    /// Spec 126: a `condition` or `condition_end` offer's condition.
+    pub condition_id: Option<String>,
+    pub level: Option<i16>,
 }
 
 /// Write an attack row.
@@ -114,8 +126,10 @@ pub async fn insert_offer_pg(
     sqlx::query!(
         "INSERT INTO world_offers (id, world_id, scene_id, attack_id, target_token_id,
              target_linked, kind, amount, status, resolved_by, resolved_on_behalf, resolved_at,
-             created_by, updated_by, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+             created_by, updated_by, created_at, updated_at, rolled_amount, parts, save_id,
+             effect_id, condition_id, level)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+             $18, $19, $20, $21, $22)",
         r.id,
         r.world_id,
         r.scene_id,
@@ -132,6 +146,12 @@ pub async fn insert_offer_pg(
         r.updated_by,
         r.created_at,
         r.updated_at,
+        r.rolled_amount,
+        r.parts,
+        r.save_id,
+        r.effect_id,
+        r.condition_id,
+        r.level,
     )
     .execute(&mut *conn)
     .await
@@ -166,10 +186,29 @@ pub async fn offer_pg(
         OfferRecord,
         "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
                 status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
-                created_at, updated_at
+                created_at, updated_at, rolled_amount, parts, save_id, effect_id,
+                condition_id, level
          FROM world_offers WHERE id = $1",
         id,
     )
     .fetch_optional(&mut *conn)
+    .await
+}
+
+/// The offers a save made, oldest first (spec 126).
+pub async fn offers_of_save_pg(
+    conn: &mut sqlx::PgConnection,
+    save_id: Uuid,
+) -> Result<Vec<OfferRecord>, sqlx::Error> {
+    sqlx::query_as!(
+        OfferRecord,
+        "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
+                status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
+                created_at, updated_at, rolled_amount, parts, save_id, effect_id,
+                condition_id, level
+         FROM world_offers WHERE save_id = $1 ORDER BY created_at, id",
+        save_id,
+    )
+    .fetch_all(&mut *conn)
     .await
 }

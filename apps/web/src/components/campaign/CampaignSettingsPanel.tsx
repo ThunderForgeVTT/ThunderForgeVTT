@@ -6,6 +6,10 @@ import {
   updateWorldAutoApplyNpcDamage,
   updateWorldCriticalDamage,
 } from "@/api/attacks";
+import {
+  getWorldPlayersRollSaves,
+  updateWorldPlayersRollSaves,
+} from "@/api/saves";
 import { Link } from "react-router-dom";
 import {
   getWorld,
@@ -39,6 +43,8 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
     useState<CriticalDamageSetting | null>(null);
   const [isUpdatingCritical, setIsUpdatingCritical] = useState(false);
   const [isUpdatingActorArt, setIsUpdatingActorArt] = useState(false);
+  const [playersRollSaves, setPlayersRollSaves] = useState(false);
+  const [isUpdatingRollSaves, setIsUpdatingRollSaves] = useState(false);
 
   useEffect(() => {
     void getWorld(worldId).then((world) => {
@@ -48,6 +54,10 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
         setAllowPlayerActorArt(world.allowPlayerActorArt);
       }
     });
+    // Spec 126 (R7): off unless the Game Master switches it on.
+    void getWorldPlayersRollSaves(worldId)
+      .then(setPlayersRollSaves)
+      .catch(() => setPlayersRollSaves(false));
     // Spec 126 (O1): null when the world's system declares no criticals.
     void getWorldCriticalDamage(worldId)
       .then(setCriticalDamage)
@@ -92,6 +102,19 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
       setError(err instanceof Error ? err.message : "Failed to update setting");
     } finally {
       setIsUpdatingAutoApply(false);
+    }
+  };
+
+  /** Spec 126 (R7): players roll their own characters' saves. */
+  const handleTogglePlayersRollSaves = async (enabled: boolean) => {
+    setIsUpdatingRollSaves(true);
+    setError(null);
+    try {
+      setPlayersRollSaves(await updateWorldPlayersRollSaves(worldId, enabled));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update setting");
+    } finally {
+      setIsUpdatingRollSaves(false);
     }
   };
 
@@ -208,6 +231,21 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
               onChange={(e) => void handleToggleAutoApply(e.target.checked)}
             />
             Apply damage to my NPCs automatically
+          </label>
+          <label
+            className="flex items-center gap-2 text-sm"
+            data-testid="players-roll-saves-toggle"
+          >
+            <input
+              type="checkbox"
+              checked={playersRollSaves}
+              disabled={isUpdatingRollSaves}
+              onChange={(e) =>
+                void handleTogglePlayersRollSaves(e.target.checked)
+              }
+            />
+            Players roll their own characters&apos; saves (otherwise the server
+            rolls them, as it does attacks)
           </label>
         </div>
 

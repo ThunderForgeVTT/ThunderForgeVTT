@@ -37,6 +37,9 @@ use crate::world_events::EVENT_CODE_OFFER_CHANGED;
 /// C6's sentence.
 pub const ALREADY_RESOLVED: &str = "That offer has already been resolved";
 
+/// A condition offered to a marker with no sheet.
+pub const NO_ACTOR: &str = "That creature has no sheet to hold a condition";
+
 /// The relink rule's sentence.
 pub const RELINKED_SINCE: &str = "That creature was relinked after this offer was made, so its hit points are a different record now. Decline the offer, and change its hit points by hand if the hit should stand.";
 
@@ -48,7 +51,8 @@ async fn offer_for_update_pg(
         OfferRecord,
         "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
                 status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
-                created_at, updated_at
+                created_at, updated_at, rolled_amount, parts, save_id, effect_id,
+                condition_id, level
          FROM world_offers WHERE id = $1 LIMIT 1 FOR UPDATE",
         offer_id,
     )
@@ -118,24 +122,10 @@ pub async fn resolve_offer_pg(
         )
         .fetch_one(&mut *tx)
         .await?;
-        if linked_now != offer.target_linked {
+        if linked_now != offer.target_linked && is_hit_points(&offer.kind) {
             return Err(FightRefusal::Invalid(RELINKED_SINCE.to_string()));
         }
-        let kind = if offer.kind == OFFER_HEALING {
-            HitPointChangeKind::Healing
-        } else {
-            HitPointChangeKind::Damage
-        };
-        crate::combat::hit_points::apply_hit_point_change_pg(
-            &mut tx,
-            systems_dir,
-            offer.target_token_id,
-            kind,
-            offer.amount,
-            user_id,
-        )
-        .await
-        .map_err(FightRefusal::Invalid)?;
+        apply_offer_pg(&mut tx, systems_dir, &offer, user_id).await?;
         OFFER_TAKEN
     } else {
         OFFER_DECLINED
@@ -150,7 +140,8 @@ pub async fn resolve_offer_pg(
          WHERE id = $1
          RETURNING id, world_id, scene_id, attack_id, target_token_id, target_linked, kind,
                    amount, status, resolved_by, resolved_on_behalf, resolved_at, created_by,
-                   updated_by, created_at, updated_at",
+                   updated_by, created_at, updated_at, rolled_amount, parts, save_id, effect_id,
+                   condition_id, level",
         offer_id,
         status,
         user_id,
@@ -169,7 +160,144 @@ pub async fn resolve_offer_pg(
     )
     .await;
     tx.commit().await?;
+    crate::rules::metrics::offer(&updated.kind, status);
     Ok(updated)
+}
+
+fn is_hit_points(kind: &str) -> bool {
+    kind == OFFER_DAMAGE || kind == OFFER_HEALING
+}
+
+/// What taking an offer does, in the caller's transaction (spec 046 and
+/// 126): damage or healing changes hit points (and damage tests a
+/// concentrating creature, R9); a condition is put on the creature, keyed to
+/// the effect it came from; a condition's ending lifts that effect's hold;
+/// an effect's ending ends it.
+pub async fn apply_offer_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    offer: &OfferRecord,
+    user_id: Uuid,
+) -> Result<(), FightRefusal> {
+    match offer.kind.as_str() {
+        OFFER_DAMAGE | OFFER_HEALING => {
+            let kind = if offer.kind == OFFER_HEALING {
+                HitPointChangeKind::Healing
+            } else {
+                HitPointChangeKind::Damage
+            };
+            crate::combat::hit_points::apply_hit_point_change_pg(
+                &mut *conn,
+                systems_dir,
+                offer.target_token_id,
+                kind,
+                offer.amount,
+                user_id,
+            )
+            .await
+            .map_err(FightRefusal::Invalid)?;
+            if offer.kind == OFFER_DAMAGE {
+                // The same RNG `rollDice` uses (ADR-044).
+                let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::from_rng(&mut rand::rng());
+                // Boxed: a concentration save settles through offers too.
+                Box::pin(crate::combat::effects::after_damage_pg(
+                    &mut *conn,
+                    systems_dir,
+                    offer.target_token_id,
+                    offer.amount,
+                    user_id,
+                    &mut rng,
+                ))
+                .await?;
+            }
+        }
+        OFFER_CONDITION => {
+            let Some(actor) = sqlx::query_scalar!(
+                "SELECT actor_id FROM tokens WHERE token_id = $1",
+                offer.target_token_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten() else {
+                return Err(FightRefusal::Invalid(NO_ACTOR.to_string()));
+            };
+            let condition = offer.condition_id.as_deref().unwrap_or_default();
+            let source = offer
+                .effect_id
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "manual".to_string());
+            crate::actor_conditions::apply_from_pg(
+                &mut *conn,
+                systems_dir,
+                actor,
+                condition,
+                user_id,
+                offer.level.and_then(|l| u8::try_from(l).ok()),
+                &source,
+            )
+            .await?;
+            crate::actor_conditions::announce_changed_pg(
+                &mut *conn,
+                offer.world_id,
+                actor,
+                user_id,
+            )
+            .await;
+            crate::combat::effects::after_condition_pg(&mut *conn, systems_dir, actor, user_id)
+                .await?;
+        }
+        OFFER_CONDITION_END => {
+            let Some(actor) = sqlx::query_scalar!(
+                "SELECT actor_id FROM tokens WHERE token_id = $1",
+                offer.target_token_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .flatten() else {
+                return Ok(());
+            };
+            let source = offer
+                .effect_id
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "manual".to_string());
+            sqlx::query!(
+                "DELETE FROM world_actor_conditions
+                 WHERE actor_id = $1 AND condition_id = $2 AND source_key = $3",
+                actor,
+                offer.condition_id.as_deref().unwrap_or_default(),
+                source,
+            )
+            .execute(&mut *conn)
+            .await?;
+            crate::actor_conditions::announce_changed_pg(
+                &mut *conn,
+                offer.world_id,
+                actor,
+                user_id,
+            )
+            .await;
+        }
+        OFFER_EFFECT_END => {
+            let Some(effect) = offer.effect_id else {
+                return Ok(());
+            };
+            let reason = offer
+                .parts
+                .as_ref()
+                .and_then(|p| p.get("reason"))
+                .and_then(|r| r.as_str())
+                .unwrap_or(crate::combat::effects::ENDED_CONCENTRATION_LOST)
+                .to_string();
+            match crate::combat::effects::end_effect_pg(&mut *conn, effect, &reason, user_id).await
+            {
+                // Ended some other way meanwhile: taking it changes nothing.
+                Ok(_) | Err(FightRefusal::Invalid(_)) => {}
+                Err(other) => return Err(other),
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// Whether `user_id` may resolve this offer: a controller of its token, or a
@@ -215,7 +343,8 @@ pub async fn pending_offers_pg(
         OfferRecord,
         "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
                 status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
-                created_at, updated_at
+                created_at, updated_at, rolled_amount, parts, save_id, effect_id,
+                condition_id, level
          FROM world_offers WHERE world_id = $1 AND status = $2
          ORDER BY created_at, id",
         world_id,

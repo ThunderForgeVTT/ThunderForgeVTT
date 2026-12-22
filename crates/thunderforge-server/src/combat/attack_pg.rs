@@ -126,7 +126,7 @@ pub async fn defence_of_pg(
 
 /// Write one roll record, answering its id (the sqlx insert of
 /// `NewRollRecord`, as `graphql::mutations_roll` writes it).
-async fn insert_roll_record_pg(
+pub(crate) async fn insert_roll_record_pg(
     conn: &mut sqlx::PgConnection,
     record: &NewRollRecord,
 ) -> Result<Uuid, sqlx::Error> {

@@ -32,6 +32,8 @@ import { LookAtButton } from "./LookAtButton";
 import { readFollowTheTurn, writeFollowTheTurn } from "./followTheTurn";
 import { FOLLOW_SURROUND_CELLS, lookAtToken, mayLookAt } from "@/engine/lookAt";
 
+import { ActiveEffects } from "./ActiveEffects";
+import { SaveFlow } from "./SaveFlow/SaveFlow";
 export interface CombatPanelProps {
   worldId: string;
   /** The world store, holding the scene's tokens. */
@@ -76,6 +78,7 @@ export function CombatPanel({
   const [lairLabel, setLairLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [callingSave, setCallingSave] = useState(false);
   const selectedTokenIds = useSelectedTokenIds();
 
   const refresh = useCallback(() => {
@@ -312,6 +315,28 @@ export function CombatPanel({
 
   return (
     <div className="grid gap-3" data-testid="combat-panel">
+      <ActiveEffects worldId={worldId} sceneId={sceneId} />
+      {isGm && sceneId ? (
+        callingSave ? (
+          <SaveFlow
+            worldId={worldId}
+            sceneId={sceneId}
+            tokens={sceneTokens}
+            isGm
+            onClose={() => setCallingSave(false)}
+          />
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => setCallingSave(true)}
+            data-testid="combat-call-for-save"
+          >
+            Call for a save
+          </Button>
+        )
+      ) : null}
       <div className="flex items-center justify-between gap-2">
         {combat.roundLabel ? (
           <span

@@ -218,7 +218,9 @@ pub use pg::{
     defence_of_pg, make_attack_from_pg, make_attack_pg, preview_attack_pg, scene_of_attack_pg,
     token_label_pg,
 };
-pub(crate) use pg::{record_attack_pg, roll_and_record_pg, targets_on_scene_pg};
+pub(crate) use pg::{
+    insert_roll_record_pg, record_attack_pg, roll_and_record_pg, targets_on_scene_pg,
+};
 
 #[cfg(test)]
 #[path = "attack_tests.rs"]

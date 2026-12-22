@@ -33,6 +33,8 @@ const loaders = {
   abilitiesDestination: () =>
     import("@/pages/world/destinations/AbilitiesPage"),
   booksDestination: () => import("@/pages/world/destinations/BooksPage"),
+  // Spec 126 US4: the world's rules coverage, Game Masters only.
+  rulesCoverage: () => import("@/pages/world/rules/RulesCoveragePage"),
   objectives: () => import("@/pages/world/objectives/ObjectivesPage"),
   objectiveDetail: () => import("@/pages/world/objectives/ObjectiveDetailPage"),
   objectiveLog: () => import("@/pages/world/objectives/ObjectiveLogPage"),

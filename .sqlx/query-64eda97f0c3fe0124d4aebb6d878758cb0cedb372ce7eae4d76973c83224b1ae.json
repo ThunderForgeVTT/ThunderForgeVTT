@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_conditions (actor_id, condition_id, applied_by, source_key, level)\n         VALUES ($1, $2, $3, $6, CASE WHEN $5::smallint IS NULL THEN NULL\n                                            ELSE COALESCE($4::smallint, 1) END)\n         ON CONFLICT (actor_id, condition_id, source_key) DO UPDATE\n         SET level = CASE WHEN $5::smallint IS NULL THEN NULL\n                          ELSE COALESCE($4::smallint, LEAST(COALESCE(world_actor_conditions.level, 0) + 1, $5)) END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Int2",
+        "Int2",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64eda97f0c3fe0124d4aebb6d878758cb0cedb372ce7eae4d76973c83224b1ae"
+}

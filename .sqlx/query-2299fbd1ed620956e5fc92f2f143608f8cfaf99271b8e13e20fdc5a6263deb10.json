@@ -1,0 +1,313 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_saves SET roll_id = $2, total = $3, status = $4, outcome = $5,\n                 reasons = $6, reminders = $7, ruling = $8, updated_by = $9, updated_at = $10\n             WHERE id = $1\n             RETURNING id, world_id, scene_id, action_id, effect_id, cause, target_token_id,\n                 ability, dc, roll_id, total, status, outcome,\n                 reasons AS \"reasons: Vec<Option<String>>\", visibility, created_by, updated_by,\n                 created_at, updated_at, source_name, ruling,\n                 reminders AS \"reminders: Vec<Option<String>>\", decl, damage_rolled",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "action_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "action_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "effect_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "effect_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "cause",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "cause"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "target_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "target_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "ability",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "ability"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "dc",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "dc"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "roll_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "roll_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "total"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "reasons: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "reasons"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "visibility",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "source_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "source_name"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "ruling",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "ruling"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "reminders: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "reminders"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "decl",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "decl"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "damage_rolled",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "damage_rolled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "2299fbd1ed620956e5fc92f2f143608f8cfaf99271b8e13e20fdc5a6263deb10"
+}

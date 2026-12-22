@@ -44,7 +44,10 @@ fn eight_targets_with_damage_and_a_condition_take_under_a_second() {
     )
     .expect("called");
     let took = started.elapsed();
-    println!("callForSave, 8 targets with damage and a condition: {took:?}");
+    #[allow(clippy::print_stdout)] // the measured time is what T051 records
+    {
+        println!("callForSave, 8 targets with damage and a condition: {took:?}");
+    }
     assert_eq!(action.saves.len(), 8);
     assert_eq!(action.offers.len(), 16, "damage and prone for each");
     assert!(took < std::time::Duration::from_secs(1), "SC-006: {took:?}");

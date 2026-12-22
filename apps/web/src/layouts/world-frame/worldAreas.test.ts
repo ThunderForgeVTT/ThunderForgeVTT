@@ -30,11 +30,13 @@ describe("worldAreas", () => {
       "books",
       "abilities",
       "brought",
+      "rules",
       "settings",
       "connections",
     ]);
     expect(areas.filter((a) => a.group === "admin").map((a) => a.id)).toEqual([
       "brought",
+      "rules",
       "settings",
       "connections",
     ]);

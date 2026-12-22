@@ -3,6 +3,7 @@ import { addItemEffect, removeItemEffect, updateItemEffect } from "@/api/items";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
+import { DamageTypeField } from "@/pages/world/ability/DamageTypeField";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type {
   ItemEffectRecord,
@@ -188,6 +189,13 @@ export function ItemEffectEditor({
               >
                 Remove
               </Button>
+              {effect.effectType === "DAMAGE" ? (
+                <DamageTypeField
+                  kind="item"
+                  effectId={effect.id}
+                  initial={effect.damageType}
+                />
+              ) : null}
             </div>
           ))}
         </div>

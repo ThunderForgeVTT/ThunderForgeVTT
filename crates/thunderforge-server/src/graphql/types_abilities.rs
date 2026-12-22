@@ -89,6 +89,7 @@ impl AbilityEffectTrigger {
 /// One authored effect on an ability. Inert data (FR-019) — nothing in this
 /// spec resolves, rolls, or applies it.
 #[derive(SimpleObject, Debug, Clone)]
+#[graphql(complex)]
 pub struct GraphQLAbilityEffect {
     pub id: uuid::Uuid,
     pub ability_id: uuid::Uuid,
@@ -230,6 +231,55 @@ impl GraphQLAbility {
 
 #[async_graphql::ComplexObject]
 impl GraphQLAbility {
+    /// Spec 126 (R12): how much of it the engine runs, what it leaves to the
+    /// table, and whether a Game Master marked it.
+    async fn rules_status(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<crate::graphql::rules::GraphQLRulesStatus> {
+        let state = crate::graphql::app_state(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        let rules = sqlx::query_scalar!("SELECT rules FROM world_abilities WHERE id = $1", self.id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to read the rules"))?
+            .flatten();
+        let has_text = self
+            .description
+            .as_deref()
+            .is_some_and(|d| !d.trim().is_empty());
+        let status = crate::rules::coverage::entry_status_pg(
+            &mut conn,
+            &state.directories.systems_dir,
+            self.world_id,
+            "ability",
+            self.id,
+            rules.as_ref(),
+            has_text,
+        )
+        .await
+        .map_err(|_| async_graphql::Error::new("Failed to read the rules status"))?;
+        Ok(crate::graphql::rules::GraphQLRulesStatus::of(status, None))
+    }
+    /// Spec 126 (R8): its rules — a save, its outcomes, repeat, duration,
+    /// concentration, a widened critical range — as a `RulesBlock`.
+    async fn rules(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<serde_json::Value>> {
+        let state = crate::graphql::app_state(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        sqlx::query_scalar!("SELECT rules FROM world_abilities WHERE id = $1", self.id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map(Option::flatten)
+            .map_err(|_| async_graphql::Error::new("Failed to read the rules"))
+    }
+
     /// Written through an AI assistant connection, if it was (spec 107).
     async fn ai_assisted(
         &self,
@@ -388,3 +438,26 @@ pub struct SharedAbilityPreview {
 }
 
 // ============================================================================
+
+#[async_graphql::ComplexObject]
+impl GraphQLAbilityEffect {
+    /// Spec 126 (R10): a damage effect's type, one the system declares; null
+    /// when none is set.
+    async fn damage_type(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<String>> {
+        let state = crate::graphql::app_state(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        sqlx::query_scalar!(
+            "SELECT damage_type FROM world_ability_effects WHERE id = $1",
+            self.id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map(Option::flatten)
+        .map_err(|_| async_graphql::Error::new("Failed to read the damage type"))
+    }
+}

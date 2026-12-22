@@ -401,6 +401,47 @@ mod compendium_tests;
 /// Spec 107: an entry an assistant wrote onto a shelf carries the tag.
 #[async_graphql::ComplexObject]
 impl GraphQLCompendiumEntry {
+    /// Spec 126 (R12): how much of it the engine runs, judged by its book's
+    /// system. A library entry belongs to no world, so no mark applies.
+    async fn rules_status(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<crate::graphql::rules::GraphQLRulesStatus> {
+        let state = app_state(ctx)?;
+        let mut conn = connection(state).await?;
+        let row = sqlx::query!(
+            "SELECT e.rules, c.system_id FROM compendium_entries e
+             JOIN compendiums c ON c.id = e.compendium_id WHERE e.id = $1",
+            self.id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to read the rules"))?;
+        let (rules, system) = row.map(|r| (r.rules, r.system_id)).unzip();
+        let manifest = system
+            .and_then(|id| {
+                crate::world_system_settings::manifest_of_system(
+                    &state.directories.systems_dir,
+                    &id,
+                )
+            })
+            .unwrap_or(serde_json::Value::Null);
+        let has_text = self
+            .prose_text
+            .as_deref()
+            .is_some_and(|t| !t.trim().is_empty())
+            || self
+                .field_values
+                .0
+                .as_object()
+                .is_some_and(|o| !o.is_empty());
+        let status =
+            crate::rules::coverage::status_of(rules.flatten().as_ref(), has_text, &manifest, None);
+        Ok(crate::graphql::rules::GraphQLRulesStatus::of(
+            status, self.page,
+        ))
+    }
+
     /// Written through an AI assistant connection, if it was (spec 107).
     async fn ai_assisted(
         &self,

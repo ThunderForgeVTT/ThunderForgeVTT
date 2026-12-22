@@ -3,6 +3,7 @@ import type { WorldStore } from "@/engine/world/store";
 import { useSceneTokens } from "@/engine/world/useSceneTokens";
 import { useAuth } from "@/hooks/useAuth";
 import { AttackFlow } from "./AttackFlow/AttackFlow";
+import { SaveFlow } from "./SaveFlow/SaveFlow";
 import { mayEditActor } from "@/pages/world/actor/actorEditRight";
 import { resolveActorSheet } from "@/pages/world/actor/systemActorSheets";
 import { sheetConditions } from "@/components/rules/sheetConditions";
@@ -119,6 +120,7 @@ export function InPaneCharacterSheet({
 
   // Spec 046: an attack is made from this character's token on the scene, at
   // another token there.
+  const [callingSave, setCallingSave] = useState(false);
   const sceneTokens = useSceneTokens(worldStore, sceneId);
 
   /** This character's token here: the viewer's own, else the first. */
@@ -335,6 +337,27 @@ export function InPaneCharacterSheet({
       {rollSection}
 
       {attackFlow ? <div ref={attackRef}>{attackFlow}</div> : null}
+      {attackerToken && sceneId ? (
+        callingSave ? (
+          <SaveFlow
+            worldId={worldId}
+            sceneId={sceneId}
+            tokens={sceneTokens}
+            casterTokenId={attackerToken.tokenId}
+            isGm={false}
+            onClose={() => setCallingSave(false)}
+          />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCallingSave(true)}
+            data-testid="in-pane-call-for-save"
+            className="justify-self-start rounded border border-border px-2 py-1 text-xs transition-colors hover:bg-muted"
+          >
+            Call for a save
+          </button>
+        )
+      ) : null}
     </div>
   );
 }

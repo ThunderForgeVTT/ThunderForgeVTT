@@ -61,6 +61,23 @@ pub async fn write(
         distance(attack, "range_long"),
     );
     let effects = effects(attack);
+    // Spec 126 T045: a printed save the piece carries as rules (R8).
+    let rules = attack.get("rules").filter(|r| r.is_object()).cloned();
+    if let Some(rules) = &rules {
+        if let Some(id) = item_id {
+            sqlx::query!("UPDATE world_items SET rules = $2 WHERE id = $1", id, rules)
+                .execute(&mut *conn)
+                .await?;
+        } else if let Some(id) = ability_id {
+            sqlx::query!(
+                "UPDATE world_abilities SET rules = $2 WHERE id = $1",
+                id,
+                rules
+            )
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
     if let Some(id) = item_id {
         sqlx::query!(
             "UPDATE world_items SET reach = $2, range_normal = $3, range_long = $4 WHERE id = $1",

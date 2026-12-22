@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_rules_marks\n         WHERE world_id = $1 AND entry_kind = $2 AND entry_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8c3806b9e5b84eabe8ae9cc2902e7d0adfbaaec4b17daccc71be8563f6360825"
+}

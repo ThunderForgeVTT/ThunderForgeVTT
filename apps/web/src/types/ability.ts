@@ -37,6 +37,8 @@ export type AbilityEffectRecord = {
   target: string;
   triggerKind: AbilityEffectTrigger | null;
   sortOrder: number;
+  /** Spec 126: a damage effect's type; null when none is set. */
+  damageType?: string | null;
 };
 
 export type WorldAbilityRecord = {

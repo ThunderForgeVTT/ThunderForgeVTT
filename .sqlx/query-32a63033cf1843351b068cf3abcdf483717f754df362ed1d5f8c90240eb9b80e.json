@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind, condition_id FROM world_offers\n                 WHERE world_id = $1 AND status = 'pending' ORDER BY created_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "condition_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_offers",
+            "name": "condition_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "32a63033cf1843351b068cf3abcdf483717f754df362ed1d5f8c90240eb9b80e"
+}

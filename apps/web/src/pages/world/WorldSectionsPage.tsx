@@ -37,6 +37,10 @@ const NpcsPreview = lazyNamed(loadPreviews, "NpcsPreview");
 const ItemsPreview = lazyNamed(loadPreviews, "ItemsPreview");
 const BooksPreview = lazyNamed(loadPreviews, "BooksPreview");
 const AbilitiesPreview = lazyNamed(loadPreviews, "AbilitiesPreview");
+const RulesCoverageView = lazyNamed(
+  () => import("@/pages/world/rules/RulesCoveragePage"),
+  "RulesCoverageView",
+);
 const BroughtSection = lazyNamed(loadCompendium, "BroughtSection");
 const ObjectivesSection = lazyNamed(
   () => import("@/pages/world/objectives/ObjectivesSection"),
@@ -163,6 +167,7 @@ function WorldSections({ landedOn }: { landedOn: string }) {
       books: () => <BooksPreview worldId={id} />,
       abilities: () => <AbilitiesPreview worldId={id} noun={abilitiesNoun} />,
       brought: () => <BroughtSection worldId={id} />,
+      rules: () => <RulesCoverageView worldId={id} />,
       settings: () => <WorldSystemSettingsSection worldId={id} />,
       connections: () => <WorldConnectionsSection worldId={id} />,
       character: () => <PlayerHome world={world} />,

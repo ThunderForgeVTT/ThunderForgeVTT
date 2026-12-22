@@ -26,6 +26,7 @@ import { ModeratedContentBanner } from "@/components/world/ModeratedContentBanne
 import { useWorldRole } from "@/hooks/useWorldRole";
 import { AbilityEffectEditor } from "@/pages/world/ability/AbilityEffectEditor";
 import { AttackFieldsEditor } from "@/pages/world/ability/AttackFieldsEditor";
+import { RulesEditor } from "@/pages/world/ability/RulesEditor";
 import { AbilityOwnershipBlock } from "@/pages/world/ability/AbilityOwnershipBlock";
 import type {
   AbilityClassification,
@@ -569,6 +570,13 @@ export default function AbilityDetailPage({ mode }: AbilityDetailPageProps) {
           worldId={worldId}
           owner={{ kind: "ability", id: abilityId }}
           canEdit={canEdit}
+        />
+
+        <RulesEditor
+          worldId={worldId}
+          owner={{ kind: "ability", id: abilityId }}
+          canEdit={canEdit}
+          isGm={isDm}
         />
       </Container>
     </>

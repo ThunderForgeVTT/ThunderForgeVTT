@@ -1,0 +1,5 @@
+# T057 red, 2026-12-22: cargo test -p thunderforge-content --lib phrases (reader absent)
+      1 error: could not compile `thunderforge-content` (lib test) due to 8 previous errors; 1 warning emitted
+      2 error[E0425]: cannot find function `read_rules` in this scope
+      5 error[E0425]: cannot find function `read_traits` in this scope
+      1 error[E0425]: cannot find function `sentences` in this scope

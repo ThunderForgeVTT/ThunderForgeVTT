@@ -290,6 +290,9 @@ pub mod mutations_combat_lair;
 pub mod mutations_token_links;
 // Spec 046 (ADR-101): an attack aimed at something, and its offer.
 pub mod mutations_attacks;
+// Spec 126 US2: saving throws, the effects they start, and entry rules.
+pub mod mutations_saves;
+pub mod rules;
 
 // Spec 017: actor "available for claiming" flag, atomic claiming,
 // player-created characters, and GM un-claim.
@@ -565,6 +568,10 @@ pub struct QueryRoot(
     // Spec 046: `attack`, `sceneAttacks`, `pendingOffers`, `previewAttack`,
     // each answered per viewer.
     queries::attacks::AttackQuery,
+    // Spec 126 US2: `sceneSaves`, `sceneEffects`.
+    mutations_saves::SaveQuery,
+    // Spec 126 US4: `worldRulesCoverage`.
+    rules::RulesQuery,
     // Spec 028: `worldSyncPlan` — what a returning client must fetch and
     // discard for one world.
     WorldSyncPlanQuery,
@@ -753,6 +760,11 @@ pub struct MutationRoot(
     // Spec 046 US1/US2: `makeAttack`, `resolveOffer`, auto-apply, and what an
     // ability or item is as an attack.
     mutations_attacks::AttackMutation,
+    // Spec 126 US2: `callForSave`, `rollSave`, `answerSaveModifier`,
+    // `endActiveEffect`, who rolls saves, and entry rules.
+    mutations_saves::SaveMutation,
+    // Spec 126 US4: `setRulesMark`, `clearRulesMark`.
+    rules::RulesMutation,
     // Spec 123 US8: Start and End session, and what the Discord channel hears.
     crate::discord::sessions::WorldSessionMutation,
     crate::discord::post_choices::DiscordPostsMutation,

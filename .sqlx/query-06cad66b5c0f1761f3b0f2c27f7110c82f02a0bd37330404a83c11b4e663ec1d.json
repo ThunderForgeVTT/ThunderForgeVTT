@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_item_effects (id, item_id, effect_type, formula, target,\n                     sort_order)\n                 VALUES ($1, $2, 'damage', '1d6', 'one creature', 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "06cad66b5c0f1761f3b0f2c27f7110c82f02a0bd37330404a83c11b4e663ec1d"
+}

@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id, c.round,\n                (SELECT b.id FROM world_combatants b\n                  WHERE b.combat_id = c.id AND b.token_id = $2 LIMIT 1) AS caster_combatant\n         FROM world_combats c\n         WHERE c.scene_id = $1 AND c.ended_at IS NULL\n         ORDER BY c.created_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combats",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "round",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combats",
+            "name": "round"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "caster_combatant",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "78d2918362ecc3cb02fd601089a0eef9a2c706f533c73d164a0937257f2dc850"
+}

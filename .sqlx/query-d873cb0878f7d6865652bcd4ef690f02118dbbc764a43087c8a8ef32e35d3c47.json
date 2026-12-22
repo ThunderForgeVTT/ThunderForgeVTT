@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_items (origin, id, world_id, name, created_by, rules)\n                 VALUES ('Authored', $1, $2, $3, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d873cb0878f7d6865652bcd4ef690f02118dbbc764a43087c8a8ef32e35d3c47"
+}

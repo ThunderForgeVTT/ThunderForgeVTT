@@ -109,6 +109,32 @@ impl OfferStatus {
     }
 }
 
+/// Spec 126: what an offer would do when taken.
+#[derive(Enum, Copy, Clone, Debug, PartialEq, Eq)]
+#[graphql(name = "OfferKind")]
+pub enum OfferKind {
+    Damage,
+    Healing,
+    /// Put the creature under `conditionId`.
+    Condition,
+    /// Lift the hold an effect has on the creature's `conditionId`.
+    ConditionEnd,
+    /// End an active effect (lost concentration, an incapacitated caster).
+    EffectEnd,
+}
+
+impl OfferKind {
+    fn from_db_str(value: &str) -> Self {
+        match value {
+            OFFER_HEALING => OfferKind::Healing,
+            OFFER_CONDITION => OfferKind::Condition,
+            OFFER_CONDITION_END => OfferKind::ConditionEnd,
+            OFFER_EFFECT_END => OfferKind::EffectEnd,
+            _ => OfferKind::Damage,
+        }
+    }
+}
+
 /// One side of an attack. `tokenId` null and `label` "Unknown" when this
 /// viewer may not know it (contract §3).
 #[derive(SimpleObject, Clone, Debug)]
@@ -125,8 +151,21 @@ pub struct GraphQLOffer {
     pub scene_id: Uuid,
     /// The attack it came from; null for a direct offer.
     pub attack_id: Option<Uuid>,
+    /// Damage or healing; a condition, an ending or an effect's end is
+    /// DAMAGE here and told apart by `offerKind`.
     pub kind: HitPointChangeKind,
+    /// Spec 126: what taking it does.
+    pub offer_kind: OfferKind,
     pub amount: i32,
+    /// Spec 126: damage as rolled, before a save halved it.
+    pub rolled_amount: Option<i32>,
+    /// Spec 126: a condition offer's condition, or the one it ends.
+    pub condition_id: Option<String>,
+    pub level: Option<i32>,
+    /// Spec 126: the save it came from.
+    pub save_id: Option<Uuid>,
+    /// Spec 126: the effect it belongs to.
+    pub effect_id: Option<Uuid>,
     pub target: GraphQLAttackParty,
     pub status: OfferStatus,
     /// Who resolved it: their name, or "Game Master" when a Game Master
@@ -415,6 +454,25 @@ impl<'a> Sights<'a> {
     }
 }
 
+impl Sights<'_> {
+    /// One creature on `scene_id` as this viewer may name it (spec 126:
+    /// a save's target).
+    pub async fn party_pg(
+        &mut self,
+        conn: &mut sqlx::PgConnection,
+        scene_id: Uuid,
+        token_id: Option<Uuid>,
+        label: &str,
+    ) -> Result<GraphQLAttackParty, sqlx::Error> {
+        let sight = self.for_scene_pg(conn, scene_id).await?;
+        Ok(party(sight, token_id, label))
+    }
+
+    pub fn viewer(&self) -> (Uuid, bool) {
+        (self.viewer, self.is_admin)
+    }
+}
+
 fn party(sight: &SceneSight, token_id: Option<Uuid>, label: &str) -> GraphQLAttackParty {
     let party = sight.party(token_id, label);
     GraphQLAttackParty {
@@ -552,7 +610,13 @@ pub async fn build_offers_pg(
             } else {
                 HitPointChangeKind::Damage
             },
+            offer_kind: OfferKind::from_db_str(&offer.kind),
             amount: offer.amount,
+            rolled_amount: offer.rolled_amount,
+            condition_id: offer.condition_id.clone(),
+            level: offer.level.map(i32::from),
+            save_id: offer.save_id,
+            effect_id: offer.effect_id,
             target,
             status: OfferStatus::from_db_str(&offer.status),
             resolved_by,
@@ -595,7 +659,8 @@ pub async fn build_attacks_pg(
         OfferRecord,
         "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
                 status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
-                created_at, updated_at
+                created_at, updated_at, rolled_amount, parts, save_id, effect_id,
+                condition_id, level
          FROM world_offers WHERE attack_id = ANY($1)",
         &attack_ids[..],
     )

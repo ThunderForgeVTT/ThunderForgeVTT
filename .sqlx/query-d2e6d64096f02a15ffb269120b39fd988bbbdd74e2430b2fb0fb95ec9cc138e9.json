@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT entry_kind, entry_id, note FROM world_rules_marks WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entry_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_rules_marks",
+            "name": "entry_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "entry_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_rules_marks",
+            "name": "entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_rules_marks",
+            "name": "note"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d2e6d64096f02a15ffb269120b39fd988bbbdd74e2430b2fb0fb95ec9cc138e9"
+}

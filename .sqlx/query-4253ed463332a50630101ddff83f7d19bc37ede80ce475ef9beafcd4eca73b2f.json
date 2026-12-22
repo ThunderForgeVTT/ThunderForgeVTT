@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_active_effects SET repeat = jsonb_set(repeat, '{dc}', '-100')\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4253ed463332a50630101ddff83f7d19bc37ede80ce475ef9beafcd4eca73b2f"
+}

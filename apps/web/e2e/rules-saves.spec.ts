@@ -1,7 +1,11 @@
 import { expect, test } from "./fixtures/test";
 import { gridSizeOf } from "../playtest/combat-actors";
 import { grantAbility } from "../playtest/combat-attacks";
-import { addCombatant, advanceTurn, startCombat } from "../playtest/combat-tracker";
+import {
+  addCombatant,
+  advanceTurn,
+  startCombat,
+} from "../playtest/combat-tracker";
 import {
   closeTable,
   must,
@@ -60,7 +64,11 @@ async function setRules(table: Table, abilityId: string, rules: unknown) {
 async function callForSave(
   page: import("@playwright/test").Page,
   input: Record<string, unknown>,
-): Promise<{ saves: SaveSeen[]; offers: OfferSeen[]; effectId: string | null }> {
+): Promise<{
+  saves: SaveSeen[];
+  offers: OfferSeen[];
+  effectId: string | null;
+}> {
   const { callForSave } = await must<{
     callForSave: {
       saves: SaveSeen[];
@@ -109,8 +117,7 @@ async function heldOn(table: Table, tokenId: string): Promise<string[]> {
     { sceneId: table.sceneId },
   );
   return (
-    tokens.find((t) => t.tokenId === tokenId)?.conditions.map((c) => c.id) ??
-    []
+    tokens.find((t) => t.tokenId === tokenId)?.conditions.map((c) => c.id) ?? []
   );
 }
 
@@ -256,14 +263,41 @@ test("a saving throw resolves, is offered, repeats and ends", async ({
         actorId: hero.actorId,
         initiative: 10,
       });
-      if (!combat.combatants.find((c) => c.active)?.label.includes("Bandit")) {
+      const turns: string[] = [];
+      // `active` on a combatant is "still in the fight"; whose turn it is
+      // is the combat's `activeCombatantId`.
+      const activeLabel = () =>
+        combat.combatants.find((c) => c.id === combat.activeCombatantId)
+          ?.label ?? "none";
+      turns.push(activeLabel());
+      for (let i = 0; i < 3 && !activeLabel().includes("Bandit"); i++) {
         combat = await advanceTurn(table, combat.id);
+        turns.push(activeLabel());
       }
       combat = await advanceTurn(table, combat.id);
+      turns.push(activeLabel());
       const ending = (await pending(table)).filter(
         (o) => o.offerKind === "CONDITION_END",
       );
-      expect(ending.map((o) => o.conditionId)).toEqual(["paralyzed"]);
+      const { sceneSaves } = await must<{
+        sceneSaves: {
+          cause: string;
+          status: string;
+          outcome: string | null;
+          total: number | null;
+          reasons: string[];
+        }[];
+      }>(
+        table.gm,
+        `query ($sceneId: UUID!) {
+          sceneSaves(sceneId: $sceneId) { cause status outcome total reasons }
+        }`,
+        { sceneId: table.sceneId },
+      );
+      expect(
+        ending.map((o) => o.conditionId),
+        `turns: ${turns.join(" → ")}; saves so far: ${JSON.stringify(sceneSaves)}`,
+      ).toEqual(["paralyzed"]);
       await take(table, ending[0].id);
       expect(await heldOn(table, bandit.tokenId)).not.toContain("paralyzed");
       await must(
@@ -336,7 +370,10 @@ test("a saving throw resolves, is offered, repeats and ends", async ({
         actorId: hero.actorId,
         initiative: 10,
       });
-      if (!combat.combatants.find((c) => c.active)?.label.includes("Bandit")) {
+      const whoseTurn = () =>
+        combat.combatants.find((c) => c.id === combat.activeCombatantId)
+          ?.label ?? "none";
+      for (let i = 0; i < 3 && !whoseTurn().includes("Bandit"); i++) {
         combat = await advanceTurn(table, combat.id);
       }
       await must(

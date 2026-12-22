@@ -71,8 +71,10 @@ import { PlacedItemPrompt } from "@/components/world/PlacedItemPrompt";
 import { toast } from "sonner";
 import { WorldDock } from "@/components/world/PlayDock/WorldDock";
 import { AttackLog } from "@/components/world/PlayDock/AttackLog/AttackLog";
+import { SaveLog } from "@/components/world/PlayDock/AttackLog/SaveLog";
 import { MapCreditLine } from "@/components/world/MapCredit";
 import { OfferPrompt } from "@/components/world/PlayDock/OfferPrompt/OfferPrompt";
+import { SavePrompt } from "@/components/world/PlayDock/OfferPrompt/SavePrompt";
 import type { WorldRecord } from "@/types/world";
 import type { SceneRecord } from "@/types/scene";
 
@@ -828,7 +830,9 @@ export default function WorldPage() {
                     <MapCreditLine credit={selectedScene.backgroundCredit} />
                   ) : null}
                   <OfferPrompt worldId={id} isGm={isSceneOwner} />
+                  <SavePrompt worldId={id} sceneId={sceneId} />
                   <AttackLog worldId={id} sceneId={sceneId} />
+                  <SaveLog worldId={id} sceneId={sceneId} />
                 </div>
               ) : null}
 

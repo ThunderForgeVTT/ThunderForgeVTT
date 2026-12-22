@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_actor_conditions\n                 WHERE actor_id = $1 AND condition_id = $2 AND source_key = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eff5876430ce139cf7e6c202f33d2418924cdc3db75e8c853b5004f4b3f6800d"
+}

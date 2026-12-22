@@ -40,6 +40,8 @@ pub struct WorldSystemCondition {
     /// Spec 126 (US1-6): the parts of its rule left to the table, in the
     /// system's words, shown wherever it is in play.
     pub ruling: Vec<WorldSystemConditionRuling>,
+    /// Spec 126 (R12): how much of it runs, with a Game Master's mark.
+    pub rules_status: crate::graphql::rules::GraphQLRulesStatus,
 }
 
 /// One part of a condition's rule the engine leaves to people.
@@ -51,7 +53,12 @@ pub struct WorldSystemConditionRuling {
 
 impl From<SystemCondition> for WorldSystemCondition {
     fn from(condition: SystemCondition) -> Self {
+        let rules_status = crate::graphql::rules::GraphQLRulesStatus::of(
+            thunderforge_rules::status::of_condition(condition.effects.as_ref(), None),
+            None,
+        );
         Self {
+            rules_status,
             max_level: condition.levels.map(|levels| i32::from(levels.max)),
             ruling: condition
                 .effects
@@ -102,10 +109,24 @@ impl ActorConditionsQuery {
         else {
             return Ok(Vec::new());
         };
+        let marks = crate::rules::coverage::marks_pg(&mut conn, world_id)
+            .await
+            .map_err(|_| Error::new("Failed to read the rules marks"))?;
         Ok(
             declarations_for_system(&state.directories.systems_dir, &system_id)
                 .into_iter()
-                .map(WorldSystemCondition::from)
+                .map(|condition| {
+                    let mark = marks
+                        .get(&("condition".to_string(), condition.id.clone()))
+                        .cloned();
+                    let status = thunderforge_rules::status::of_condition(
+                        condition.effects.as_ref(),
+                        mark.as_deref(),
+                    );
+                    let mut out = WorldSystemCondition::from(condition);
+                    out.rules_status = crate::graphql::rules::GraphQLRulesStatus::of(status, None);
+                    out
+                })
                 .collect(),
         )
     }
@@ -223,6 +244,10 @@ pub async fn change_condition_impl(
             )
             .await
             .map_err(|e| Error::new(format!("Failed to apply the condition: {e}")))?;
+            // Spec 126 R9: an incapacitated caster is offered the end of
+            // what it concentrates on.
+            crate::combat::effects::after_condition_pg(&mut conn, systems_dir, actor_id, user_id)
+                .await?;
         }
         Change::Clear => {
             clear_pg(&mut conn, actor_id, &condition_id)

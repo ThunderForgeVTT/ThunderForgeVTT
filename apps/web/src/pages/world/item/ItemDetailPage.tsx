@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AttackFieldsEditor } from "@/pages/world/ability/AttackFieldsEditor";
+import { RulesEditor } from "@/pages/world/ability/RulesEditor";
 import { AttestationDialog } from "@/components/legal/AttestationDialog";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
@@ -411,6 +412,13 @@ export default function ItemDetailPage({ mode }: ItemDetailPageProps) {
           worldId={worldId}
           owner={{ kind: "item", id: itemId }}
           canEdit={canEdit}
+        />
+
+        <RulesEditor
+          worldId={worldId}
+          owner={{ kind: "item", id: itemId }}
+          canEdit={canEdit}
+          isGm={isDm}
         />
 
         {/*

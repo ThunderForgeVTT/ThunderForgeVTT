@@ -1,0 +1,268 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, scene_id, caster_token_id, caster_actor_id, ability_id, item_id,\n                name, concentration, combat_id, ends_round, ends_combatant_id, ends_at,\n                ends_wall_clock, repeat, status, ended_reason, created_by, updated_by,\n                created_at, updated_at\n         FROM world_active_effects WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "caster_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "caster_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "caster_actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "caster_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "ability_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "ability_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "concentration",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "concentration"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "combat_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "combat_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "ends_round",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "ends_round"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "ends_combatant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "ends_combatant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "ends_at",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "ends_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "ends_wall_clock",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "ends_wall_clock"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "repeat",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "repeat"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "ended_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "ended_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_active_effects",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "bd3c614643b972d6cd421c792c81cfb54274992a5d7286fe5d5ba55d8efaf18c"
+}

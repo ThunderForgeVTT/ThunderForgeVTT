@@ -47,12 +47,29 @@ export interface AttackPartyRecord {
   label: string;
 }
 
+/** Spec 126: what taking an offer does. */
+export type OfferKind =
+  | "DAMAGE"
+  | "HEALING"
+  | "CONDITION"
+  | "CONDITION_END"
+  | "EFFECT_END";
+
 export interface OfferRecord {
   id: string;
   sceneId: string;
   attackId: string | null;
   kind: HitPointChange;
+  /** Spec 126; absent on reads that do not ask for it. */
+  offerKind?: OfferKind;
   amount: number;
+  /** Spec 126: damage as rolled, before a save halved it. */
+  rolledAmount?: number | null;
+  /** Spec 126: the condition a condition offer puts on or ends. */
+  conditionId?: string | null;
+  level?: number | null;
+  saveId?: string | null;
+  effectId?: string | null;
   target: AttackPartyRecord;
   status: OfferStatus;
   /** A name, or "Game Master" when resolved on a player's behalf. */

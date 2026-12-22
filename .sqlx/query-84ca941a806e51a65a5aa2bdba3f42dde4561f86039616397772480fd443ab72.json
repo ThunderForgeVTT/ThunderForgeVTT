@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_rules_marks (world_id, entry_kind, entry_id, note, created_by,\n             updated_by, created_at, updated_at)\n         VALUES ($1, $2, $3, $4, $5, $5, $6, $6)\n         ON CONFLICT (world_id, entry_kind, entry_id)\n         DO UPDATE SET note = EXCLUDED.note, updated_by = EXCLUDED.updated_by,\n             updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84ca941a806e51a65a5aa2bdba3f42dde4561f86039616397772480fd443ab72"
+}

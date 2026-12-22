@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT damage_type FROM world_ability_effects WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "damage_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "damage_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3067cb64b96829c81f539ee2af87c8068599c684abe435bd4624cee4a42fa8b2"
+}

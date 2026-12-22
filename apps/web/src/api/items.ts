@@ -15,6 +15,7 @@ const ITEM_EFFECT_FIELDS = `
   target
   triggerKind
   sortOrder
+  damageType
 `;
 
 const WORLD_ITEM_FIELDS = `

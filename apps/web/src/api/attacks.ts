@@ -28,7 +28,13 @@ const OFFER_FIELDS = `
   sceneId
   attackId
   kind
+  offerKind
   amount
+  rolledAmount
+  conditionId
+  level
+  saveId
+  effectId
   target { tokenId label }
   status
   resolvedBy

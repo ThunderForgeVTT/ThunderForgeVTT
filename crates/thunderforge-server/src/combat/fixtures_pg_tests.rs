@@ -386,7 +386,8 @@ pub fn offer_row(db: &mut TestDb, id: Uuid) -> OfferRecord {
                 OfferRecord,
                 "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind,
                      amount, status, resolved_by, resolved_on_behalf, resolved_at, created_by,
-                     updated_by, created_at, updated_at
+                     updated_by, created_at, updated_at, rolled_amount, parts, save_id,
+                     effect_id, condition_id, level
                  FROM world_offers WHERE id = $1",
                 id,
             )

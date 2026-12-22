@@ -6,6 +6,7 @@ import {
   subscribeToWorldEvents,
 } from "@/engine/world/sync";
 import type { OfferRecord } from "@/types/attack";
+import { offerQuestion, offerSubject } from "./offerText";
 
 export interface OfferPromptProps {
   worldId: string;
@@ -108,8 +109,8 @@ export function OfferPrompt({ worldId, isGm }: OfferPromptProps) {
         </h2>
         <ul className="grid gap-2">
           {offers.map((offer) => {
-            const change = offer.kind === "HEALING" ? "healing" : "damage";
-            const question = `${offer.target.label}: take ${offer.amount} ${change}?`;
+            const question = offerQuestion(offer);
+            const subject = offerSubject(offer);
             return (
               <li
                 key={offer.id}
@@ -125,7 +126,7 @@ export function OfferPrompt({ worldId, isGm }: OfferPromptProps) {
                     disabled={busy !== null}
                     onClick={() => void resolve(offer, true)}
                     data-testid="offer-take"
-                    aria-label={`Take ${offer.amount} ${change} for ${offer.target.label}`}
+                    aria-label={`Take ${subject}`}
                   >
                     Take
                   </Button>
@@ -136,7 +137,7 @@ export function OfferPrompt({ worldId, isGm }: OfferPromptProps) {
                     disabled={busy !== null}
                     onClick={() => void resolve(offer, false)}
                     data-testid="offer-decline"
-                    aria-label={`Decline ${offer.amount} ${change} for ${offer.target.label}`}
+                    aria-label={`Decline ${subject}`}
                   >
                     Decline
                   </Button>

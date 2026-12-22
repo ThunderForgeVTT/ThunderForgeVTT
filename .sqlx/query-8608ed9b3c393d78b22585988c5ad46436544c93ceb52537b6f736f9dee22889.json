@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT condition_id FROM world_actor_conditions\n                     WHERE actor_id = $1 AND source_key = $2 ORDER BY condition_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "condition_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_conditions",
+            "name": "condition_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8608ed9b3c393d78b22585988c5ad46436544c93ceb52537b6f736f9dee22889"
+}
