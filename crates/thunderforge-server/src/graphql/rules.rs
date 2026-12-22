@@ -206,6 +206,7 @@ impl RulesMutation {
     ) -> GraphQLResult<bool> {
         let user = authenticated_user(ctx)?;
         let mut conn = conn_of(ctx).await?;
+        crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id).await?;
         set_mark_pg(
             &mut conn,
             world_id,
@@ -232,6 +233,7 @@ impl RulesMutation {
     ) -> GraphQLResult<bool> {
         let user = authenticated_user(ctx)?;
         let mut conn = conn_of(ctx).await?;
+        crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id).await?;
         clear_mark_pg(
             &mut conn,
             world_id,

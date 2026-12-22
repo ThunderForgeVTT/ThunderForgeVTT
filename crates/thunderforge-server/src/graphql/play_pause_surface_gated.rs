@@ -268,6 +268,52 @@ pub const GATED_PLAY: &[(&str, &str)] = &[
         "updateWorldCriticalDamage",
         r#"mutation { updateWorldCriticalDamage(worldId: "{world}", mode: DOUBLE_TOTAL) { __typename } }"#,
     ),
+    // --- spec 126: saves and effects at the table, and their setup ---------
+    (
+        "callForSave",
+        r#"mutation { callForSave(input: { worldId: "{world}", sceneId: "{scene}", abilityId: "{ability}", targetTokenIds: ["{token}"] }) { __typename } }"#,
+    ),
+    (
+        "rollSave",
+        r#"mutation { rollSave(saveId: "{save}") { __typename } }"#,
+    ),
+    (
+        "answerSaveModifier",
+        r#"mutation { answerSaveModifier(saveId: "{save}", modifier: 1) { __typename } }"#,
+    ),
+    (
+        "endActiveEffect",
+        r#"mutation { endActiveEffect(effectId: "{effect}") { __typename } }"#,
+    ),
+    (
+        "updateWorldPlayersRollSaves",
+        r#"mutation { updateWorldPlayersRollSaves(worldId: "{world}", enabled: true) { __typename } }"#,
+    ),
+    // --- spec 126: an entry's rules, its damage types and its marks ----------
+    (
+        "setAbilityRules",
+        r#"mutation { setAbilityRules(abilityId: "{ability}", rules: {}) { __typename } }"#,
+    ),
+    (
+        "setItemRules",
+        r#"mutation { setItemRules(itemId: "{item}", rules: {}) { __typename } }"#,
+    ),
+    (
+        "setAbilityEffectDamageType",
+        r#"mutation { setAbilityEffectDamageType(effectId: "{abilityEffect}", damageType: null) }"#,
+    ),
+    (
+        "setItemEffectDamageType",
+        r#"mutation { setItemEffectDamageType(effectId: "{itemEffect}", damageType: null) }"#,
+    ),
+    (
+        "setRulesMark",
+        r#"mutation { setRulesMark(worldId: "{world}", entryKind: "ability", entryId: "{ability}") }"#,
+    ),
+    (
+        "clearRulesMark",
+        r#"mutation { clearRulesMark(worldId: "{world}", entryKind: "ability", entryId: "{ability}") }"#,
+    ),
     (
         "setCombatAutoApply",
         r#"mutation { setCombatAutoApply(combatId: "{combat}", enabled: true) { __typename } }"#,

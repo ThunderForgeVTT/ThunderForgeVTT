@@ -619,6 +619,41 @@ async fn seed(
     }
     ids.insert("offer", offer.to_string());
 
+    // Spec 126: a save waiting for its roll and an effect still running,
+    // against the seeded token. Made by `callForSave` in play; a test world
+    // has no system that declares saves.
+    let (save, effect) = (Uuid::now_v7(), Uuid::now_v7());
+    {
+        let token: Uuid = ids["token"].parse().unwrap();
+        sqlx::query!(
+            "INSERT INTO world_active_effects (id, world_id, scene_id, name, created_by, updated_by)
+             VALUES ($1, $2, $3, 'Seeded', $4, $4)",
+            effect,
+            world,
+            scene,
+            owner,
+        )
+        .execute(pg)
+        .await
+        .expect("an active effect");
+        sqlx::query!(
+            "INSERT INTO world_saves (id, world_id, scene_id, action_id, cause, target_token_id,
+                 ability, dc, status, visibility, created_by, updated_by)
+             VALUES ($1, $2, $3, $1, 'ad_hoc', $4, 'wisdom', 10, 'awaiting_roll', 'everyone',
+                 $5, $5)",
+            save,
+            world,
+            scene,
+            token,
+            owner,
+        )
+        .execute(pg)
+        .await
+        .expect("a save");
+    }
+    ids.insert("save", save.to_string());
+    ids.insert("effect", effect.to_string());
+
     // Spec 111: an image on the seeded entry, for `removeLoreImage`. The
     // bytes are never read: the row is what the removal checks.
     let lore_image = Uuid::now_v7();
