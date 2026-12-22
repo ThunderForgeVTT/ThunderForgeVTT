@@ -100,7 +100,7 @@ Phase 11 is green.
 - [X] T049 Dockerfile stages `discord-cook` → `discord-build` → `thunderforge-discord` (distroless nonroot) before `server`; Makefile `discord-image`, `push-discord`; `compose.discord.yml` (restart `${RESTART_POLICY:-no}`, role creation init script for the local stack).
 - [X] T050 [P] `docs/guides/discord-companion.md`: operator (Discord application, bot token, Server Members intent, client id/secret, the database role and a CloudNativePG managed-role example, deploy); Game Master (Connections, invites, role limits, posts); player (linking, rolling); server administrators (commands). Link it from the admin card.
 - [X] T051 [P] Update `docs/architecture/assistants-mcp-graphql.md` (new tools and the named exceptions) and AGENTS.md's listener section (second channel on the one listener).
-- [ ] T052 Gate: `make test-rust STACK=checkout ARGS="--no-fail-fast -p thunderforge-server -p thunderforge -p thunderforge-mcp -p thunderforge-discord -p thunderforge-discord-protocol"`, `make lint`, `make ci`, `pnpm e2e:connections`, the world settings slice and the lore repository spec.
+- [X] T052 Gate: `make test-rust STACK=checkout ARGS="--no-fail-fast -p thunderforge-server -p thunderforge -p thunderforge-mcp -p thunderforge-discord -p thunderforge-discord-protocol"`, `make lint`, `make ci`, `pnpm e2e:connections`, the world settings slice and the lore repository spec.
 - [ ] T053 Hand checks per quickstart.md "By hand" with the owner's own Discord application (secrets through agent-secrets); report what was seen.
 
 ## Dependencies
