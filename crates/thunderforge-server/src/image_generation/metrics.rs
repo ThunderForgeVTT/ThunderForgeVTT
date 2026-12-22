@@ -20,6 +20,8 @@ const OUTCOMES: &[&str] = &[
     "timed_out",
     "cancelled",
     "interrupted",
+    "declined",
+    "lapsed",
 ];
 
 const REASONS: &[&str] = &[
@@ -32,6 +34,9 @@ const REASONS: &[&str] = &[
     "worker_silent",
     "not_claimed",
     "cancelled",
+    "declined",
+    "lapsed",
+    "sharing_stopped",
 ];
 
 const REFUSALS: &[&str] = &[
@@ -44,6 +49,13 @@ const REFUSALS: &[&str] = &[
     "PROMPT_REFUSED",
     "BAD_TARGET",
     "FORBIDDEN",
+    // Spec 125: refusals of a request through a share.
+    "NOT_FOUND",
+    "SHARING_OFF",
+    "SHARE_PAUSED",
+    "SHARE_TARGET",
+    "SHARED_GENERATOR_OFFLINE",
+    "SHARE_DAILY_CAP",
 ];
 
 fn bounded(value: &str, list: &[&'static str]) -> &'static str {

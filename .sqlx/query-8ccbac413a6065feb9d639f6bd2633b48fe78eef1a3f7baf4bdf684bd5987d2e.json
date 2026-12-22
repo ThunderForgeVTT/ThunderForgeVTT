@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO shared_requests\n           (id, share_id, world_id, asker_id, asker_name, kind, subject_id, approval,\n            created_by, updated_by)\n         VALUES ($1, $2, $3, $4, 'B', 'local_ai', $5, 'awaiting', $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8ccbac413a6065feb9d639f6bd2633b48fe78eef1a3f7baf4bdf684bd5987d2e"
+}

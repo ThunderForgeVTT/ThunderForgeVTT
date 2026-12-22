@@ -31,7 +31,7 @@ use crate::test_support::{test_app_state, tiny_png_bytes};
 const FLAG: &str = "THUNDERFORGE_FEATURE_IMAGE_GENERATION";
 
 /// The flag on, and limits no other test's rows can reach.
-fn on() -> Vec<(&'static str, Option<&'static str>)> {
+pub(crate) fn on() -> Vec<(&'static str, Option<&'static str>)> {
     vec![
         (FLAG, Some("true")),
         ("THUNDERFORGE_IMAGEGEN_DAILY_PER_INSTANCE", Some("100000")),
@@ -44,7 +44,7 @@ fn on() -> Vec<(&'static str, Option<&'static str>)> {
     ]
 }
 
-fn with<F, Fut>(vars: &[(&str, Option<&str>)], body: F)
+pub(crate) fn with<F, Fut>(vars: &[(&str, Option<&str>)], body: F)
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = ()>,
@@ -58,7 +58,7 @@ where
     });
 }
 
-fn code(e: &async_graphql::Error) -> String {
+pub(crate) fn code(e: &async_graphql::Error) -> String {
     e.extensions
         .as_ref()
         .and_then(|x| x.get("code"))
@@ -66,14 +66,14 @@ fn code(e: &async_graphql::Error) -> String {
         .unwrap_or_default()
 }
 
-struct Table {
-    state: AppState,
-    gm: Uuid,
-    world: Uuid,
-    actor: Uuid,
+pub(crate) struct Table {
+    pub(crate) state: AppState,
+    pub(crate) gm: Uuid,
+    pub(crate) world: Uuid,
+    pub(crate) actor: Uuid,
 }
 
-fn table() -> Table {
+pub(crate) fn table() -> Table {
     let state = test_app_state();
     let mut db = test_db();
     let gm = insert_test_user(&mut db);
@@ -88,7 +88,7 @@ fn table() -> Table {
     }
 }
 
-fn person(user_id: Uuid) -> Requester {
+pub(crate) fn person(user_id: Uuid) -> Requester {
     Requester {
         user_id,
         is_admin: false,
@@ -97,7 +97,7 @@ fn person(user_id: Uuid) -> Requester {
     }
 }
 
-fn portrait(actor: Uuid, prompt: &str) -> Request {
+pub(crate) fn portrait(actor: Uuid, prompt: &str) -> Request {
     Request {
         target: Target::new(TargetKind::Actor, actor, Some("portrait".into())).unwrap(),
         prompt: prompt.to_owned(),
@@ -108,7 +108,7 @@ fn portrait(actor: Uuid, prompt: &str) -> Request {
 }
 
 /// A key for `user`, seen just now (as a worker's hello would).
-async fn connected_key(state: &AppState, user: Uuid) -> (Uuid, String) {
+pub(crate) async fn connected_key(state: &AppState, user: Uuid) -> (Uuid, String) {
     let mut conn = crate::db::acquire(&state.pg).await.unwrap();
     let (row, secret) = worker_keys::create(&mut conn, user, "desktop")
         .await
@@ -132,7 +132,7 @@ async fn jobs_of(state: &AppState, user: Uuid) -> i64 {
 }
 
 /// Calls a worker route.
-async fn call(
+pub(crate) async fn call(
     state: &AppState,
     method: &str,
     path: &str,
@@ -162,7 +162,7 @@ async fn call(
     )
 }
 
-async fn put_picture(
+pub(crate) async fn put_picture(
     state: &AppState,
     url: &str,
     content_type: &str,
@@ -786,7 +786,7 @@ fn the_mem_worker_makes_a_picture_end_to_end() {
 mod flows;
 
 #[path = "tests_mcp.rs"]
-mod mcp;
+pub(crate) mod mcp;
 
 #[path = "tests_prompt.rs"]
 mod prompt;

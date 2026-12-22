@@ -136,3 +136,46 @@ async fn the_operators_count_shows_kind_path_and_day_only() {
     assert_eq!(mine.kind, "assistant");
     assert!(mine.count >= 1);
 }
+
+// ── Spec 125 T013 (research D3, contract R3/R4) ─────────────────────────
+
+#[tokio::test]
+async fn share_rule_refusals_do_not_count_toward_the_limit() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let user = insert_test_user(&mut test_db());
+    for path in ["share.cap", "share.paused", "share.target"]
+        .iter()
+        .cycle()
+        .take(LIMIT as usize + 1)
+    {
+        record(&mut conn, Some(user), Kind::LocalAi, path)
+            .await
+            .unwrap();
+    }
+    // Each one is audited…
+    assert_eq!(rows(&mut conn, user).await.len() as i64, LIMIT + 1);
+    // …and none holds the person off: hitting a cap is told when it resets.
+    assert!(!over_limit(&mut conn, user, Utc::now()).await.unwrap());
+    assert!(admit(&mut conn, user).await.unwrap().is_ok());
+}
+
+#[tokio::test]
+async fn probes_of_shares_count_toward_the_limit() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let user = insert_test_user(&mut test_db());
+    for _ in 0..=LIMIT {
+        record(
+            &mut conn,
+            Some(user),
+            Kind::LocalAi,
+            "graphql.shareConnection",
+        )
+        .await
+        .unwrap();
+    }
+    assert!(over_limit(&mut conn, user, Utc::now()).await.unwrap());
+    let refused = admit(&mut conn, user).await.unwrap().unwrap_err();
+    assert_eq!(refused.message, RATE_LIMITED_MESSAGE);
+}

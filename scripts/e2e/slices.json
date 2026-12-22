@@ -1237,6 +1237,47 @@
       ]
     },
     {
+      "name": "shared-connections",
+      "summary": "Sharing a connected image generator with a world: the sharer shares it from Profile → Connections with their rules, the world's members ask it for pictures from the Generate dialog and see it on the world's Connections page, with approval, limits, pause and stop, and the Game Master's switch (specs/125-shared-connections). Needs the server and a debug build of the worker (`cargo build -p thunderforge-local-ai`). No standalone half: every story needs the server and a worker.",
+      "own": ["shared-connections-"],
+      "neighbours": [
+        {
+          "spec": "connections-page.spec.ts",
+          "seam": "a local AI suite's card on the Connections page gains Share with a world and its shares"
+        },
+        {
+          "spec": "image-generation-local-ai.spec.ts",
+          "seam": "the local AI key cards the share controls sit on"
+        },
+        {
+          "spec": "image-generation-portrait.spec.ts",
+          "seam": "the Generate dialog gains a generator choice"
+        },
+        {
+          "spec": "image-generation-provenance.spec.ts",
+          "seam": "a picture's record gains who shared the generator that made it"
+        },
+        {
+          "spec": "image-generation-assistant.spec.ts",
+          "seam": "generateImage's input gains shareId"
+        },
+        {
+          "spec": "world-connections.spec.ts",
+          "seam": "the world's Connections page opens to members for its shared generators"
+        }
+      ],
+      "paths": [
+        "crates/thunderforge-server/src/sharing/**",
+        "crates/thunderforge-server/src/image_generation/{shared,admission,worker_routes,sweep,graphql,provenance}.rs",
+        "apps/web/src/api/connectionSharing.ts",
+        "apps/web/src/components/images/{GenerateImageDialog,GeneratorChoice}.tsx",
+        "apps/web/src/hooks/useImageGeneration.ts",
+        "apps/web/src/pages/user/connections/{kinds.ts,LocalAiSuitesSection.tsx,ShareConnectionDialog.tsx,ConnectionSharesList.tsx,WaitingForYouSection.tsx}",
+        "apps/web/src/pages/world/connections/{WorldConnectionsSection,SharedGeneratorsCard}.tsx",
+        "specs/125-shared-connections/**"
+      ]
+    },
+    {
       "name": "sheet-import",
       "summary": "Bringing a character in from a sheet (specs/048-bringing-a-character-in)",
       "own": ["sheet-import-"],

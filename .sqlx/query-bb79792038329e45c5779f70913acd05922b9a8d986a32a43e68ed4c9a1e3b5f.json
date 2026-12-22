@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'running', stage = 'queued_locally', local_ai_key_id = $2,\n             worker_name = $3, model_label = $4, workflow_fingerprint = $5,\n             negative_prompt_support = $6,\n             deadline_at = now() + make_interval(secs => $7),\n             claimed_at = now(), heartbeat_at = now(), updated_at = now()\n         WHERE id = $1\n         RETURNING deadline_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "deadline_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "deadline_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bb79792038329e45c5779f70913acd05922b9a8d986a32a43e68ed4c9a1e3b5f"
+}

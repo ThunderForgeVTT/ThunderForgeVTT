@@ -127,12 +127,24 @@ pub async fn character_bound(
 
 /// Admits a request, or refuses it. Takes its connections one at a time.
 pub async fn admit(state: &AppState, who: &Requester, req: Request) -> GraphQLResult<JobRow> {
+    admit_through(state, who, req, None).await
+}
+
+/// [`admit`], through a share when `share_id` names one (spec 125): the
+/// picture is then made on the sharer's generator, under the share's rules.
+pub async fn admit_through(
+    state: &AppState,
+    who: &Requester,
+    req: Request,
+    share_id: Option<Uuid>,
+) -> GraphQLResult<JobRow> {
     let span = tracing::info_span!(
         target: crate::telemetry::SPAN_TARGET,
         "image_generation.admit",
         outcome = tracing::field::Empty,
     );
-    let result = tracing::Instrument::instrument(admit_inner(state, who, req), span.clone()).await;
+    let result =
+        tracing::Instrument::instrument(admit_inner(state, who, req, share_id), span.clone()).await;
     match &result {
         Ok(_) => {
             span.record("outcome", "ok");
@@ -151,7 +163,12 @@ pub async fn admit(state: &AppState, who: &Requester, req: Request) -> GraphQLRe
     result
 }
 
-async fn admit_inner(state: &AppState, who: &Requester, req: Request) -> GraphQLResult<JobRow> {
+async fn admit_inner(
+    state: &AppState,
+    who: &Requester,
+    req: Request,
+    share_id: Option<Uuid>,
+) -> GraphQLResult<JobRow> {
     // 1. The flag.
     let (on, limits) = super::resolve(state).await.map_err(Error::new)?;
     if !on {
@@ -167,6 +184,49 @@ async fn admit_inner(state: &AppState, who: &Requester, req: Request) -> GraphQL
     check_prompt(&prompt, &negative, &limits)?;
     if req.seed.is_some_and(|s| s < 0) {
         return Err(refusal("PROMPT_INVALID", "A seed is a whole number from 0"));
+    }
+    // Spec 125: through a share, the share's checks and the sharer's
+    // generator, in place of the requester's own.
+    if let Some(share_id) = share_id {
+        use crate::sharing::admission::{self as shared, Checked};
+        if let Checked::Shared(share) =
+            shared::check(state, who, share_id, &req.target, world_id).await?
+        {
+            let shape = req.shape.unwrap_or_else(|| req.target.default_shape());
+            let (width, height) = shape.size();
+            let deadline = Utc::now() + chrono::Duration::seconds(limits.timeout_seconds) + SILENCE;
+            let inserted = shared::insert(
+                state,
+                &limits,
+                &share,
+                shared::Insert {
+                    id: Uuid::now_v7(),
+                    world_id,
+                    who,
+                    target: &req.target,
+                    prompt: &prompt,
+                    negative: &negative,
+                    shape,
+                    width,
+                    height,
+                    seed: req.seed,
+                    deadline,
+                },
+            )
+            .await?;
+            let mut conn = crate::db::acquire(&state.pg)
+                .await
+                .map_err(|_| Error::new("Failed to reach the database"))?;
+            let row = jobs::load(&mut conn, inserted)
+                .await
+                .map_err(|_| Error::new("Failed to reach the database"))?
+                .ok_or_else(|| Error::new("The job was not stored"))?;
+            drop(conn);
+            if let Some(sharer) = share.sharer_id {
+                state.image_generation.wake(sharer);
+            }
+            return Ok(row);
+        }
     }
 
     let mut conn = crate::db::acquire(&state.pg)

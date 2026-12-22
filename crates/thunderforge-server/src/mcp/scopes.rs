@@ -34,6 +34,12 @@ pub const CONNECTIONS_READ: &str = "connections:read";
 /// joined through. Its own scope: it reaches beyond the world, to Discord.
 pub const CONNECTIONS_WRITE: &str = "connections:write";
 
+/// Spec 125 (research D13): sharing the person's image generators with
+/// worlds, and deciding the requests made on them. Its own scope, asked for
+/// and shown on its own (as [`CONTENT_DELETE`]): it lends their hardware, so
+/// no connection made before it gains it.
+pub const IMAGES_SHARE: &str = "images:share";
+
 /// Every scope, with what the consent page says it lets an assistant do.
 pub const SCOPES: &[(&str, &str)] = &[
     (WORLD_READ, "read the worlds you chose, as you see them"),
@@ -58,6 +64,10 @@ pub const SCOPES: &[(&str, &str)] = &[
     (
         IMAGES_GENERATE,
         "generate pictures on your own local AI suite for lore, characters, worlds and scenes you may add images to, and use the ones you keep",
+    ),
+    (
+        IMAGES_SHARE,
+        "share your image generators with worlds you choose, and decide the requests made on them",
     ),
     (
         CONTENT_DELETE,

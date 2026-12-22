@@ -58,6 +58,14 @@ export const FEATURE_AI_ASSISTANTS = "feature.ai_assistants";
 export const FEATURE_IMAGE_GENERATION = "feature.image_generation";
 
 /**
+ * Guards sharing a generator with a world (spec 125): the Share button on a
+ * local AI suite's card, the shared generators in the Generate dialog and on
+ * the world's Connections page. The server reads it off whenever
+ * {@link FEATURE_IMAGE_GENERATION} is off.
+ */
+export const FEATURE_CONNECTION_SHARING = "feature.connection_sharing";
+
+/**
  * Guards everything Discord (spec 123): the world's Discord connection, the
  * Discord section of Profile → Connections and Discord invites. The server
  * refuses the companion's requests while it is off.

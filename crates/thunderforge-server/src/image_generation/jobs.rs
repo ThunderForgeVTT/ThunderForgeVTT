@@ -16,6 +16,10 @@ pub const FAILED: &str = "failed";
 pub const TIMED_OUT: &str = "timed_out";
 pub const CANCELLED: &str = "cancelled";
 pub const INTERRUPTED: &str = "interrupted";
+/// Spec 125: the sharer declined the request (US2).
+pub const DECLINED: &str = "declined";
+/// Spec 125: the request waited 24 hours for the sharer's decision (US2).
+pub const LAPSED: &str = "lapsed";
 
 /// States a job never leaves.
 pub const TERMINAL: &[&str] = &[
@@ -26,6 +30,8 @@ pub const TERMINAL: &[&str] = &[
     TIMED_OUT,
     CANCELLED,
     INTERRUPTED,
+    DECLINED,
+    LAPSED,
 ];
 
 pub fn is_terminal(state: &str) -> bool {
@@ -69,6 +75,13 @@ pub struct JobRow {
     pub asset_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub finished_at: Option<DateTime<Utc>>,
+    /// Spec 125: the shared request it was admitted through; `None` for
+    /// the requester's own generator.
+    pub shared_request_id: Option<Uuid>,
+    /// Spec 125 (D12): the sharer's name, kept for the picture's record.
+    pub shared_by_name: Option<String>,
+    /// Spec 125 (D7, D8): when it joined the queue (admission, or approval).
+    pub queued_at: DateTime<Utc>,
 }
 
 /// One job by id.
@@ -81,7 +94,8 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<JobRow>, s
                 workflow_fingerprint, negative_prompt_support, state, stage,
                 cancel_requested, reason_code,
                 reason_message, deadline_at, candidate_key, candidate_content_type,
-                candidate_expires_at, asset_kind, asset_id, created_at, finished_at
+                candidate_expires_at, asset_kind, asset_id, created_at, finished_at,
+                shared_request_id, shared_by_name, queued_at
          FROM image_generation_jobs WHERE id = $1",
         id
     )
@@ -104,7 +118,8 @@ pub async fn open_for(
                 workflow_fingerprint, negative_prompt_support, state, stage,
                 cancel_requested, reason_code,
                 reason_message, deadline_at, candidate_key, candidate_content_type,
-                candidate_expires_at, asset_kind, asset_id, created_at, finished_at
+                candidate_expires_at, asset_kind, asset_id, created_at, finished_at,
+                shared_request_id, shared_by_name, queued_at
          FROM image_generation_jobs
          WHERE requested_by = $1 AND world_id = $2
            AND state IN ('waiting', 'running', 'finished')

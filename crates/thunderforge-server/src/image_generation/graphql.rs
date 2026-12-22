@@ -33,10 +33,14 @@ pub enum ImageGenerationState {
     TimedOut,
     Cancelled,
     Interrupted,
+    /// Spec 125: the sharer declined it (`reasonMessage` carries any reason).
+    Declined,
+    /// Spec 125: no one decided it within a day.
+    Lapsed,
 }
 
 impl ImageGenerationState {
-    fn parse(raw: &str) -> Self {
+    pub(crate) fn parse(raw: &str) -> Self {
         match raw {
             jobs::WAITING => Self::Waiting,
             jobs::RUNNING => Self::Running,
@@ -47,6 +51,8 @@ impl ImageGenerationState {
             jobs::FAILED => Self::Failed,
             jobs::TIMED_OUT => Self::TimedOut,
             jobs::CANCELLED => Self::Cancelled,
+            jobs::DECLINED => Self::Declined,
+            jobs::LAPSED => Self::Lapsed,
             _ => Self::Interrupted,
         }
     }
@@ -73,6 +79,11 @@ pub struct GenerateImageInput {
     /// cover/header→WIDE, scene background→LANDSCAPE, otherwise SQUARE.
     pub shape: Option<Shape>,
     pub seed: Option<i64>,
+    /// Spec 125: a generator shared with the world
+    /// (`worldConnectionShares`), to have the picture made on it. The
+    /// picture is made on the sharer's computer, which receives the
+    /// description to draw it. Null: your own generator.
+    pub share_id: Option<Uuid>,
 }
 
 #[derive(SimpleObject, Debug, Clone)]
@@ -146,7 +157,12 @@ pub struct ImageGeneration {
     /// known (a generator that did not say, or a picture from before this
     /// was recorded).
     pub negative_prompt_used: Option<bool>,
+    /// Spec 125: whose generator made it, when it was made through a share.
+    pub shared_by: Option<String>,
+    #[graphql(skip)]
     pub worker_name: Option<String>,
+    #[graphql(skip)]
+    pub local_ai_key_id: Option<Uuid>,
     pub model_label: Option<String>,
     pub workflow_fingerprint: Option<String>,
     pub seed: Option<i64>,
@@ -161,6 +177,30 @@ pub struct ImageGeneration {
 
 #[ComplexObject]
 impl ImageGeneration {
+    /// The generator that made it. For a picture made through a share, only
+    /// the generator's owner sees which of their machines it was.
+    async fn worker_name(&self, ctx: &Context<'_>) -> GraphQLResult<Option<String>> {
+        if self.shared_by.is_none() {
+            return Ok(self.worker_name.clone());
+        }
+        let (Some(key), Ok(user)) = (self.local_ai_key_id, authenticated_user(ctx)) else {
+            return Ok(None);
+        };
+        let state = app_state(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| Error::new("Failed to reach the database"))?;
+        let owns = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM local_ai_keys WHERE id = $1 AND user_id = $2) AS "owns!""#,
+            key,
+            user.user_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to reach the database"))?;
+        Ok(owns.then(|| self.worker_name.clone()).flatten())
+    }
+
     /// Null once the account is gone.
     async fn requested_by(&self, ctx: &Context<'_>) -> GraphQLResult<Option<GraphQLUserSummary>> {
         let Some(id) = self.requested_by_id else {
@@ -187,7 +227,9 @@ impl From<&JobRow> for ImageGeneration {
                 &job.negative_prompt,
                 job.negative_prompt_support.as_deref(),
             ),
+            shared_by: job.shared_by_name.clone(),
             worker_name: job.worker_name.clone(),
+            local_ai_key_id: job.local_ai_key_id,
             model_label: job.model_label.clone(),
             workflow_fingerprint: job.workflow_fingerprint.clone(),
             seed: job.seed_used.or(job.seed_requested),
@@ -201,7 +243,16 @@ impl From<&JobRow> for ImageGeneration {
     }
 }
 
+/// Spec 125: a job made through a share, as its asker sees it.
 #[derive(SimpleObject, Debug, Clone)]
+pub struct SharedRequestForAsker {
+    pub approval: crate::sharing::graphql::SharedRequestApproval,
+    pub sharer_name: String,
+    pub decline_reason: Option<String>,
+}
+
+#[derive(SimpleObject, Debug, Clone)]
+#[graphql(complex)]
 pub struct ImageGenerationJob {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -226,6 +277,40 @@ pub struct ImageGenerationJob {
     /// Set when the "leave out" text is not used (the model that makes it
     /// ignores it), saying so and what to do instead. Pass it on.
     pub notice: Option<String>,
+    #[graphql(skip)]
+    pub shared_request_id: Option<Uuid>,
+}
+
+#[ComplexObject]
+impl ImageGenerationJob {
+    /// Spec 125: set when it was asked of a generator shared with the
+    /// world: whose, and whether it waits for their approval.
+    async fn shared_request(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Option<SharedRequestForAsker>> {
+        let Some(id) = self.shared_request_id else {
+            return Ok(None);
+        };
+        let state = app_state(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+        let row = sqlx::query!(
+            "SELECT r.approval, r.decline_reason, s.sharer_name
+             FROM shared_requests r JOIN connection_shares s ON s.id = r.share_id
+             WHERE r.id = $1",
+            id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        Ok(row.map(|r| SharedRequestForAsker {
+            approval: crate::sharing::Approval::parse(&r.approval)
+                .unwrap_or(crate::sharing::Approval::Stopped)
+                .into(),
+            sharer_name: r.sharer_name,
+            decline_reason: r.decline_reason,
+        }))
+    }
 }
 
 impl From<JobRow> for ImageGenerationJob {
@@ -279,6 +364,7 @@ impl From<JobRow> for ImageGenerationJob {
             generation: ImageGeneration::from(&job),
             asset,
             notice,
+            shared_request_id: job.shared_request_id,
         }
     }
 }
@@ -304,6 +390,9 @@ pub struct ImageGenerationStatus {
     pub shapes: Vec<Shape>,
     pub remaining_today: i32,
     pub in_flight: i32,
+    /// Spec 125: the generators the caller may ask in this world: their own
+    /// (`shareId` null) and those shared with it, each with its state.
+    pub generators: Vec<crate::sharing::graphql::GeneratorChoice>,
 }
 
 #[derive(SimpleObject, Debug, Clone)]
@@ -433,6 +522,7 @@ pub async fn status(state: &AppState, user_id: Uuid) -> GraphQLResult<ImageGener
         remaining_today: (limits.daily_per_user - counts.today).clamp(0, i64::from(i32::MAX))
             as i32,
         in_flight: counts.in_flight as i32,
+        generators: Vec::new(),
     })
 }
 
@@ -522,7 +612,9 @@ impl ImageGenerationQuery {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
         require_visible_world(state, user.user_id, user.is_admin, world_id).await?;
-        status(state, user.user_id).await
+        let mut status = status(state, user.user_id).await?;
+        crate::sharing::graphql::add_generators(state, user.user_id, world_id, &mut status).await?;
+        Ok(status)
     }
 
     /// One picture job you started with `generateImage`. Pass
@@ -663,7 +755,7 @@ impl ImageGenerationMutation {
         let state = app_state(ctx)?;
         let who = requester(ctx)?;
         let target = Target::new(input.target.kind, input.target.id, input.target.role)?;
-        let job = admission::admit(
+        let job = admission::admit_through(
             state,
             &who,
             Request {
@@ -673,6 +765,7 @@ impl ImageGenerationMutation {
                 shape: input.shape,
                 seed: input.seed,
             },
+            input.share_id,
         )
         .await?;
         Ok(job.into())

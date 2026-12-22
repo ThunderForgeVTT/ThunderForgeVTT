@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sharer_name FROM connection_shares WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sharer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aa2601ad385fec07814f8fe03d8ff721484acc6024b1ef3a7d0e6e4795c551a0"
+}

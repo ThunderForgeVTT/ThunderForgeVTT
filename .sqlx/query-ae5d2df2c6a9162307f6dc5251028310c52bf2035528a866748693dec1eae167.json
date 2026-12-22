@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.approval, r.decline_reason, s.sharer_name\n             FROM shared_requests r JOIN connection_shares s ON s.id = r.share_id\n             WHERE r.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "approval",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "approval"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "decline_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "decline_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "sharer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "ae5d2df2c6a9162307f6dc5251028310c52bf2035528a866748693dec1eae167"
+}

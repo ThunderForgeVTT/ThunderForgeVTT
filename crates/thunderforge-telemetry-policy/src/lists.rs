@@ -330,6 +330,14 @@ pub const INSTRUMENTS: &[(&str, InstrumentKind, &str)] = &[
         Counter,
         "{registration}",
     ),
+    // Spec 125 (D15): shares by event (and why one ended), and requests
+    // through a share by outcome. Never a world, person, share or prompt.
+    ("thunderforge.connection_sharing.shares", Counter, "{share}"),
+    (
+        "thunderforge.connection_sharing.requests",
+        Counter,
+        "{request}",
+    ),
 ];
 
 /// The gateway's own instruments (contracts/telemetry-gateway.md).
@@ -451,7 +459,7 @@ mod tests {
         assert_eq!(BROWSER_RECORD_ATTRIBUTES.len(), 48);
         assert_eq!(BROWSER_SPAN_ATTRIBUTES.len(), 7);
         assert_eq!(GATEWAY_LABELS.len(), 8);
-        assert_eq!(INSTRUMENTS.len(), 45);
+        assert_eq!(INSTRUMENTS.len(), 47);
         assert_eq!(GATEWAY_INSTRUMENTS.len(), 4);
     }
 

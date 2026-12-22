@@ -2,7 +2,12 @@
 //! rows go (data-model.md, States).
 //!
 //! - `waiting` unclaimed for 30 s, or `running` with no beat for 30 s →
-//!   `interrupted` (not counted: the person's generator was gone).
+//!   `interrupted` (not counted: the person's generator was gone). Spec 125
+//!   (D8): a job may queue for a generator that is alive and busy. An own
+//!   job waits while one of its owner's live generators runs a shared
+//!   picture; a shared job waits while the shared generator is seen. Either
+//!   way, an hour unclaimed ends it. A shared job awaiting approval is not
+//!   the generator's to take yet, and waits for its decision.
 //! - `running` past its deadline → `timed_out` (counted).
 //! - `finished` past its 24 h → `expired`, its candidate deleted.
 //! - Terminal rows never accepted, after 30 days → deleted.
@@ -41,21 +46,57 @@ pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
     let silence = SILENCE.num_seconds() as f64;
     let mut conn = crate::db::acquire(&state.pg).await?;
     let interrupted = sqlx::query_scalar!(
-        "UPDATE image_generation_jobs
+        "UPDATE image_generation_jobs j
          SET state = 'interrupted', counts_against_limit = false,
-             reason_code = CASE WHEN state = 'waiting' THEN 'not_claimed' ELSE 'worker_silent' END,
-             reason_message = CASE WHEN state = 'waiting'
-               THEN 'Your local AI suite did not pick this up. Check it is running.'
+             reason_code = CASE WHEN j.state = 'waiting' THEN 'not_claimed' ELSE 'worker_silent' END,
+             reason_message = CASE
+               WHEN j.state = 'waiting' AND j.shared_request_id IS NOT NULL
+                 THEN 'The shared generator did not get to this picture. Ask again later.'
+               WHEN j.state = 'waiting' AND j.queued_at < now() - interval '1 hour'
+                 THEN 'The generator did not get to this within an hour.'
+               WHEN j.state = 'waiting'
+                 THEN 'Your local AI suite did not pick this up. Check it is running.'
+               WHEN j.shared_request_id IS NOT NULL
+                 THEN 'The shared generator stopped answering.'
                ELSE 'Your local AI suite stopped answering.' END,
              finished_at = now(), updated_at = now()
-         WHERE (state = 'waiting' AND created_at < now() - make_interval(secs => $1))
-            OR (state = 'running' AND COALESCE(heartbeat_at, claimed_at, created_at)
+         WHERE (j.state = 'waiting' AND j.shared_request_id IS NULL
+                AND j.created_at < now() - make_interval(secs => $1)
+                AND (j.queued_at < now() - interval '1 hour' OR NOT EXISTS (
+                  SELECT 1 FROM image_generation_jobs r
+                  JOIN local_ai_keys k ON k.id = r.local_ai_key_id
+                  WHERE k.user_id = j.requested_by AND r.state = 'running'
+                    AND r.shared_request_id IS NOT NULL AND k.revoked_at IS NULL
+                    AND k.last_seen_at > now() - make_interval(secs => $1))))
+            OR (j.state = 'waiting' AND j.shared_request_id IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM shared_requests sr
+                                WHERE sr.id = j.shared_request_id AND sr.approval = 'awaiting')
+                AND (j.queued_at < now() - interval '1 hour'
+                     OR (j.queued_at < now() - make_interval(secs => $1) AND NOT EXISTS (
+                       SELECT 1 FROM shared_requests sr
+                       JOIN connection_shares s ON s.id = sr.share_id
+                       JOIN local_ai_keys k ON k.id = s.connection_id
+                       WHERE sr.id = j.shared_request_id AND k.revoked_at IS NULL
+                         AND k.last_seen_at > now() - make_interval(secs => $1)))))
+            OR (j.state = 'running' AND COALESCE(j.heartbeat_at, j.claimed_at, j.created_at)
                   < now() - make_interval(secs => $1))
-         RETURNING id",
+         RETURNING j.id",
         silence
     )
     .fetch_all(&mut *conn)
     .await?;
+    // A shared picture that never got made does not count against the
+    // share's daily cap either.
+    if !interrupted.is_empty() {
+        sqlx::query!(
+            "UPDATE shared_requests SET counts = false
+             WHERE id IN (SELECT shared_request_id FROM image_generation_jobs
+                          WHERE id = ANY($1) AND shared_request_id IS NOT NULL)",
+            &interrupted
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
     let mut swept = Swept {
         interrupted,
         ..Swept::default()

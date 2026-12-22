@@ -84,13 +84,17 @@ pub fn count(kind: Kind, path: &'static str) {
 }
 
 /// Whether `user_id` is past [`LIMIT`] refusals within [`WINDOW`] of `now`.
+/// Spec 125 (D12): a share's own rules refusing (`share.*` paths: its cap,
+/// a pause, a target it does not cover) are on the record but are not
+/// probes, so they do not count.
 pub async fn over_limit(
     conn: &mut PgConnection,
     user_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<bool, sqlx::Error> {
     let n = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "n!" FROM connection_refusals WHERE user_id = $1 AND at > $2"#,
+        r#"SELECT count(*) AS "n!" FROM connection_refusals
+           WHERE user_id = $1 AND at > $2 AND path NOT LIKE 'share.%'"#,
         user_id,
         now - WINDOW,
     )

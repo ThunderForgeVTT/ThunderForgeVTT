@@ -784,7 +784,7 @@ static FIRST: [SettingDeclaration; 39] = [
 /// Every declaration, in order: [`FIRST`], then the feature flags and the
 /// subsystems they switch ([`features::LAST`]). Split in two only for the
 /// length the repo enforces; the order is unchanged.
-pub(super) static DECLARATIONS: [SettingDeclaration; 55] = join(FIRST, features::LAST);
+pub(super) static DECLARATIONS: [SettingDeclaration; 56] = join(FIRST, features::LAST);
 
 /// `a` then `b`, at compile time.
 const fn join<const A: usize, const B: usize, const N: usize>(

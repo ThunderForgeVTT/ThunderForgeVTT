@@ -5,7 +5,7 @@ use super::super::{
     Backing, Kind, NONE, Requirement, SettingDeclaration, SetupVisibility, TEXT, Validator,
 };
 
-pub(super) static LAST: [SettingDeclaration; 16] = [
+pub(super) static LAST: [SettingDeclaration; 17] = [
     // --- Features (spec 068) ---------------------------------------------
     //
     // A flag is a boolean setting in this group, listed in
@@ -135,6 +135,25 @@ pub(super) static LAST: [SettingDeclaration; 16] = [
         what_is_limited: "Nobody can generate a picture or connect a local AI suite. Pictures already generated can still be used or discarded for their 24 hours.",
         group: "Features",
         since: "0.83",
+    },
+    // -- Spec 125: sharing a generator with a world ------------------------
+    // On by default; reads off whenever image generation is off (D14).
+    SettingDeclaration {
+        key: "feature.connection_sharing",
+        kind: Kind::Bool,
+        backing: Backing::Row,
+        env_var: Some("THUNDERFORGE_FEATURE_CONNECTION_SHARING"),
+        env_aliases: &[],
+        requirement: Requirement::Optional,
+        setup: SetupVisibility::Offered,
+        secret: false,
+        default: Some("true"),
+        validators: &[Validator::BoolLike],
+        capability: None,
+        what_to_set: "Whether members may share their connected image generators with worlds they are in, so the world's members can ask them for pictures under the sharer's rules. Needs image generation.",
+        what_is_limited: "Nobody can share a generator or ask a shared one. Shares already made are kept, dormant, and resume when it is turned back on.",
+        group: "Features",
+        since: "0.86",
     },
     // Spec 123 (FR-001): off until the operator turns it on, and needs the
     // companion deployed beside the server to do anything.

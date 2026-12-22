@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, world_id, target_kind, target_id, target_role, requested_by,\n                requested_by_name, assistant_client, prompt, negative_prompt, shape, width,\n                height, seed_requested, seed_used, local_ai_key_id, worker_name, model_label,\n                workflow_fingerprint, negative_prompt_support, state, stage,\n                cancel_requested, reason_code,\n                reason_message, deadline_at, candidate_key, candidate_content_type,\n                candidate_expires_at, asset_kind, asset_id, created_at, finished_at\n         FROM image_generation_jobs WHERE id = $1",
+  "query": "SELECT id, world_id, target_kind, target_id, target_role, requested_by,\n                requested_by_name, assistant_client, prompt, negative_prompt, shape, width,\n                height, seed_requested, seed_used, local_ai_key_id, worker_name, model_label,\n                workflow_fingerprint, negative_prompt_support, state, stage,\n                cancel_requested, reason_code,\n                reason_message, deadline_at, candidate_key, candidate_content_type,\n                candidate_expires_at, asset_kind, asset_id, created_at, finished_at,\n                shared_request_id, shared_by_name, queued_at\n         FROM image_generation_jobs\n         WHERE requested_by = $1 AND world_id = $2\n           AND state IN ('waiting', 'running', 'finished')\n         ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -365,10 +365,44 @@
             "name": "finished_at"
           }
         }
+      },
+      {
+        "ordinal": 33,
+        "name": "shared_request_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "shared_request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 34,
+        "name": "shared_by_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "shared_by_name"
+          }
+        }
+      },
+      {
+        "ordinal": 35,
+        "name": "queued_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "queued_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -405,8 +439,11 @@
       true,
       true,
       false,
-      true
+      true,
+      true,
+      true,
+      false
     ]
   },
-  "hash": "9c6b05b8648f68d8bd3ccee57bb1027756cb03f6bd10b26c5dd22a42e0393f09"
+  "hash": "a37243c7e49eda4602d746d7510dded43cdf0ab06ee3158ef30bab21442e50df"
 }

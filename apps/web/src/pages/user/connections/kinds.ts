@@ -7,6 +7,7 @@ import {
   FEATURE_DNDBEYOND_IMPORT,
   FEATURE_IMAGE_GENERATION,
 } from "@/api/featureFlags";
+import type { ShareableKind } from "@/api/connectionSharing";
 
 /**
  * Spec 118 US9 (FR-131): what connections are for. The page draws a group
@@ -84,6 +85,12 @@ export interface ConnectionKind {
    */
   legacyPath?: string;
   /**
+   * Spec 125 (FR-040): set when a connection of this kind may be shared
+   * with a world. Its section then offers "Share with a world" on each
+   * connection, and lists its shares. `kind` is the server's name for it.
+   */
+  shareable?: { kind: ShareableKind };
+  /**
    * Lists, makes (where this kind is made here) and disconnects connections
    * of the kind. Lazy, so a hidden kind loads no code and fetches nothing
    * (FR-017).
@@ -112,6 +119,7 @@ export const CONNECTION_KINDS: readonly ConnectionKind[] = [
     holds: [{ kind: "link", what: "a key for each generator you pair" }],
     flag: FEATURE_IMAGE_GENERATION,
     legacyPath: "/settings/local-ai",
+    shareable: { kind: "LOCAL_AI" },
     Section: lazy(retryImport(() => import("./LocalAiSuitesSection"))),
   },
   {

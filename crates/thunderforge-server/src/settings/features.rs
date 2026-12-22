@@ -66,6 +66,13 @@ pub const DNDBEYOND_IMPORT: &str = "feature.dndbeyond_import";
 /// With it off the server refuses every request the companion writes.
 pub const DISCORD_COMPANION: &str = "feature.discord_companion";
 
+/// Sharing a connected generator with a world (spec 125, research D14). On
+/// by default; reads off whenever [`IMAGE_GENERATION`] is off.
+pub const CONNECTION_SHARING: &str = "feature.connection_sharing";
+
+/// Flags that read off whenever another is off: (flag, what it needs).
+const NEEDS: &[(&str, &str)] = &[(CONNECTION_SHARING, IMAGE_GENERATION)];
+
 /// One flag, and who may be told how it is set.
 #[derive(Debug, Clone, Copy)]
 pub struct Feature {
@@ -96,6 +103,10 @@ pub const FEATURES: &[Feature] = &[
         public: true,
     },
     Feature {
+        key: CONNECTION_SHARING,
+        public: false,
+    },
+    Feature {
         key: DISCORD_COMPANION,
         public: false,
     },
@@ -121,6 +132,10 @@ pub const FEATURES: &[Feature] = &[
 pub fn is_on(settings: &Settings, key: &str) -> bool {
     FEATURES.iter().any(|feature| feature.key == key)
         && settings.value(key).and_then(parse_bool).unwrap_or(false)
+        && NEEDS
+            .iter()
+            .filter(|(flag, _)| *flag == key)
+            .all(|(_, needed)| is_on(settings, needed))
 }
 
 /// Whether a flag is on for this request. The one question server code asks.
@@ -203,6 +218,19 @@ mod tests {
         assert!(!is_on(&Settings::default(), "feature.nothing_by_this_name"));
         // A real setting that happens to be a boolean is still not a flag.
         assert!(!is_on(&Settings::default(), "mail.enabled"));
+    }
+
+    #[test]
+    fn connection_sharing_reads_off_while_image_generation_is_off() {
+        let settings = |sharing: &str, images: &str| {
+            Settings::default().overlaid(vec![
+                (CONNECTION_SHARING, Some(sharing.to_owned())),
+                (IMAGE_GENERATION, Some(images.to_owned())),
+            ])
+        };
+        assert!(is_on(&settings("true", "true"), CONNECTION_SHARING));
+        assert!(!is_on(&settings("true", "false"), CONNECTION_SHARING));
+        assert!(!is_on(&settings("false", "true"), CONNECTION_SHARING));
     }
 
     #[test]

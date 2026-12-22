@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO connection_shares\n           (id, kind, connection_id, world_id, sharer_id, sharer_name, run_mode, targets,\n            created_by, updated_by)\n         VALUES ($1, 'local_ai', $2, $3, $4, 'A', 'waits_for_approval', 'own_characters', $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a338b540dfb564f719fc98b535d5c69613283bf3cb7629d0062ab54271d04fee"
+}

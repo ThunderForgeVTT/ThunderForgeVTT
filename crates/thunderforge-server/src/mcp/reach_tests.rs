@@ -523,3 +523,137 @@ fn a_rollback_import_id_reaches_its_actors_world() {
         "refused: only the world's Game Master's own assistant may roll a character back"
     );
 }
+
+// ── Spec 125 T015 (research D13, contracts/graphql.md) ─────────────────
+
+/// A share of a made-up connection by `sharer` with `world`, and one request
+/// through it by `asker`: (share, request).
+async fn a_share_and_a_request(
+    conn: &mut sqlx::PgConnection,
+    sharer: Uuid,
+    asker: Uuid,
+    world: Uuid,
+) -> (Uuid, Uuid) {
+    let share = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO connection_shares
+           (id, kind, connection_id, world_id, sharer_id, sharer_name, run_mode, targets,
+            created_by, updated_by)
+         VALUES ($1, 'local_ai', $2, $3, $4, 'A', 'waits_for_approval', 'own_characters', $4, $4)",
+        share,
+        Uuid::now_v7(),
+        world,
+        sharer,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("a share");
+    let request = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO shared_requests
+           (id, share_id, world_id, asker_id, asker_name, kind, subject_id, approval,
+            created_by, updated_by)
+         VALUES ($1, $2, $3, $4, 'B', 'local_ai', $5, 'awaiting', $4, $4)",
+        request,
+        share,
+        world,
+        asker,
+        Uuid::now_v7(),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("a request");
+    (share, request)
+}
+
+#[test]
+fn share_and_shared_request_and_connection_ids_are_known_kinds() {
+    assert_eq!(kind_of("shareId"), Some(IdKind::ConnectionShare));
+    assert_eq!(kind_of("sharedRequestId"), Some(IdKind::SharedRequest));
+    assert_eq!(kind_of("connectionId"), Some(IdKind::OwnConnection));
+    assert!(is_personal(IdKind::SharedRequest));
+    assert!(!is_personal(IdKind::ConnectionShare));
+}
+
+#[tokio::test]
+async fn a_share_id_reaches_its_shares_world() {
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    let mut db = test_db();
+    let sharer = insert_test_user(&mut db);
+    let asker = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, sharer);
+    let mut conn = crate::db::acquire(&crate::test_support::test_app_state().pg)
+        .await
+        .expect("db");
+    let (share, _) = a_share_and_a_request(&mut conn, sharer, asker, world).await;
+    assert_eq!(
+        world_of(&mut conn, IdKind::ConnectionShare, share)
+            .await
+            .unwrap(),
+        Some(world)
+    );
+    // Anyone may name it (members see shares exist): the resolver decides.
+    let ids = collect_ids(&json!({ "shareId": share.to_string() }));
+    assert_eq!(
+        resolve(&mut conn, asker, &ids).await.unwrap(),
+        Ok(std::collections::BTreeMap::from([(
+            world,
+            share.to_string()
+        )]))
+    );
+}
+
+#[tokio::test]
+async fn a_shared_request_id_reaches_only_for_its_sharer_and_reads_as_unknown_to_anyone_else() {
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    let mut db = test_db();
+    let sharer = insert_test_user(&mut db);
+    let asker = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, sharer);
+    let mut conn = crate::db::acquire(&crate::test_support::test_app_state().pg)
+        .await
+        .expect("db");
+    let (_, request) = a_share_and_a_request(&mut conn, sharer, asker, world).await;
+    let theirs = collect_ids(&json!({ "sharedRequestId": request.to_string() }));
+    assert_eq!(
+        resolve(&mut conn, sharer, &theirs).await.unwrap(),
+        Ok(std::collections::BTreeMap::from([(
+            world,
+            request.to_string()
+        )]))
+    );
+    // The asker, and anyone else: word for word what a random id gets.
+    let random = Uuid::now_v7();
+    let nothing = collect_ids(&json!({ "sharedRequestId": random.to_string() }));
+    for someone in [asker, Uuid::now_v7()] {
+        let refused = resolve(&mut conn, someone, &theirs)
+            .await
+            .unwrap()
+            .unwrap_err();
+        let unknown = resolve(&mut conn, someone, &nothing)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            Refused::OutsideGrant { sent: refused }
+                .message()
+                .replace(&request.to_string(), "<id>"),
+            Refused::OutsideGrant { sent: unknown }
+                .message()
+                .replace(&random.to_string(), "<id>"),
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_connection_id_is_skipped_by_reach() {
+    let mut conn = crate::db::acquire(&crate::test_support::test_app_state().pg)
+        .await
+        .expect("db");
+    let ids = collect_ids(&json!({ "input": { "connectionId": Uuid::now_v7().to_string() } }));
+    assert!(ids.unknown.is_empty());
+    assert_eq!(
+        resolve(&mut conn, Uuid::now_v7(), &ids).await.unwrap(),
+        Ok(std::collections::BTreeMap::new())
+    );
+}

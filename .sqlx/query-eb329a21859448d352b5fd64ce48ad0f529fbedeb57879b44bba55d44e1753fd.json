@@ -1,0 +1,193 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO connection_shares\n           (id, kind, connection_id, world_id, sharer_id, sharer_name, run_mode, daily_cap,\n            targets, sharer_first, created_by, updated_by)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $5, $5)\n         ON CONFLICT (kind, connection_id, world_id) WHERE ended_at IS NULL DO NOTHING\n         RETURNING id, kind, connection_id, world_id, sharer_id, sharer_name, run_mode,\n                   daily_cap, targets, sharer_first, paused_at, created_at, ended_at,\n                   ended_reason",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sharer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sharer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "run_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "run_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "daily_cap",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "daily_cap"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "targets",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "targets"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "sharer_first",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_first"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "paused_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "paused_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "ended_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "ended_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "eb329a21859448d352b5fd64ce48ad0f529fbedeb57879b44bba55d44e1753fd"
+}

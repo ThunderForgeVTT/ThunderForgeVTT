@@ -125,6 +125,7 @@ pub mod scene_levels;
 pub mod secret_sealer;
 pub mod session;
 pub mod settings;
+pub mod sharing;
 pub mod sheet;
 pub mod sheet_import;
 pub mod staged_content;

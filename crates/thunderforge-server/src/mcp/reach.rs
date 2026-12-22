@@ -66,6 +66,16 @@ pub enum IdKind {
     /// A sheet import or rollback on an actor (spec 048), named by
     /// `rollBackActor`'s `toImportId`. Its world is its actor's.
     ActorImport,
+    /// Spec 125: a share of a connection with a world. Members see shares
+    /// exist, so it reaches its world; the resolver checks who may change
+    /// it.
+    ConnectionShare,
+    /// Spec 125: a request through a share, awaiting its sharer's decision.
+    /// Personal: it reaches only for the share's sharer.
+    SharedRequest,
+    /// Spec 125: one of the caller's own connections (`shareConnection`).
+    /// Account-scoped: the resolver checks ownership and records a miss.
+    OwnConnection,
     /// Belongs to an account, not a world (collections, compendiums): the
     /// resolvers already confine it to the person.
     AccountScoped,
@@ -107,6 +117,10 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("pictureId", IdKind::GeneratedPicture),
     ("collectionId", IdKind::AccountScoped),
     ("compendiumId", IdKind::AccountScoped),
+    // Spec 125: a share, a request through one, and one's own connection.
+    ("shareId", IdKind::ConnectionShare),
+    ("sharedRequestId", IdKind::SharedRequest),
+    ("connectionId", IdKind::OwnConnection),
 ];
 
 /// Tools whose top-level argument is a bare `id`, and what it names. A
@@ -529,6 +543,17 @@ pub async fn world_of(
     Ok(match kind {
         IdKind::World => Some(id),
         IdKind::AccountScoped => None,
+        IdKind::OwnConnection => None,
+        IdKind::ConnectionShare => {
+            sqlx::query_scalar!("SELECT world_id FROM connection_shares WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::SharedRequest => {
+            sqlx::query_scalar!("SELECT world_id FROM shared_requests WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
         IdKind::Scene => {
             sqlx::query_scalar!("SELECT world_id FROM scenes WHERE scene_id = $1", id)
                 .fetch_optional(&mut *conn)
@@ -692,7 +717,10 @@ pub async fn world_of(
 /// of these reaches only among the caller's own, so another person's reads,
 /// word for word, as an id that leads nowhere.
 pub fn is_personal(kind: IdKind) -> bool {
-    matches!(kind, IdKind::ImageJob | IdKind::DndBeyondJob)
+    matches!(
+        kind,
+        IdKind::ImageJob | IdKind::DndBeyondJob | IdKind::SharedRequest
+    )
 }
 
 /// The world of one of `caller`'s own jobs, or `None` for anyone else's.
@@ -721,6 +749,18 @@ pub async fn own_world_of(
             .fetch_optional(&mut *conn)
             .await?
         }
+        // Spec 125: a request awaiting a decision is its sharer's.
+        IdKind::SharedRequest => {
+            sqlx::query_scalar!(
+                "SELECT r.world_id FROM shared_requests r
+                 JOIN connection_shares s ON s.id = r.share_id
+                 WHERE r.id = $1 AND s.sharer_id = $2",
+                id,
+                caller
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
         other => world_of(conn, other, id).await?,
     })
 }
@@ -736,7 +776,7 @@ pub async fn resolve(
 ) -> Result<Result<BTreeMap<Uuid, String>, String>, sqlx::Error> {
     let mut worlds = BTreeMap::new();
     for (kind, id) in &ids.known {
-        if *kind == IdKind::AccountScoped {
+        if matches!(kind, IdKind::AccountScoped | IdKind::OwnConnection) {
             continue;
         }
         match own_world_of(conn, caller, *kind, *id).await? {

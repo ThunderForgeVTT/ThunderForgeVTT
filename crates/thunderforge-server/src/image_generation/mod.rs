@@ -28,6 +28,7 @@ pub mod metrics;
 pub mod prompt_guidance;
 pub mod provenance;
 pub mod reports;
+pub mod shared;
 pub mod sweep;
 pub mod targets;
 pub mod worker_keys;
@@ -233,4 +234,4 @@ pub fn spawn_background(state: AppState) -> tokio::task::JoinHandle<()> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

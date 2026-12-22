@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.world_id FROM shared_requests r\n                 JOIN connection_shares s ON s.id = r.share_id\n                 WHERE r.id = $1 AND s.sharer_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shared_requests",
+            "name": "world_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9275a60b349d4ec57a10f063d9a5775b1df8d75a5b12dddbc265933465af9aef"
+}

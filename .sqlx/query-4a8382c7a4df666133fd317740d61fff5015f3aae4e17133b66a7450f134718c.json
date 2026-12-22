@@ -1,0 +1,184 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, kind, connection_id, world_id, sharer_id, sharer_name, run_mode, daily_cap,\n                targets, sharer_first, paused_at, created_at, ended_at, ended_reason\n         FROM connection_shares WHERE world_id = $1 AND ended_at IS NULL\n         ORDER BY created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sharer_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "sharer_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "run_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "run_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "daily_cap",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "daily_cap"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "targets",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "targets"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "sharer_first",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "sharer_first"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "paused_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "paused_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "ended_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "connection_shares",
+            "name": "ended_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4a8382c7a4df666133fd317740d61fff5015f3aae4e17133b66a7450f134718c"
+}

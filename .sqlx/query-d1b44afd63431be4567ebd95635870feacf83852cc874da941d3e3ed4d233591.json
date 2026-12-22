@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT j.id, j.prompt, j.negative_prompt, j.width, j.height, j.seed_requested,\n                  j.deadline_at\n           FROM image_generation_jobs j\n           WHERE j.requested_by = $1 AND j.state = 'waiting'\n             AND ($3 OR j.negative_prompt = '' OR NOT EXISTS (\n                   SELECT 1 FROM local_ai_keys k\n                   WHERE k.user_id = $1 AND k.id <> $2 AND k.revoked_at IS NULL\n                     AND k.reported_negative_prompt = 'honoured'\n                     AND k.last_seen_at > now() - make_interval(secs => $4)\n                     AND (SELECT count(*) FROM image_generation_jobs r\n                          WHERE r.local_ai_key_id = k.id AND r.state = 'running') < k.capacity))\n           ORDER BY j.created_at\n           LIMIT 1\n           FOR UPDATE OF j SKIP LOCKED",
+  "query": "SELECT id, prompt, negative_prompt, width, height, seed_requested,\n                      shared_request_id\n               FROM image_generation_jobs\n               WHERE id = $1 AND state = 'waiting'\n               FOR UPDATE SKIP LOCKED",
   "describe": {
     "columns": [
       {
@@ -71,22 +71,19 @@
       },
       {
         "ordinal": 6,
-        "name": "deadline_at",
-        "type_info": "Timestamptz",
+        "name": "shared_request_id",
+        "type_info": "Uuid",
         "origin": {
           "Table": {
             "table": "image_generation_jobs",
-            "name": "deadline_at"
+            "name": "shared_request_id"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
-        "Bool",
-        "Float8"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -96,8 +93,8 @@
       false,
       false,
       true,
-      false
+      true
     ]
   },
-  "hash": "67ab7f28805404f7b5d2f95216ae3907be71bebead9f7de0e5de2b89984dd257"
+  "hash": "d1b44afd63431be4567ebd95635870feacf83852cc874da941d3e3ed4d233591"
 }

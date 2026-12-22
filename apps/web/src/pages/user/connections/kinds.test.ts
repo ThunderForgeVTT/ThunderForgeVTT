@@ -56,3 +56,11 @@ describe("connectionsHref", () => {
     );
   });
 });
+
+describe("shareable kinds (spec 125 FR-040)", () => {
+  it("only the local AI suite declares itself shareable", () => {
+    const shareable = CONNECTION_KINDS.filter((kind) => kind.shareable);
+    expect(shareable.map((kind) => kind.anchor)).toEqual(["local-ai"]);
+    expect(shareable[0].shareable).toEqual({ kind: "LOCAL_AI" });
+  });
+});

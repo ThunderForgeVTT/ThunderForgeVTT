@@ -89,7 +89,8 @@ impl Loader<Key> for ProvenanceLoader {
                     workflow_fingerprint, negative_prompt_support, state, stage,
                     cancel_requested, reason_code,
                     reason_message, deadline_at, candidate_key, candidate_content_type,
-                    candidate_expires_at, asset_kind, asset_id, created_at, finished_at
+                    candidate_expires_at, asset_kind, asset_id, created_at, finished_at,
+                shared_request_id, shared_by_name, queued_at
              FROM image_generation_jobs
              WHERE state = 'accepted' AND asset_kind = ANY($1) AND asset_id = ANY($2)
              ORDER BY accepted_at DESC NULLS LAST, created_at DESC",

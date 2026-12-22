@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_permissions (id, actor_id, user_id, level)\n         VALUES ($1, $2, $3, 'Editor')\n         ON CONFLICT (actor_id, user_id) DO UPDATE SET level = 'Editor'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c914ca83726a8d1d5311d2eb2db72b1db7fc4f84b50d3a86aa0a2374422c3d88"
+}

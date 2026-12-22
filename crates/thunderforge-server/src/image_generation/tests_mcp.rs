@@ -20,10 +20,10 @@ use crate::test_support::pg::{
 };
 
 const ORIGIN: &str = "https://vtt.example";
-pub(super) const SCOPES: &str = "world:read images:generate";
+pub(crate) const SCOPES: &str = "world:read images:generate";
 
 /// A live connection of `user` to `world`, approved with `scopes`.
-pub(super) async fn connect(
+pub(crate) async fn connect(
     conn: &mut PgConnection,
     user: Uuid,
     world: Uuid,
@@ -103,7 +103,7 @@ pub(super) async fn connect(
     }
 }
 
-pub(super) fn schema(state: &AppState) -> Schema<QueryRoot, MutationRoot, EmptySubscription> {
+pub(crate) fn schema(state: &AppState) -> Schema<QueryRoot, MutationRoot, EmptySubscription> {
     Schema::build(
         QueryRoot::default(),
         MutationRoot::default(),
@@ -115,7 +115,7 @@ pub(super) fn schema(state: &AppState) -> Schema<QueryRoot, MutationRoot, EmptyS
 
 /// Calls `name` as an assistant would: `Ok` with its answer, or `Err` with
 /// the words the assistant is given.
-pub(super) async fn tool(
+pub(crate) async fn tool(
     state: &AppState,
     grant: &McpGrant,
     name: &str,
@@ -447,5 +447,127 @@ fn a_worker_key_opens_no_assistant_connection() {
         assert!(grant.is_none());
         // /api/graphql reads only the session cookie, never an
         // Authorization header, so a key there is nobody.
+    });
+}
+
+// ── Spec 125 T021: sharing through assistants ──────────────────────────
+
+#[test]
+fn an_askers_assistant_finds_a_shared_generator_and_asks_it() {
+    with(&crate::sharing::tests::sharing_on(), || async {
+        let c = crate::sharing::tests::cast().await;
+        let share = crate::sharing::tests::shared(&c).await;
+        // B's character is a player's character, in a world that lets
+        // players' assistants write.
+        sqlx::query!(
+            "UPDATE world_actors SET actor_type = 'character', is_npc = false WHERE id = $1",
+            c.t.actor
+        )
+        .execute(&c.t.state.pg)
+        .await
+        .unwrap();
+        crate::graphql::assistants::set_capabilities(
+            &mut crate::db::acquire(&c.t.state.pg).await.unwrap(),
+            c.t.world,
+            c.t.gm,
+            crate::mcp::grant::WorldCapabilities::from_flags(true, true, true, true),
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+        let grant = {
+            let mut conn = crate::db::acquire(&c.t.state.pg).await.unwrap();
+            connect(
+                &mut conn,
+                c.b,
+                c.t.world,
+                SCOPES,
+                Perspective::Character,
+                Some(c.t.actor),
+            )
+            .await
+        };
+        let seen = tool(
+            &c.t.state,
+            &grant,
+            "worldConnectionShares",
+            json!({ "worldId": c.t.world }),
+        )
+        .await
+        .unwrap();
+        let shares = &seen["worldConnectionShares"]["shares"];
+        assert_eq!(shares[0]["id"], json!(share), "{seen}");
+        assert_eq!(shares[0]["state"], json!("ONLINE"));
+        let mut ask = generate("ACTOR", c.t.actor, Some("portrait"), "a knight");
+        ask["input"]["shareId"] = json!(share);
+        let asked = tool(&c.t.state, &grant, "generateImage", ask)
+            .await
+            .unwrap();
+        assert_eq!(asked["generateImage"]["state"], "WAITING", "{asked}");
+        let job: Uuid = serde_json::from_value(asked["generateImage"]["id"].clone()).unwrap();
+        assert_eq!(
+            crate::sharing::tests::claim_with(&c.t.state, &c.ka_secret).await,
+            Some(job)
+        );
+    });
+}
+
+#[test]
+fn sharing_through_an_assistant_needs_the_share_scope() {
+    with(&crate::sharing::tests::sharing_on(), || async {
+        let c = crate::sharing::tests::cast().await;
+        let surface = McpSurface::from_sdl(&schema(&c.t.state).sdl()).unwrap();
+        for name in ["shareConnection", "myConnectionShares"] {
+            assert_eq!(
+                surface.tool(name).expect("a tool").scope,
+                "images:share",
+                "{name}"
+            );
+        }
+        assert_eq!(
+            surface.tool("worldConnectionShares").expect("a tool").scope,
+            "images:generate"
+        );
+        let args = json!({ "input": { "kind": "LOCAL_AI", "connectionId": c.ka,
+            "worldId": c.t.world, "rules": { "runMode": "AT_ONCE", "dailyCap": null,
+            "targets": "OWN_CHARACTERS", "sharerFirst": true } } });
+        let without = {
+            let mut conn = crate::db::acquire(&c.t.state.pg).await.unwrap();
+            connect(
+                &mut conn,
+                c.t.gm,
+                c.t.world,
+                SCOPES,
+                Perspective::GameMaster,
+                None,
+            )
+            .await
+        };
+        assert!(!without.scopes.contains("images:share"));
+        assert!(
+            tool(&c.t.state, &without, "shareConnection", args.clone())
+                .await
+                .is_err()
+        );
+        let with_scope = {
+            let mut conn = crate::db::acquire(&c.t.state.pg).await.unwrap();
+            connect(
+                &mut conn,
+                c.t.gm,
+                c.t.world,
+                "world:read images:generate images:share",
+                Perspective::GameMaster,
+                None,
+            )
+            .await
+        };
+        let shared = tool(&c.t.state, &with_scope, "shareConnection", args)
+            .await
+            .unwrap();
+        assert_eq!(
+            shared["shareConnection"]["kind"],
+            json!("LOCAL_AI"),
+            "{shared}"
+        );
     });
 }

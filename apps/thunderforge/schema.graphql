@@ -1013,6 +1013,15 @@ type AppMutationRoot {
 	"""
 	revokeLocalAiKey(id: UUID!): Boolean!
 	"""
+	Share one of your own image generators with a world you are a member
+	of, under your rules: whether requests run at once or wait for your
+	approval, a per-member daily cap, what members may ask for, and
+	whether your own pictures go first. Members then ask it for pictures
+	with `generateImage`'s `shareId`; you never see their pictures, and
+	their descriptions only while a request waits for your approval.
+	"""
+	shareConnection(input: ShareConnectionInput!): ConnectionShare! @mcp(scope: "images:share")
+	"""
 	Report a generated picture to this instance's administrators: one
 	you can see whose `generated` is true, by its `generatedPictureId`.
 	Say why in `reason` (at most 1000 characters). Nothing in the world
@@ -2268,6 +2277,21 @@ type AppQueryRoot {
 	Never a secret.
 	"""
 	connectedLocalAiSuites: [LocalAiKey!]!
+	"""
+	The generators you share with worlds, newest first, each with its
+	rules and its recent requests (who asked and for what kind of
+	target; never a prompt or a picture). `includeEnded` adds the
+	shares that ended.
+	"""
+	myConnectionShares(includeEnded: Boolean! = false): [ConnectionShare!]! @mcp(scope: "images:share")
+	"""
+	The image generators members have shared with this world, by whom,
+	and how each stands for you now: ONLINE, OFFLINE, PAUSED or AT_LIMIT
+	(with `resetsAt`). To ask one for a picture, pass its `id` as
+	`shareId` to `generateImage`; the picture is made on the sharer's
+	computer, which receives your description to draw it.
+	"""
+	worldConnectionShares(worldId: UUID!): WorldConnectionSharing! @mcp(scope: "images:generate")
 	"""
 	Administrators: open reports about generated pictures, oldest first.
 	"""
@@ -3794,6 +3818,53 @@ type ConnectionGrantHandoff {
 }
 
 """
+A share, as its sharer sees it.
+"""
+type ConnectionShare {
+	id: UUID!
+	kind: ShareableKind!
+	connectionId: UUID!
+	"""
+	The connection's own label (the generator's name).
+	"""
+	connectionName: String!
+	world: WorldSummary!
+	rules: ConnectionShareRules!
+	paused: Boolean!
+	createdAt: DateTime!
+	endedAt: DateTime
+	endedReason: ShareEndReason
+	"""
+	Recent requests through this share: who, what kind of target, state.
+	No prompt, no picture.
+	"""
+	recentRequests(limit: Int! = 20): [SharedRequestSummary!]!
+}
+
+type ConnectionShareRules {
+	runMode: ShareRunMode!
+	"""
+	Pictures each member may ask for in a rolling day; null: no cap.
+	"""
+	dailyCap: Int
+	targets: ShareTargets!
+	"""
+	The sharer's own pictures go ahead of shared ones not yet started.
+	"""
+	sharerFirst: Boolean!
+}
+
+input ConnectionShareRulesInput {
+	runMode: ShareRunMode!
+	"""
+	1-200 pictures per member per rolling day; null: no cap.
+	"""
+	dailyCap: Int
+	targets: ShareTargets!
+	sharerFirst: Boolean!
+}
+
+"""
 Where a compendium came from, on the wire.
 
 Mirrors [`ContentOrigin`] rather than re-deriving it, and is read-only
@@ -4561,6 +4632,13 @@ input GenerateImageInput {
 	"""
 	shape: ImageShape
 	seed: Int
+	"""
+	Spec 125: a generator shared with the world
+	(`worldConnectionShares`), to have the picture made on it. The
+	picture is made on the sharer's computer, which receives the
+	description to draw it. Null: your own generator.
+	"""
+	shareId: UUID
 }
 
 input GenerateInviteCodeInput {
@@ -4602,6 +4680,23 @@ type GeneratedImageAsset {
 	"""
 	width: Int!
 	height: Int!
+}
+
+"""
+One generator a member may ask in a world (`ImageGenerationStatus`).
+"""
+type GeneratorChoice {
+	"""
+	Null: the caller's own generator.
+	"""
+	shareId: UUID
+	"""
+	"Your generator" or "{sharer}'s generator".
+	"""
+	label: String!
+	state: SharedGeneratorState!
+	remainingToday: Int
+	resetsAt: DateTime
 }
 
 enum GenieRewardRecipientMode {
@@ -7797,7 +7892,10 @@ type ImageGeneration {
 	was recorded).
 	"""
 	negativePromptUsed: Boolean
-	workerName: String
+	"""
+	Spec 125: whose generator made it, when it was made through a share.
+	"""
+	sharedBy: String
 	modelLabel: String
 	workflowFingerprint: String
 	seed: Int
@@ -7806,6 +7904,11 @@ type ImageGeneration {
 	requestedByName: String!
 	assistantClient: String
 	createdAt: DateTime!
+	"""
+	The generator that made it. For a picture made through a share, only
+	the generator's owner sees which of their machines it was.
+	"""
+	workerName: String
 	"""
 	Null once the account is gone.
 	"""
@@ -7862,6 +7965,11 @@ type ImageGenerationJob {
 	ignores it), saying so and what to do instead. Pass it on.
 	"""
 	notice: String
+	"""
+	Spec 125: set when it was asked of a generator shared with the
+	world: whose, and whether it waits for their approval.
+	"""
+	sharedRequest: SharedRequestForAsker
 }
 
 enum ImageGenerationState {
@@ -7875,6 +7983,14 @@ enum ImageGenerationState {
 	TIMED_OUT
 	CANCELLED
 	INTERRUPTED
+	"""
+	Spec 125: the sharer declined it (`reasonMessage` carries any reason).
+	"""
+	DECLINED
+	"""
+	Spec 125: no one decided it within a day.
+	"""
+	LAPSED
 }
 
 type ImageGenerationStatus {
@@ -7907,6 +8023,11 @@ type ImageGenerationStatus {
 	shapes: [ImageShape!]!
 	remainingToday: Int!
 	inFlight: Int!
+	"""
+	Spec 125: the generators the caller may ask in this world: their own
+	(`shareId` null) and those shared with it, each with its state.
+	"""
+	generators: [GeneratorChoice!]!
 }
 
 type ImageGenerationTarget {
@@ -10471,6 +10592,51 @@ type ShapeCreator {
 	shapeCount: Int!
 }
 
+input ShareConnectionInput {
+	kind: ShareableKind!
+	"""
+	One of your own connections: for LOCAL_AI, a generator's id from
+	your Connections page.
+	"""
+	connectionId: UUID!
+	"""
+	A world you are a member of.
+	"""
+	worldId: UUID!
+	rules: ConnectionShareRulesInput!
+}
+
+enum ShareEndReason {
+	STOPPED
+	STOPPED_BY_GM
+	SHARING_TURNED_OFF
+	CONNECTION_REVOKED
+	SHARER_LEFT
+}
+
+enum ShareRunMode {
+	AT_ONCE
+	WAITS_FOR_APPROVAL
+}
+
+enum ShareTargets {
+	"""
+	A member's own characters' portraits and tokens.
+	"""
+	OWN_CHARACTERS
+	"""
+	Whatever the member may already change in the world.
+	"""
+	WHAT_THEY_MAY_CHANGE
+}
+
+"""
+A kind of connection that may be shared.
+"""
+enum ShareableKind {
+	LOCAL_AI
+}
+
 """
 Spec 025 (FR-033): what a share-link viewer sees.
 
@@ -10533,6 +10699,16 @@ type SharedCollectionPreview {
 }
 
 """
+How a share looks to one member, now.
+"""
+enum SharedGeneratorState {
+	ONLINE
+	OFFLINE
+	PAUSED
+	AT_LIMIT
+}
+
+"""
 Read-only, world-identity-scrubbed projection of a shared item
 (mirrors `SharedActorPreview` — excludes id/worldId/createdBy/
 ownership block so an arbitrary logged-in viewer can't learn the
@@ -10543,6 +10719,37 @@ type SharedItemPreview {
 	description: String
 	iconAssetId: UUID
 	effects: [GraphQLItemEffect!]!
+}
+
+enum SharedRequestApproval {
+	NOT_NEEDED
+	AWAITING
+	APPROVED
+	DECLINED
+	LAPSED
+	STOPPED
+}
+
+"""
+Spec 125: a job made through a share, as its asker sees it.
+"""
+type SharedRequestForAsker {
+	approval: SharedRequestApproval!
+	sharerName: String!
+	declineReason: String
+}
+
+"""
+A request through a share, as its sharer sees it: who asked, for what
+kind of target, how it stands. Never its prompt, never its picture.
+"""
+type SharedRequestSummary {
+	id: UUID!
+	askerName: String!
+	targetKind: ImageGenerationTargetKind!
+	state: ImageGenerationState!
+	approval: SharedRequestApproval!
+	createdAt: DateTime!
 }
 
 type SheetContentChange {
@@ -11529,6 +11736,44 @@ type WorldCalendar {
 }
 
 """
+A share, as a member of its world sees it.
+"""
+type WorldConnectionShare {
+	"""
+	Pass it as `shareId` to `generateImage`.
+	"""
+	id: UUID!
+	kind: ShareableKind!
+	sharerName: String!
+	modelLabel: String
+	rules: ConnectionShareRules!
+	"""
+	For the caller.
+	"""
+	state: SharedGeneratorState!
+	"""
+	For the caller; null: no cap.
+	"""
+	remainingToday: Int
+	"""
+	When AT_LIMIT: when the caller may ask again.
+	"""
+	resetsAt: DateTime
+	"""
+	The caller is the sharer.
+	"""
+	mine: Boolean!
+}
+
+type WorldConnectionSharing {
+	"""
+	Whether members may share with the world.
+	"""
+	allowed: Boolean!
+	shares: [WorldConnectionShare!]!
+}
+
+"""
 A world's Discord connection, for its Game Master (US3).
 """
 type WorldDiscordConnection {
@@ -11909,6 +12154,14 @@ type WorldStatistics {
 	The encounter in progress, or `null`.
 	"""
 	activeEncounter: ActiveEncounterSummary
+}
+
+"""
+A world, by id and name.
+"""
+type WorldSummary {
+	id: UUID!
+	name: String!
 }
 
 """

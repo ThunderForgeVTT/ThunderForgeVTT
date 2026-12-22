@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE local_ai_keys SET last_seen_at = now() - interval '5 minutes' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0182b5dfa8cb7fa32823f3bebbef2a7034d5117d61f40924ee283b447589b2f8"
+}

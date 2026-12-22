@@ -25,7 +25,11 @@ export type ImageGenerationState =
   | "FAILED"
   | "TIMED_OUT"
   | "CANCELLED"
-  | "INTERRUPTED";
+  | "INTERRUPTED"
+  /** Spec 125: the sharer declined the request. */
+  | "DECLINED"
+  /** Spec 125: the request waited 24 hours for the sharer's decision. */
+  | "LAPSED";
 
 export const FINAL_STATES: readonly ImageGenerationState[] = [
   "ACCEPTED",
@@ -35,6 +39,8 @@ export const FINAL_STATES: readonly ImageGenerationState[] = [
   "TIMED_OUT",
   "CANCELLED",
   "INTERRUPTED",
+  "DECLINED",
+  "LAPSED",
 ];
 
 export interface ImageGenerationTarget {
@@ -72,6 +78,39 @@ export interface ImageGenerationRecord {
   requestedByName: string;
   assistantClient: string | null;
   createdAt: string;
+  /** Spec 125: who shared the generator that made it; null when it was the
+   * asker's own. */
+  sharedBy: string | null;
+}
+
+/** Spec 125: how a request through a share stands with its sharer. */
+export type SharedRequestApproval =
+  | "NOT_NEEDED"
+  | "AWAITING"
+  | "APPROVED"
+  | "DECLINED"
+  | "LAPSED"
+  | "STOPPED";
+
+/** Spec 125: a job asked through a share, as its asker sees it. */
+export interface SharedRequestForAsker {
+  approval: SharedRequestApproval;
+  sharerName: string;
+  declineReason: string | null;
+}
+
+/** Spec 125: how a generator stands for the caller now. */
+export type SharedGeneratorState = "ONLINE" | "OFFLINE" | "PAUSED" | "AT_LIMIT";
+
+/** Spec 125: a generator the caller may choose in the Generate dialog. */
+export interface GeneratorChoice {
+  /** Null: the caller's own generator. */
+  shareId: string | null;
+  /** "Your generator" or "{sharer}'s generator". */
+  label: string;
+  state: SharedGeneratorState;
+  remainingToday: number | null;
+  resetsAt: string | null;
 }
 
 export interface ImageGenerationJob {
@@ -93,6 +132,8 @@ export interface ImageGenerationJob {
   generation: ImageGenerationRecord;
   /** Spec 116: set when the "leave out" text is not used. */
   notice: string | null;
+  /** Spec 125: null for a job on the asker's own generator. */
+  sharedRequest: SharedRequestForAsker | null;
 }
 
 export interface ImageGenerationStatus {
@@ -107,6 +148,9 @@ export interface ImageGenerationStatus {
   shapes: ImageShape[];
   remainingToday: number;
   inFlight: number;
+  /** Spec 125: the caller's own generator (if connected) and every
+   * generator shared with the world, each with its state for them. */
+  generators: GeneratorChoice[];
 }
 
 export interface LocalAiKey {
@@ -128,6 +172,8 @@ export interface GenerateImageInput {
   negativePrompt?: string | null;
   shape?: ImageShape | null;
   seed?: number | null;
+  /** Spec 125: a generator shared with the world; null for one's own. */
+  shareId?: string | null;
 }
 
 const ASSET = `id assetKind assetId url thumbnailUrl attached width height`;
@@ -138,9 +184,10 @@ const JOB = `
   createdAt finishedAt candidateUrl candidateExpiresAt
   asset { ${ASSET} }
   notice
+  sharedRequest { approval sharerName declineReason }
   generation {
     prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
-    requestedByName assistantClient createdAt
+    requestedByName assistantClient createdAt sharedBy
   }
 `;
 const KEY = `id name connected lastSeenAt reportedModelLabel reportedVersion reportedNegativePrompt createdAt ownerName`;
@@ -155,6 +202,7 @@ export async function fetchImageGenerationStatus(
       imageGenerationStatus(worldId: $worldId) {
         available reason message modelLabel negativePrompt promptTips shapes
         remainingToday inFlight
+        generators { shareId label state remainingToday resetsAt }
       }
     }`,
     { worldId },
@@ -338,7 +386,7 @@ export async function openReportedRecord(
     `query ImageGenerationRecord($reportId: UUID!) {
       imageGenerationRecord(reportId: $reportId) {
         prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
-        requestedByName assistantClient createdAt
+        requestedByName assistantClient createdAt sharedBy
       }
     }`,
     { reportId },

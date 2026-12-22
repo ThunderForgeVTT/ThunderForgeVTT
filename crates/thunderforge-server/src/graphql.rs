@@ -471,6 +471,7 @@ pub struct QueryRoot(
     image_assets::ImageAssetQuery,
     // Spec 112: pictures made on the person's own local AI suite.
     crate::image_generation::graphql::ImageGenerationQuery,
+    crate::sharing::graphql::SharingQuery,
     // Spec 124 US5: picture reports, and a record opened only from one.
     crate::image_generation::reports::PictureReportQuery,
     // Spec 118: D&D Beyond import, its connection and the actor's link.
@@ -670,6 +671,7 @@ pub struct MutationRoot(
     image_assets::ImageAssetMutation,
     // Spec 112: generate, accept, discard; worker keys.
     crate::image_generation::graphql::ImageGenerationMutation,
+    crate::sharing::graphql::SharingMutation,
     // Spec 124 US5: reporting a generated picture; closing a report.
     crate::image_generation::reports::PictureReportMutation,
     // Spec 117 US4: a link to see a waiting picture.

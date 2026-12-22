@@ -17,8 +17,9 @@ use uuid::Uuid;
 
 use super::prompt_guidance::{HONOURED, IGNORED};
 use super::worker_keys::{self, Bearer};
-use super::{CLAIM_WAIT, CONNECTED_WITHIN, HEARTBEAT, jobs};
+use super::{CLAIM_WAIT, CONNECTED_WITHIN, HEARTBEAT, SILENCE, jobs};
 use crate::image_upload_tickets::{self, Target as TicketTarget};
+use crate::sharing::queue::{self, Candidate};
 use crate::state::AppState;
 use thunderforge_imagegen::protocol::{
     self, ClaimAnswer, ClaimedJob, Fail, Hello, HelloAnswer, Progress, ProgressAnswer, UploadTicket,
@@ -183,6 +184,12 @@ fn key_unknown() -> Response {
 /// One attempt at taking a waiting job of the key owner's. Takes and drops
 /// one connection.
 async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::Error> {
+    // Read before the connection is taken: never two at once.
+    let sharing_on = crate::sharing::flag_on(state).await;
+    let timeout_seconds = match super::resolve(state).await {
+        Ok((_, limits)) => limits.timeout_seconds,
+        Err(_) => super::Limits::from_settings(&Default::default()).timeout_seconds,
+    };
     let mut conn = crate::db::acquire(&state.pg).await?;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
     // Spec 124 (R2): the key is checked again in the transaction that hands
@@ -215,47 +222,95 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
     // Spec 116: a key whose model does not honour "leave out" text passes
     // over a job that has some while another of the person's connected keys
     // honours it and has a free slot; that key takes it on its next claim.
+    // It applies to the owner's own jobs only: a shared job is pinned to the
+    // one shared key (spec 125 D1).
+    //
+    // Spec 125 (research D1, D7): the key takes its owner's own jobs, and
+    // jobs admitted through a live share of this very key whose approval is
+    // not awaited, while sharing is on. Up to 32 are read, and the queue
+    // picks one: members take turns, a sharer-first share yields to its
+    // sharer's own.
     let honours = bearer.negative_prompt.as_deref() == Some(HONOURED);
-    let Some(job) = sqlx::query!(
-        r#"SELECT j.id, j.prompt, j.negative_prompt, j.width, j.height, j.seed_requested,
-                  j.deadline_at
+    let eligible = sqlx::query!(
+        r#"SELECT j.id, j.requested_by, j.queued_at, s.sharer_first AS "sharer_first?"
            FROM image_generation_jobs j
-           WHERE j.requested_by = $1 AND j.state = 'waiting'
-             AND ($3 OR j.negative_prompt = '' OR NOT EXISTS (
-                   SELECT 1 FROM local_ai_keys k
-                   WHERE k.user_id = $1 AND k.id <> $2 AND k.revoked_at IS NULL
-                     AND k.reported_negative_prompt = 'honoured'
-                     AND k.last_seen_at > now() - make_interval(secs => $4)
-                     AND (SELECT count(*) FROM image_generation_jobs r
-                          WHERE r.local_ai_key_id = k.id AND r.state = 'running') < k.capacity))
-           ORDER BY j.created_at
-           LIMIT 1
-           FOR UPDATE OF j SKIP LOCKED"#,
+           LEFT JOIN shared_requests r ON r.id = j.shared_request_id
+           LEFT JOIN connection_shares s ON s.id = r.share_id
+           WHERE j.state = 'waiting'
+             AND ((j.requested_by = $1 AND j.shared_request_id IS NULL
+                   AND ($3 OR j.negative_prompt = '' OR NOT EXISTS (
+                     SELECT 1 FROM local_ai_keys k
+                     WHERE k.user_id = $1 AND k.id <> $2 AND k.revoked_at IS NULL
+                       AND k.reported_negative_prompt = 'honoured'
+                       AND k.last_seen_at > now() - make_interval(secs => $4)
+                       AND (SELECT count(*) FROM image_generation_jobs x
+                            WHERE x.local_ai_key_id = k.id AND x.state = 'running') < k.capacity)))
+               OR ($5 AND j.shared_request_id IS NOT NULL
+                   AND s.ended_at IS NULL AND s.kind = 'local_ai' AND s.connection_id = $2
+                   AND r.approval IN ('not_needed', 'approved')))
+           ORDER BY j.queued_at
+           LIMIT 32"#,
         bearer.user_id,
         bearer.key_id,
         honours,
         CONNECTED_WITHIN.num_seconds() as f64,
+        sharing_on,
     )
-    .fetch_optional(&mut *tx)
-    .await?
-    else {
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut candidates: Vec<Candidate> = eligible
+        .into_iter()
+        .map(|row| Candidate {
+            job_id: row.id,
+            asker: row.requested_by.unwrap_or_default(),
+            queued_at: row.queued_at,
+            sharer_first: row.sharer_first,
+        })
+        .collect();
+    // The pick, locked; if another claim took it meanwhile, pick once more.
+    let mut job = None;
+    for _ in 0..2 {
+        let Some(chosen) = queue::pick(&candidates) else {
+            break;
+        };
+        job = sqlx::query!(
+            r#"SELECT id, prompt, negative_prompt, width, height, seed_requested,
+                      shared_request_id
+               FROM image_generation_jobs
+               WHERE id = $1 AND state = 'waiting'
+               FOR UPDATE SKIP LOCKED"#,
+            chosen
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if job.is_some() {
+            break;
+        }
+        candidates.retain(|c| c.job_id != chosen);
+    }
+    let Some(job) = job else {
         return Ok(Claimed::Nothing);
     };
-    sqlx::query!(
+    // The deadline runs from when the work starts (D8), not from when it
+    // was asked for: a job may have queued.
+    let deadline = sqlx::query_scalar!(
         "UPDATE image_generation_jobs
          SET state = 'running', stage = 'queued_locally', local_ai_key_id = $2,
              worker_name = $3, model_label = $4, workflow_fingerprint = $5,
              negative_prompt_support = $6,
+             deadline_at = now() + make_interval(secs => $7),
              claimed_at = now(), heartbeat_at = now(), updated_at = now()
-         WHERE id = $1",
+         WHERE id = $1
+         RETURNING deadline_at",
         job.id,
         bearer.key_id,
         bearer.name,
         bearer.model_label,
         bearer.workflow_fingerprint,
         bearer.negative_prompt,
+        (timeout_seconds + SILENCE.num_seconds()) as f64,
     )
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
     let now = Utc::now();
     let ticket = image_upload_tickets::issue(
@@ -281,7 +336,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
         width: u32::try_from(job.width).unwrap_or(1024),
         height: u32::try_from(job.height).unwrap_or(1024),
         seed: job.seed_requested.and_then(|s| u64::try_from(s).ok()),
-        deadline: job.deadline_at,
+        deadline,
         upload: UploadTicket {
             url: image_upload_tickets::upload_path(&ticket.token),
             expires_at: ticket.expires_at,
