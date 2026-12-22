@@ -23,6 +23,18 @@ const offTarget = (page: Page, id: string) =>
     return Math.round(section.getBoundingClientRect().top - margin);
   }, id);
 
+/**
+ * Wait for the jump to land on `id`. A landing is a state to wait for, not a
+ * time: "at rest" only means the page did not move for 400ms, which a smooth
+ * scroll stalled on a loaded machine also satisfies, mid-flight and before
+ * the jump has settled and corrected itself (this read 15, 83 and 1778 px off
+ * in `make ci`).
+ */
+const landedOn = (page: Page, id: string) =>
+  expect
+    .poll(async () => Math.abs(await offTarget(page, id)), { timeout: 15_000 })
+    .toBeLessThanOrEqual(4);
+
 const atRest = (page: Page) =>
   expect
     .poll(async () => {
@@ -37,15 +49,13 @@ test("a landing moved by anything but the reader is put back once the page rests
 }) => {
   await open(page);
   await page.getByTestId("nav-section-6").click();
+  await landedOn(page, "section-6");
   await atRest(page);
-  expect(Math.abs(await offTarget(page, "section-6"))).toBeLessThanOrEqual(4);
 
   // What a stalled smooth scroll did in CI: the page carried on moving after
   // the jump had settled, and came to rest far past the section.
   await page.evaluate(() => window.scrollBy({ top: 700, behavior: "instant" }));
-  await expect
-    .poll(async () => Math.abs(await offTarget(page, "section-6")))
-    .toBeLessThanOrEqual(4);
+  await landedOn(page, "section-6");
 });
 
 test("the reader taking over ends the hold: a key, then a scroll stays put", async ({
