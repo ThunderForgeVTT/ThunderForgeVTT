@@ -1,7 +1,7 @@
 # ADR-127: Shared Generators — a Connection May Serve a World
 
 **Date:** 2026-12-22
-**Status:** Proposed (spec 125; owner decisions OD1 settled 2026-12-21)
+**Status:** Accepted (owner, 2026-12-22; OD1 settled 2026-12-21)
 **Participants:** ThunderForgeVTT Team
 **Related:** spec 125 (shared connections) FR-002, FR-020, FR-050; spec 112 FR-005 (pictures are
 made on the asker's own generator); spec 124 FR-001 (a connection is its owner's alone); ADR-123
@@ -52,3 +52,6 @@ off for the world.
   still loses its running job under spec 124's revocation rule.)
 - Fairness among members is by turns within the sharer's queue; the sharer's own pictures go
   first when the share says so.
+- Generate stays offered to a member while any share with the world is listed, whatever its state
+  (owner, 2026-12-22); the dialog says why a listed generator cannot be used now ("Limit reached,
+  resets at …", "Paused by {sharer}"), and admission still refuses the request.
