@@ -7,3 +7,5 @@ pub mod dedupe;
 pub mod rustfs;
 pub mod svg;
 pub mod transcode;
+#[cfg(test)]
+mod transcode_limits_tests;

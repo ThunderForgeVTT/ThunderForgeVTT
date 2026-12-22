@@ -602,6 +602,13 @@ impl LoreAssistantQuery {
         };
         drop(conn);
         let content = sight.content(entry.id, &entry.content);
+        // Spec 127 (T045): too large to parse for headings; say so.
+        if content.len() > crate::markdown::bounds::MAX_MARKDOWN_BYTES {
+            let too_large = crate::markdown::bounds::TooLarge {
+                bytes: content.len(),
+            };
+            return Err(refused("TOO_LARGE", too_large.to_string()));
+        }
         let found = lore_assistant_text::section(&content, &wanted).map_err(|anchors| {
             refused(
                 "SECTION_AMBIGUOUS",

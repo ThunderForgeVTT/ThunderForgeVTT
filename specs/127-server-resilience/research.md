@@ -229,6 +229,63 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
   mutually recursive pairs outside the crates above may exist. T047 adds
   a recursion-on-input review to the US4 checklist.
 
+### R7 review (T047, 2026-12-22)
+
+Scan: every non-test `.rs` under `crates/` and `packs/`, each function's
+body searched for a bare, `self.` or `Self::` call to a function of the
+same file (direct recursion) and for two- and three-function cycles
+within a file (mutual recursion); then each hit read by hand. 190 hits;
+most were a resolver calling the free function it shares a name with,
+or a test helper. Out of the review's scope: `thunderforge-dice` (branch
+`fix-dice-limits`), `thunderforge-pdf` and `sheet_import` (T043, T044),
+and the browser-only crates (`engine`, `cache-browser`, `canvas-core`,
+`opfs`), which no server caller reaches.
+
+**Unbounded, reachable from caller input** (not fixed here; each wants a
+test-first task):
+
+- `thunderforge-server/src/telemetry/graphql_extension.rs:121`
+  `root_fields` follows fragment spreads (`:126-129`) with no visited
+  set, and runs in `parse_query` (`:292`), *before* validation rejects
+  fragment cycles. `query { ...A } fragment A on Query { ...A }` recurses
+  until the worker's stack overflows, and the process aborts; any
+  caller, signed in or not, can send it. Without a cycle, a fragment that
+  spreads the next one twice, forty deep, is 2^40 calls. The parser's own
+  limit (`async-graphql-parser-7.2.1/src/parse/executable.rs:3`,
+  `MAX_RECURSION_DEPTH` 64) bounds inline fragments only. Fix: a visited
+  set of fragment names (each fragment walked once).
+- `thunderforge-server/src/storage/svg.rs:51` `rasterise_svg`, reached
+  from every image upload through `transcode.rs:43`: `usvg` 0.47 converts
+  and `resvg` renders the element tree recursively, and neither has a
+  nesting limit that the review found (`roxmltree` 0.21 caps entity
+  depth at 10 and node count, not element depth). An SVG of 100 000
+  nested `<g>` is a few hundred KB. Unverified: a test should measure it
+  on an 8 MiB stack before deciding on a pre-scan (element depth cap).
+
+**Fixed by this spec**: Markdown block-quote and list nesting (T045,
+`markdown/bounds.rs`); image decode limits (T046).
+
+**Bounded, newly reviewed**:
+
+- `thunderforge-discord/src/twilight.rs:123,135` `option_value` <->
+  `options_of`: Discord nests options at most three deep (subcommand
+  group, subcommand, option), and the payload comes through serde_json's
+  128-depth limit.
+- `thunderforge-mcp/src/json_schema.rs:66,107` `object_schema` <->
+  `type_schema`: walks our own schema's types, with a `visiting` set.
+- `thunderforge-mcp/src/surface.rs:271` `base_name`: list wrappers of a
+  type in our own schema.
+- `thunderforge-server/src/settings/features.rs:132` `is_on` and
+  `settings/feature_cards.rs:219` `visit`: walk the compiled-in feature
+  needs, with a path set.
+
+**False positives** (name collisions, not recursion): `admin.rs:102`,
+`assistants.rs:559`, `lore_sync.rs:541,551`, `mutations_roll_check.rs:465`,
+`image_generation/provenance.rs:192,209`, `readiness/deployment.rs:84`,
+`markdown/links.rs:168`, `mail/outbox.rs:131`, `settings/resolver.rs:80`,
+the `*_impl` resolvers, the metrics `bounded` helpers, and the packs'
+`validate_*_data` wrappers.
+
 ## R8. Panics: unwind, contain, log, count
 
 - **Decision**: `[profile.release] panic = "unwind"`. The browser engine

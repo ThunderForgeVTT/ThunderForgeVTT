@@ -9,7 +9,9 @@
 //! uploads (FR-009). Uses the `image` crate's own resize, already a
 //! dependency for the transcode path above; no new dependency needed.
 
-use image::DynamicImage;
+use std::io::Cursor;
+
+use image::{DynamicImage, ImageFormat};
 
 /// Single source of truth for the upload size ceiling, reused (not
 /// duplicated) from the original `map_import.rs` constant so map-import
@@ -24,6 +26,54 @@ pub enum TranscodeError {
     Decode(String),
     #[error("failed to encode image as WebP: {0}")]
     Encode(String),
+    /// Spec 127 (T046): the header names a side over [`MAX_IMAGE_SIDE`], or
+    /// decoding would allocate more than the cap. Refused before decoding.
+    #[error(
+        "This image is too large to process (max {} px per side, {max_alloc_mb} MiB decoded).",
+        MAX_IMAGE_SIDE
+    )]
+    ImageLimits { max_alloc_mb: u64 },
+}
+
+/// Spec 127 (`contracts/budgets.md`, Content): the longest side any decode
+/// accepts, in pixels.
+pub const MAX_IMAGE_SIDE: u32 = 16_384;
+
+/// The decode allocation cap when `THUNDERFORGE_IMAGE_MAX_ALLOC_MB` is unset.
+pub const DEFAULT_IMAGE_MAX_ALLOC_MB: u64 = 256;
+
+/// The decode allocation cap in MiB: `THUNDERFORGE_IMAGE_MAX_ALLOC_MB`, or 256
+/// when it is unset, empty, zero or not a number.
+fn image_max_alloc_mb() -> u64 {
+    std::env::var("THUNDERFORGE_IMAGE_MAX_ALLOC_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|mb| *mb > 0)
+        .unwrap_or(DEFAULT_IMAGE_MAX_ALLOC_MB)
+}
+
+/// Decodes a raster image under explicit limits: no side over
+/// [`MAX_IMAGE_SIDE`] and no more than the allocation cap. The decoder reads
+/// the header first, so a few hundred bytes claiming ten gigapixels are
+/// refused without allocating for them. Every raster decode in this module
+/// goes through here.
+fn decode_bounded(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat), TranscodeError> {
+    let format = image::guess_format(bytes).map_err(|e| TranscodeError::Decode(e.to_string()))?;
+    let max_alloc_mb = image_max_alloc_mb();
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    limits.max_alloc = Some(max_alloc_mb.saturating_mul(1024 * 1024));
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| match e {
+        image::ImageError::Limits(_) => {
+            // TODO(127-count): refusals{image_limits}
+            TranscodeError::ImageLimits { max_alloc_mb }
+        }
+        other => TranscodeError::Decode(other.to_string()),
+    })?;
+    Ok((img, format))
 }
 
 #[derive(Debug)]
@@ -44,9 +94,7 @@ fn decode_upload(bytes: &[u8]) -> Result<(DynamicImage, String), TranscodeError>
         let img = super::svg::rasterise_svg(bytes).map_err(TranscodeError::Decode)?;
         return Ok((img, "svg".to_string()));
     }
-    let format = image::guess_format(bytes).map_err(|e| TranscodeError::Decode(e.to_string()))?;
-    let img = image::load_from_memory_with_format(bytes, format)
-        .map_err(|e| TranscodeError::Decode(e.to_string()))?;
+    let (img, format) = decode_bounded(bytes)?;
     Ok((img, format!("{format:?}").to_lowercase()))
 }
 
@@ -130,9 +178,7 @@ pub fn transcode_map_background(
         });
     }
 
-    let format = image::guess_format(bytes).map_err(|e| TranscodeError::Decode(e.to_string()))?;
-    let img = image::load_from_memory_with_format(bytes, format)
-        .map_err(|e| TranscodeError::Decode(e.to_string()))?;
+    let (img, format) = decode_bounded(bytes)?;
 
     let (source_width, source_height) = (img.width(), img.height());
     let cell = stored_cell_size(source_width, source_height, pixels_per_grid);
@@ -330,9 +376,7 @@ pub const MAX_CANVAS_TEXTURE_DIMENSION: u32 = 4096;
 /// pipeline (map import / canvas upload), so this never gates on size
 /// again.
 pub fn transcode_scene_preview(bytes: &[u8]) -> Result<TranscodedImage, TranscodeError> {
-    let format = image::guess_format(bytes).map_err(|e| TranscodeError::Decode(e.to_string()))?;
-    let img = image::load_from_memory_with_format(bytes, format)
-        .map_err(|e| TranscodeError::Decode(e.to_string()))?;
+    let (img, format) = decode_bounded(bytes)?;
 
     let preview = resize_to_max_dimension(&img, SCENE_PREVIEW_MAX_DIMENSION);
     let webp_bytes = encode_webp(&preview)?;

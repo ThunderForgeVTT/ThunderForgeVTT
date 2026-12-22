@@ -12,12 +12,15 @@
 //! which ammonia's default allowlist does not include at all).
 
 pub mod blocks;
+pub mod bounds;
 pub mod link_reader;
 pub mod links;
 pub mod lore_entry_links;
 pub mod mentions;
 #[cfg(test)]
 mod mentions_tests;
+#[cfg(test)]
+mod nesting_tests;
 pub mod slug;
 
 use std::collections::HashSet;
@@ -25,7 +28,14 @@ use std::collections::HashSet;
 /// Render Markdown source to sanitized, GFM-complete HTML (FR-004).
 /// Used both for a lore entry's live `content` and for re-rendering any
 /// past `world_lore_revisions.content_markdown` on demand (FR-017).
+///
+/// Spec 127 (T045): text over 256 KiB renders as one paragraph saying so,
+/// and nesting past 32 on a line is flattened first (`bounds`).
 pub fn render_to_safe_html(markdown: &str) -> String {
+    let markdown = match bounds::bound(markdown) {
+        Ok(markdown) => markdown,
+        Err(too_large) => return format!("<p>{too_large}</p>"),
+    };
     let mut options = comrak::Options::default();
     options.extension.table = true;
     options.extension.tasklist = true;
@@ -42,7 +52,7 @@ pub fn render_to_safe_html(markdown: &str) -> String {
     // Spec 108 (research R2): document and secret blocks become tokens that
     // render as paragraphs, and their wrappers after sanitizing. Whoever
     // calls this has already removed the secrets the reader may not see.
-    let (markdown, block_opens) = blocks::tokenize(markdown);
+    let (markdown, block_opens) = blocks::tokenize(&markdown);
     let raw_html = comrak::markdown_to_html(&markdown, &options);
 
     // Declared before `builder` so they're dropped *after* it (Rust drops

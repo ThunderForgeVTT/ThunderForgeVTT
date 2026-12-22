@@ -127,14 +127,20 @@ impl From<Heading> for crate::graphql::lore_assistant::LoreHeading {
     }
 }
 
+/// Spec 127 (T045): parsed through the renderer's budgets
+/// (`markdown::bounds`). Text over 256 KiB has no headings to offer; a
+/// flattened line keeps its line number, so sections still cut the source.
 fn parse_headings(markdown: &str) -> Vec<Heading> {
+    let Ok(markdown) = crate::markdown::bounds::bound(markdown) else {
+        return Vec::new();
+    };
     let mut options = comrak::Options::default();
     options.extension.table = true;
     options.extension.tasklist = true;
     options.extension.strikethrough = true;
     options.extension.autolink = true;
     let arena = comrak::Arena::new();
-    let root = comrak::parse_document(&arena, markdown, &options);
+    let root = comrak::parse_document(&arena, &markdown, &options);
     let mut anchorizer = comrak::Anchorizer::new();
     let mut out = Vec::new();
     for node in root.descendants() {
