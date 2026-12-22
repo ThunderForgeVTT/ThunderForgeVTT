@@ -28,6 +28,7 @@ pub mod records;
 pub mod redaction;
 pub mod save;
 pub mod size;
+pub mod traits;
 pub mod turn;
 pub mod weapon;
 
@@ -66,3 +67,7 @@ mod effects_tests;
 
 #[cfg(test)]
 mod save_perf_tests;
+
+/// Spec 126 T075: damage adjusted per typed part by the target's traits.
+#[cfg(test)]
+mod traits_tests;

@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_saves (id, world_id, scene_id, action_id, cause, target_token_id,\n                 ability, dc, status, visibility, created_by, updated_by)\n             VALUES ($1, $2, $3, $1, 'ad_hoc', $4, 'wisdom', 10, 'awaiting_roll', 'everyone',\n                 $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "04867407646bcc528c040df3be773f84443c979a53cb558596c918c3340e8975"
+}

@@ -31,6 +31,7 @@ const OFFER_FIELDS = `
   offerKind
   amount
   rolledAmount
+  parts { damageType rolled applied reasons }
   conditionId
   level
   saveId

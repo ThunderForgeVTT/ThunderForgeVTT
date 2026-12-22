@@ -44,6 +44,14 @@ pub(crate) struct DamageShape<'a> {
     pub critical: Option<thunderforge_combat::critical::CriticalDamage>,
 }
 
+/// What a hit's damage roll came to: its total, and the same split into the
+/// part's typed formulas (spec 126 US3).
+#[derive(Debug, Clone)]
+pub(crate) struct HitDamage {
+    pub total: f64,
+    pub parts: Vec<thunderforge_rules::traits::DamagePart>,
+}
+
 /// A hit's damage roll, shaped by the attacker's pack and recorded like any
 /// roll as `damage`, or `None` when the part has nothing to roll.
 #[allow(clippy::too_many_arguments)]
@@ -56,7 +64,7 @@ pub(crate) async fn roll_hit_damage_pg<R: Rng + Send>(
     shape: DamageShape<'_>,
     mut meta: RollMeta,
     rng: &mut R,
-) -> Result<Option<(Uuid, RollResolution, f64)>, FightRefusal> {
+) -> Result<Option<(Uuid, RollResolution, HitDamage)>, FightRefusal> {
     let Some(source) = damage_source(&part.damage) else {
         return Ok(None);
     };
@@ -92,6 +100,16 @@ pub(crate) async fn roll_hit_damage_pg<R: Rng + Send>(
         meta.facets.push(critical::critical_damage_facet(mode));
     }
     let doubled = critical.map(|(_, mode)| mode);
+    // Each formula as it was rolled within the whole, for the split.
+    let per_part: Vec<String> =
+        part.damage
+            .iter()
+            .map(|formula| match doubled {
+                Some(mode) => critical::critical_damage_formula(formula, mode)
+                    .unwrap_or_else(|_| formula.clone()),
+                None => formula.clone(),
+            })
+            .collect();
     crate::combat::attack::roll_and_record_pg(
         conn,
         world_id,
@@ -104,8 +122,16 @@ pub(crate) async fn roll_hit_damage_pg<R: Rng + Send>(
     )
     .await
     .map(|(id, resolution, value)| {
-        let value = doubled.map_or(value, |mode| critical::critical_total(mode, value));
-        Some((id, resolution, value))
+        let total = doubled.map_or(value, |mode| critical::critical_total(mode, value));
+        let split = thunderforge_combat::attack::split_damage(&per_part, &resolution, bindings)
+            .map(|values| {
+                values
+                    .into_iter()
+                    .map(|v| doubled.map_or(v, |mode| critical::critical_total(mode, v)))
+                    .collect()
+            });
+        let parts = crate::combat::traits::typed_parts(&part.damage_types, split, total);
+        Some((id, resolution, HitDamage { total, parts }))
     })
 }
 
@@ -121,7 +147,7 @@ pub(crate) async fn settle_hit_pg(
     part: &Part,
     target: Uuid,
     attack_id: Uuid,
-    amount: f64,
+    damage: &HitDamage,
     flags: &[String],
 ) -> Result<Option<Uuid>, FightRefusal> {
     use sqlx::Connection as _;
@@ -151,7 +177,22 @@ pub(crate) async fn settle_hit_pg(
     )
     .fetch_one(&mut *conn)
     .await?;
-    let amount = offered_amount(amount);
+    // Spec 126 US3: each typed part after the target's traits.
+    let rule = target_system
+        .as_deref()
+        .and_then(|id| combat_for_system(systems_dir, id).damage_traits.clone());
+    let adjusted = if rule.is_some() {
+        let (sheet, in_force) =
+            crate::combat::traits::target_pg(&mut *conn, systems_dir, target).await?;
+        crate::combat::traits::adjust_damage(&damage.parts, rule.as_ref(), &sheet, &in_force, false)
+    } else {
+        crate::combat::traits::AdjustedDamage {
+            rolled: offered_amount(damage.total),
+            amount: offered_amount(damage.total),
+            parts: None,
+        }
+    };
+    let amount = adjusted.amount;
     let offer_id = Uuid::now_v7();
     insert_offer_pg(
         &mut *conn,
@@ -172,8 +213,8 @@ pub(crate) async fn settle_hit_pg(
             updated_by: user_id,
             created_at: now,
             updated_at: now,
-            rolled_amount: None,
-            parts: None,
+            rolled_amount: adjusted.parts.as_ref().map(|_| adjusted.rolled),
+            parts: adjusted.parts.clone(),
             save_id: None,
             effect_id: None,
             condition_id: None,

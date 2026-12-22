@@ -1,0 +1,642 @@
+## cargo test -p thunderforge-combat --lib damage_parts
+   Compiling thunderforge-dice v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-dice)
+   Compiling thunderforge-rules v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-rules)
+   Compiling thunderforge-canvas-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-canvas-core)
+warning: failed to parse serde attribute
+  | 
+  | transparent 
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+   Compiling thunderforge-combat v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-combat)
+warning: unused import: `super::*`
+ --> crates/thunderforge-combat/src/damage_parts_tests.rs:6:5
+  |
+6 | use super::*;
+  |     ^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0425]: cannot find function `split_damage` in this scope
+  --> crates/thunderforge-combat/src/damage_parts_tests.rs:35:9
+   |
+35 |         split_damage(&parts, &resolution, &PlaceholderBindings::default()),
+   |         ^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `split_damage` in this scope
+  --> crates/thunderforge-combat/src/damage_parts_tests.rs:46:9
+   |
+46 |         split_damage(&parts, &resolution, &PlaceholderBindings::default()),
+   |         ^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `split_damage` in this scope
+  --> crates/thunderforge-combat/src/damage_parts_tests.rs:56:9
+   |
+56 |         split_damage(&parts, &resolution, &PlaceholderBindings::default()),
+   |         ^^^^^^^^^^^^ not found in this scope
+
+error[E0425]: cannot find function `split_damage` in this scope
+  --> crates/thunderforge-combat/src/damage_parts_tests.rs:66:9
+   |
+66 |         split_damage(&parts, &resolution, &PlaceholderBindings::default()),
+   |         ^^^^^^^^^^^^ not found in this scope
+
+For more information about this error, try `rustc --explain E0425`.
+warning: `thunderforge-combat` (lib test) generated 1 warning
+error: could not compile `thunderforge-combat` (lib test) due to 4 previous errors; 1 warning emitted
+## make test-rust STACK=checkout ARGS='-p thunderforge-server --lib -- combat::traits_tests'
+gc: freed 1906 MiB in target/debug/build
+gc: freed 8 MiB in target/wasm32-unknown-unknown/debug/build
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling serde v1.0.230
+   Compiling serde_core v1.0.230
+   Compiling getrandom v0.2.17
+   Compiling serde_json v1.0.151
+   Compiling rand_core v0.6.4
+   Compiling ring v0.17.14
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling indexmap v2.14.0
+   Compiling uuid v1.26.0
+   Compiling serde_derive v1.0.230
+   Compiling tokio-macros v2.7.2
+   Compiling zeroize_derive v1.5.0
+   Compiling tracing-attributes v0.1.32
+   Compiling zeroize v1.9.2
+   Compiling futures-macro v0.3.34
+   Compiling generic-array v0.14.9
+   Compiling thiserror-impl v2.0.21
+   Compiling futures-util v0.3.34
+   Compiling tracing v0.1.45
+   Compiling crypto-common v0.1.6
+   Compiling synstructure v0.13.2
+   Compiling zerofrom-derive v0.1.7
+   Compiling yoke-derive v0.8.2
+   Compiling thiserror v2.0.21
+   Compiling block-buffer v0.10.4
+   Compiling zerovec-derive v0.11.6
+   Compiling zerofrom v0.1.8
+   Compiling digest v0.10.7
+   Compiling displaydoc v0.2.7
+   Compiling yoke v0.8.3
+   Compiling smallvec v1.15.2
+   Compiling bytes v1.12.1
+   Compiling parking_lot_core v0.9.12
+   Compiling parking_lot v0.12.5
+   Compiling http v1.5.0
+   Compiling tokio v1.54.2
+   Compiling http-body v1.1.0
+   Compiling zerovec v0.11.8
+   Compiling http-body-util v0.1.5
+   Compiling zerotrie v0.2.5
+   Compiling tinystr v0.8.4
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.3.0
+   Compiling icu_collections v2.3.0
+   Compiling http v0.2.12
+   Compiling either v1.18.0
+   Compiling icu_provider v2.3.1
+   Compiling aws-lc-rs v1.18.0
+   Compiling rustls-pki-types v1.15.1
+   Compiling icu_properties v2.3.0
+   Compiling http-body v0.4.6
+   Compiling icu_normalizer v2.3.0
+   Compiling ref-cast-impl v1.0.27
+   Compiling getrandom v0.3.4
+   Compiling tokio-util v0.7.19
+   Compiling rustls v0.23.43
+   Compiling idna_adapter v1.2.2
+   Compiling rustls-webpki v0.103.15
+   Compiling bytes-utils v0.1.4
+   Compiling ref-cast v1.0.27
+   Compiling ipnet v2.12.3
+   Compiling aws-smithy-types v1.6.2
+   Compiling h2 v0.4.19
+   Compiling idna v1.1.0
+   Compiling aws-smithy-async v1.3.0
+   Compiling url v2.5.8
+   Compiling aws-smithy-runtime-api-macros v1.1.0
+   Compiling serde_derive_internals v0.30.0
+   Compiling ts-rs-macros v12.0.1
+   Compiling aws-smithy-runtime-api v1.15.0
+   Compiling schemars_derive v1.2.2
+   Compiling hyper v1.11.0
+   Compiling tower v0.5.3
+   Compiling hyper-util v0.1.20
+   Compiling chacha20 v0.10.1
+   Compiling thunderforge-dice v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-dice)
+   Compiling chrono v0.4.45
+   Compiling async-trait v0.1.92
+   Compiling ts-rs v12.0.1
+   Compiling rustls-native-certs v0.8.4
+   Compiling schemars v1.2.2
+   Compiling rand v0.10.2
+   Compiling tokio-rustls v0.26.4
+   Compiling thunderforge-canvas-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-canvas-core)
+   Compiling serde_urlencoded v0.7.1
+   Compiling der v0.7.10
+   Compiling darling_core v0.20.11
+   Compiling darling_core v0.24.1
+   Compiling spki v0.7.3
+   Compiling hyper-rustls v0.27.9
+warning: failed to parse serde attribute
+  | 
+  | transparent 
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+   Compiling darling_macro v0.20.11
+   Compiling rand_core v0.9.5
+   Compiling hmac v0.12.1
+   Compiling darling_macro v0.24.1
+   Compiling multer v3.1.0
+   Compiling rand_chacha v0.9.0
+   Compiling pkcs8 v0.10.2
+   Compiling tokio-stream v0.1.19
+   Compiling serde_path_to_error v0.1.20
+   Compiling darling v0.20.11
+   Compiling ff v0.13.1
+   Compiling darling v0.24.1
+   Compiling num-traits v0.2.19
+   Compiling sec1 v0.7.3
+   Compiling derive_builder_core v0.20.2
+   Compiling group v0.13.0
+   Compiling rand v0.9.5
+   Compiling thunderforge-rules v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-rules)
+   Compiling aws-smithy-schema v0.2.0
+   Compiling signature v2.2.0
+   Compiling crypto-bigint v0.5.5
+   Compiling darling_core v0.23.0
+   Compiling rustls-webpki v0.101.7
+   Compiling sct v0.7.1
+   Compiling crossbeam-utils v0.8.22
+   Compiling toml_edit v0.25.13+spec-1.1.0
+   Compiling darling_macro v0.23.0
+   Compiling rustls v0.21.12
+   Compiling elliptic-curve v0.13.8
+   Compiling pest_generator v2.9.0
+   Compiling derive_builder_macro v0.20.2
+   Compiling async-graphql-value v7.2.1
+   Compiling aws-smithy-eventstream v0.61.2
+   Compiling strum_macros v0.27.2
+   Compiling h2 v0.3.27
+   Compiling sha2 v0.10.9
+   Compiling sha1 v0.10.7
+   Compiling futures-executor v0.3.34
+   Compiling tungstenite v0.29.0
+   Compiling hyper v0.14.32
+   Compiling aws-smithy-http v0.64.0
+   Compiling derive_builder v0.20.2
+   Compiling async-graphql-parser v7.2.1
+   Compiling pest_derive v2.9.0
+   Compiling tokio-rustls v0.24.1
+   Compiling darling v0.23.0
+   Compiling proc-macro-crate v3.5.0
+   Compiling rfc6979 v0.4.0
+   Compiling string_cache_codegen v0.6.1
+   Compiling axum-core v0.5.6
+   Compiling strum v0.27.2
+   Compiling md-5 v0.10.6
+   Compiling inout v0.1.4
+   Compiling rmcp v3.14.0
+   Compiling cipher v0.4.4
+   Compiling async-graphql-derive v7.2.1
+   Compiling lopdf v0.34.0
+   Compiling web_atoms v0.2.6
+   Compiling crossbeam-queue v0.3.13
+   Compiling ecdsa v0.16.9
+   Compiling handlebars v6.4.4
+   Compiling hyper-rustls v0.24.2
+   Compiling thunderforge-content v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-content)
+   Compiling futures-intrusive v0.5.0
+   Compiling tokio-tungstenite v0.29.0
+   Compiling ahash v0.8.12
+   Compiling futures v0.3.34
+   Compiling primeorder v0.13.6
+   Compiling rmcp-macros v3.14.0
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling tower-http v0.6.11
+   Compiling aws-credential-types v1.3.0
+   Compiling sse-stream v0.2.6
+   Compiling tracing-serde v0.2.0
+   Compiling universal-hash v0.5.1
+   Compiling tracing-subscriber v0.3.23
+   Compiling polyval v0.6.2
+   Compiling sqlx-core v0.9.1
+   Compiling axum v0.8.9
+   Compiling string_cache v0.9.0
+   Compiling reqwest v0.13.4
+   Compiling thunderforge-pdf v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pdf)
+   Compiling p256 v0.13.2
+   Compiling aws-smithy-http-client v1.4.0
+   Compiling atoi v2.0.0
+   Compiling aws-smithy-observability v0.3.0
+   Compiling clap_derive v4.6.4
+   Compiling webpki-roots v1.0.9
+   Compiling aws-smithy-xml v0.62.0
+   Compiling fluent-uri v0.4.1
+   Compiling sqlx-postgres v0.9.1
+   Compiling dashmap v6.2.1
+   Compiling thunderforge-sheet-import v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-sheet-import)
+   Compiling aws-smithy-runtime v1.14.0
+   Compiling clap v4.6.6
+   Compiling kurbo v0.13.1
+   Compiling aws-types v1.5.0
+   Compiling aws-sigv4 v1.5.1
+   Compiling prettyplease v0.3.0
+   Compiling ghash v0.5.1
+   Compiling aes v0.8.4
+   Compiling ctr v0.9.2
+   Compiling strum_macros v0.28.0
+   Compiling rand_chacha v0.3.1
+   Compiling async-graphql v7.2.1
+   Compiling email_address v0.2.9
+   Compiling secrecy v0.10.3
+   Compiling aead v0.5.2
+   Compiling postgres-protocol v0.6.12
+   Compiling totp-rs v6.0.0
+   Compiling crc-fast v1.10.0
+   Compiling jsonschema-value v0.52.0
+   Compiling referencing v0.52.0
+   Compiling aes-gcm v0.10.3
+   Compiling rand v0.8.8
+   Compiling markup5ever v0.39.0
+   Compiling aws-runtime v1.9.1
+   Compiling bon-macros v3.10.0
+   Compiling strum v0.28.0
+   Compiling svgtypes v0.16.1
+   Compiling sqlx-macros-core v0.9.1
+   Compiling aws-smithy-json v0.63.0
+   Compiling simple_asn1 v0.6.4
+   Compiling hkdf v0.12.4
+   Compiling bincode v1.3.3
+   Compiling usvg v0.47.0
+   Compiling syntect v5.3.0
+   Compiling mbr-config v0.3.0 (https://github.com/mbround18/mbround18-shared?tag=v0.3.0#bcc2234b)
+   Compiling aws-smithy-query v0.62.0
+   Compiling aws-smithy-checksums v0.65.0
+   Compiling jsonwebtoken v10.4.0
+   Compiling jsonschema v0.52.0
+   Compiling cookie v0.18.2
+   Compiling sqlx-macros v0.9.1
+   Compiling chacha20poly1305 v0.11.0
+   Compiling html5ever v0.39.0
+   Compiling thunderforge-axum-auth-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-axum-auth-core)
+   Compiling async-compression v0.4.43
+   Compiling cssparser v0.37.0
+   Compiling thunderforge-combat v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-combat)
+   Compiling postgres-types v0.2.14
+   Compiling mbr-mcp-core v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling thunderforge-pg-sockets v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg-sockets)
+   Compiling opentelemetry v0.33.0
+   Compiling include_dir_macros v0.7.4
+   Compiling ammonia v4.1.4
+   Compiling thunderforge-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-core)
+   Compiling include_dir v0.7.4
+   Compiling zip v8.6.0
+   Compiling lettre v0.11.23
+   Compiling tower-http v0.7.0
+   Compiling bon v3.10.0
+   Compiling comrak v0.54.0
+   Compiling thunderforge-pack-system-spec v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pack-system-spec)
+   Compiling tracing-bunyan-formatter v0.3.10
+   Compiling aws-sdk-s3 v1.144.0
+   Compiling thunderforge-mcp v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-mcp)
+   Compiling resvg v0.47.0
+   Compiling mbr-seal v0.3.0 (https://github.com/mbround18/mbround18-shared?tag=v0.3.0#bcc2234b)
+   Compiling thunderforge-pg v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg)
+   Compiling sqlx v0.9.1
+   Compiling tokio-postgres v0.7.18
+   Compiling thunderforge-axum-oauth v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-axum-oauth)
+   Compiling tower-cookies v0.11.0
+   Compiling thunderforge-repo-host v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-repo-host)
+   Compiling aws-sdk-sts v1.113.0
+   Compiling thunderforge-imagegen v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-imagegen)
+   Compiling async-graphql-axum v7.2.1
+   Compiling mbr-mcp-http v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling thunderforge-presence v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-presence)
+   Compiling thunderforge-crucible v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-crucible)
+   Compiling thunderforge-axum-oidc v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-axum-oidc)
+   Compiling thunderforge-cache-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-cache-core)
+   Compiling thunderforge-discord-protocol v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-discord-protocol)
+   Compiling async-recursion v1.1.1
+   Compiling thunderforge-system-roll-for-shoes-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/sheet)
+   Compiling thunderforge-system-dnd5e-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/dnd5e/sheet)
+   Compiling mbr-testkit v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling mbr-testkit-http v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling mbr-mcp-testkit v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling opentelemetry_sdk v0.33.0
+   Compiling thunderforge-system-fate-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/fate_core/server)
+   Compiling thunderforge-system-cypher-system v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/cypher_system/server)
+   Compiling thunderforge-system-year-zero-engine v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/year_zero_engine/server)
+   Compiling thunderforge-system-blades-in-the-dark v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/blades_in_the_dark/server)
+   Compiling thunderforge-system-pathfinder2e v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/pathfinder2e/server)
+   Compiling thunderforge-system-dnd5e v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/dnd5e/server)
+   Compiling thunderforge-server v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-server)
+   Compiling thunderforge-system-roll-for-shoes v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/server)
+   Compiling thunderforge-system-genie v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/genie/server)
+error: `SQLX_OFFLINE=true` but there is no cached data for this query, run `cargo sqlx prepare` to update the query cache or unset `SQLX_OFFLINE`
+  --> crates/thunderforge-server/src/combat/traits_tests.rs:25:13
+   |
+25 | /             sqlx::query!(
+26 | |                 "INSERT INTO world_abilities (origin, id, world_id, name, classification,
+27 | |                      created_by, updated_by)
+28 | |                  VALUES ('Authored', $1, $2, 'Flame Blade', 'attack', $3, $3)",
+...  |
+31 | |                 gm,
+32 | |             )
+   | |_____________^
+   |
+   = note: this error originates in the macro `$crate::sqlx_macros::expand_query` which comes from the expansion of the macro `sqlx::query` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: `SQLX_OFFLINE=true` but there is no cached data for this query, run `cargo sqlx prepare` to update the query cache or unset `SQLX_OFFLINE`
+  --> crates/thunderforge-server/src/combat/traits_tests.rs:36:13
+   |
+36 | /             sqlx::query!(
+37 | |                 "INSERT INTO world_ability_effects (id, ability_id, effect_type, formula,
+38 | |                      target, sort_order)
+39 | |                  VALUES ($1, $2, 'attack_roll', '1d20+100', 'one creature', 0)",
+40 | |                 Uuid::now_v7(),
+41 | |                 id,
+42 | |             )
+   | |_____________^
+   |
+   = note: this error originates in the macro `$crate::sqlx_macros::expand_query` which comes from the expansion of the macro `sqlx::query` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: `SQLX_OFFLINE=true` but there is no cached data for this query, run `cargo sqlx prepare` to update the query cache or unset `SQLX_OFFLINE`
+  --> crates/thunderforge-server/src/combat/traits_tests.rs:47:17
+   |
+47 | /                 sqlx::query!(
+48 | |                     "INSERT INTO world_ability_effects (id, ability_id, effect_type, formula,
+49 | |                          target, sort_order, damage_type)
+50 | |                      VALUES ($1, $2, 'damage', $3, 'one creature', $4, $5)",
+...  |
+55 | |                     kind,
+56 | |                 )
+   | |_________________^
+   |
+   = note: this error originates in the macro `$crate::sqlx_macros::expand_query` which comes from the expansion of the macro `sqlx::query` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: could not compile `thunderforge-server` (lib test) due to 3 previous errors
+make: *** [Makefile:391: test-rust] Error 101
+## after make sqlx-prepare: make test-rust STACK=checkout ARGS='-p thunderforge-server --lib -- combat::traits_tests'
+gc: freed 2311 MiB in target/debug/build
+   Compiling serde_core v1.0.230
+   Compiling getrandom v0.4.4
+   Compiling num-traits v0.2.19
+   Compiling serde_json v1.0.151
+   Compiling rustls v0.23.43
+   Compiling crypto-common v0.2.2
+   Compiling serde v1.0.230
+   Compiling smallvec v1.15.2
+   Compiling bytes v1.12.1
+   Compiling parking_lot_core v0.9.12
+   Compiling http v1.5.0
+   Compiling parking_lot v0.12.5
+   Compiling indexmap v2.14.0
+   Compiling http-body v1.1.0
+   Compiling tokio v1.54.2
+   Compiling http-body-util v0.1.5
+   Compiling digest v0.11.3
+   Compiling num-integer v0.1.47
+   Compiling http v0.2.12
+   Compiling either v1.18.0
+   Compiling sha2 v0.11.0
+   Compiling uuid v1.26.0
+   Compiling http-body v0.4.6
+   Compiling tokio-util v0.7.19
+   Compiling icu_normalizer v2.3.0
+   Compiling cipher v0.5.2
+   Compiling bytes-utils v0.1.4
+   Compiling idna_adapter v1.2.2
+   Compiling ipnet v2.12.3
+   Compiling aws-smithy-types v1.6.2
+   Compiling h2 v0.4.19
+   Compiling idna v1.1.0
+   Compiling crossbeam-utils v0.8.22
+   Compiling url v2.5.8
+   Compiling hyper v1.11.0
+   Compiling aws-smithy-async v1.3.0
+   Compiling hashbrown v0.17.1
+   Compiling hyper-util v0.1.20
+   Compiling aws-smithy-runtime-api v1.15.0
+   Compiling tower v0.5.3
+   Compiling chacha20 v0.10.1
+   Compiling schemars v1.2.2
+   Compiling chrono v0.4.45
+   Compiling thunderforge-dice v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-dice)
+   Compiling hmac v0.13.0
+   Compiling rand v0.10.2
+   Compiling tokio-rustls v0.26.4
+   Compiling serde_urlencoded v0.7.1
+   Compiling hyper-rustls v0.27.9
+   Compiling multer v3.1.0
+   Compiling tokio-stream v0.1.19
+   Compiling num-bigint v0.4.8
+   Compiling serde_path_to_error v0.1.20
+   Compiling rustls v0.21.12
+   Compiling thunderforge-rules v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-rules)
+   Compiling aws-smithy-schema v0.2.0
+   Compiling toml_edit v0.25.13+spec-1.1.0
+   Compiling async-graphql-value v7.2.1
+   Compiling aws-smithy-eventstream v0.61.2
+   Compiling h2 v0.3.27
+   Compiling md-5 v0.11.0
+   Compiling hyper v0.14.32
+   Compiling tungstenite v0.29.0
+   Compiling aws-smithy-http v0.64.0
+   Compiling async-graphql-parser v7.2.1
+   Compiling tokio-rustls v0.24.1
+   Compiling thunderforge-canvas-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-canvas-core)
+   Compiling proc-macro-crate v3.5.0
+   Compiling concurrent-queue v2.5.0
+   Compiling tempfile v3.27.0
+warning: failed to parse serde attribute
+  | 
+  | transparent 
+  | 
+  = note: ts-rs failed to parse this attribute. It will be ignored.
+   Compiling axum-core v0.5.6
+   Compiling universal-hash v0.6.1
+   Compiling async-graphql-derive v7.2.1
+   Compiling lopdf v0.34.0
+   Compiling async-io v2.6.0
+   Compiling handlebars v6.4.4
+   Compiling hyper-rustls v0.24.2
+   Compiling tokio-tungstenite v0.29.0
+   Compiling ahash v0.8.12
+   Compiling num-rational v0.4.2
+   Compiling rustls-platform-verifier v0.7.0
+   Compiling tower-http v0.6.11
+   Compiling aws-credential-types v1.3.0
+   Compiling num-iter v0.1.46
+   Compiling sha1 v0.11.0
+   Compiling sse-stream v0.2.6
+   Compiling num-complex v0.4.6
+   Compiling tracing-serde v0.2.0
+   Compiling string_cache v0.9.0
+   Compiling rmcp v3.14.0
+   Compiling num v0.4.3
+   Compiling tracing-subscriber v0.3.23
+   Compiling sqlx-core v0.9.1
+   Compiling axum v0.8.9
+   Compiling reqwest v0.13.4
+   Compiling aws-smithy-http-client v1.4.0
+   Compiling aws-smithy-observability v0.3.0
+   Compiling phc v0.6.1
+   Compiling aws-smithy-xml v0.62.0
+   Compiling password-hash v0.6.1
+   Compiling fluent-uri v0.4.1
+   Compiling moxcms v0.8.1
+   Compiling sqlx-postgres v0.9.1
+   Compiling dashmap v6.2.1
+   Compiling aws-smithy-runtime v1.14.0
+   Compiling kurbo v0.13.1
+   Compiling web_atoms v0.2.6
+   Compiling aws-types v1.5.0
+   Compiling thunderforge-content v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-content)
+   Compiling aws-sigv4 v1.5.1
+   Compiling thunderforge-pdf v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pdf)
+   Compiling fraction v0.17.0
+   Compiling crossbeam-queue v0.3.13
+   Compiling blake2 v0.11.0
+   Compiling futures-intrusive v0.5.0
+   Compiling aead v0.6.1
+   Compiling email_address v0.2.9
+   Compiling secrecy v0.10.3
+   Compiling referencing v0.52.0
+   Compiling totp-rs v6.0.0
+   Compiling jsonschema-value v0.52.0
+   Compiling postgres-protocol v0.6.12
+   Compiling argon2 v0.6.0
+   Compiling markup5ever v0.39.0
+   Compiling image v0.25.10
+   Compiling aws-runtime v1.9.1
+   Compiling svgtypes v0.16.1
+   Compiling sqlx-macros-core v0.9.1
+   Compiling polyval v0.7.3
+   Compiling poly1305 v0.9.1
+   Compiling aws-smithy-json v0.63.0
+   Compiling simple_asn1 v0.6.4
+   Compiling hkdf v0.13.0
+   Compiling atoi v2.0.0
+   Compiling bincode v1.3.3
+   Compiling usvg v0.47.0
+   Compiling syntect v5.3.0
+   Compiling aws-smithy-query v0.62.0
+   Compiling mbr-config v0.3.0 (https://github.com/mbround18/mbround18-shared?tag=v0.3.0#bcc2234b)
+   Compiling jsonwebtoken v10.4.0
+   Compiling jsonschema v0.52.0
+   Compiling chacha20poly1305 v0.11.0
+   Compiling ghash v0.6.0
+   Compiling sqlx-macros v0.9.1
+   Compiling thunderforge-sheet-import v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-sheet-import)
+   Compiling html5ever v0.39.0
+   Compiling thunderforge-axum-auth-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-axum-auth-core)
+   Compiling postgres-types v0.2.14
+   Compiling cssparser v0.37.0
+   Compiling aws-smithy-checksums v0.65.0
+   Compiling async-compression v0.4.43
+   Compiling mbr-mcp-core v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling thunderforge-pg-sockets v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg-sockets)
+   Compiling aes v0.9.2
+   Compiling mbr-testkit v0.3.0 (https://github.com/mbround18/mbround18-shared?tag=v0.3.0#bcc2234b)
+   Compiling ctr v0.10.1
+   Compiling thunderforge-authz v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-authz)
+   Compiling ammonia v4.1.4
+   Compiling thunderforge-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-core)
+   Compiling zip v8.6.0
+   Compiling comrak v0.54.0
+   Compiling aes-gcm v0.11.1
+   Compiling sqlx v0.9.1
+   Compiling tower-http v0.7.0
+   Compiling lettre v0.11.23
+   Compiling tracing-bunyan-formatter v0.3.10
+   Compiling aws-sdk-s3 v1.144.0
+   Compiling resvg v0.47.0
+   Compiling mbr-seal v0.3.0 (https://github.com/mbround18/mbround18-shared?tag=v0.3.0#bcc2234b)
+   Compiling thunderforge-pg v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pg)
+   Compiling tokio-postgres v0.7.18
+   Compiling thunderforge-axum-oauth v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-axum-oauth)
+   Compiling webp v0.3.1
+   Compiling tower-cookies v0.11.0
+   Compiling thunderforge-repo-host v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-repo-host)
+   Compiling aws-sdk-sts v1.113.0
+   Compiling thunderforge-imagegen v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-imagegen)
+   Compiling mbr-mcp-http v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling thunderforge-presence v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-presence)
+   Compiling thunderforge-crucible v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-crucible)
+   Compiling thunderforge-axum-oidc v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-axum-oidc)
+   Compiling thunderforge-cache-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-cache-core)
+   Compiling thunderforge-discord-protocol v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-discord-protocol)
+   Compiling thunderforge-telemetry-policy v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-telemetry-policy)
+   Compiling thunderforge-system-roll-for-shoes-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/sheet)
+   Compiling thunderforge-system-dnd5e-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/dnd5e/sheet)
+   Compiling mbr-testkit v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling mbr-testkit-http v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling mbr-mcp-testkit v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+   Compiling opentelemetry_sdk v0.33.0
+   Compiling thunderforge-system-pathfinder2e v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/pathfinder2e/server)
+   Compiling thunderforge-system-fate-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/fate_core/server)
+   Compiling thunderforge-system-cypher-system v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/cypher_system/server)
+   Compiling thunderforge-system-year-zero-engine v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/year_zero_engine/server)
+   Compiling thunderforge-system-blades-in-the-dark v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/blades_in_the_dark/server)
+   Compiling thunderforge-system-dnd5e v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/dnd5e/server)
+   Compiling async-graphql v7.2.1
+   Compiling thunderforge-mcp v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-mcp)
+   Compiling async-graphql-axum v7.2.1
+   Compiling thunderforge-combat v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-combat)
+   Compiling thunderforge-pack-system-spec v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-pack-system-spec)
+   Compiling thunderforge-server v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/crates/thunderforge-server)
+   Compiling thunderforge-system-roll-for-shoes v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/roll_for_shoes/server)
+   Compiling thunderforge-system-genie v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-ad21e68e764d56543/packs/systems/genie/server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 19s
+     Running unittests src/lib.rs (target/debug/build/thunderforge-server/4e5d7599a7ea8a15/out/thunderforge_server-4e5d7599a7ea8a15)
+
+running 6 tests
+test combat::traits_tests::a_poisoned_immune_target_is_not_offered_poisoned_and_the_save_says_why ... ok
+test combat::traits_tests::half_on_a_successful_save_comes_before_resistance ... FAILED
+test combat::traits_tests::untyped_damage_and_a_target_with_no_traits_are_offered_as_rolled ... FAILED
+test combat::traits_tests::a_fire_and_slashing_hit_on_a_fire_resistant_target_halves_only_the_fire ... FAILED
+test combat::traits_tests::an_immune_target_is_offered_nothing_with_the_reason_and_a_vulnerable_one_double ... FAILED
+test combat::traits_tests::a_game_master_may_still_decline_an_adjusted_offer ... ok
+
+failures:
+
+---- combat::traits_tests::half_on_a_successful_save_comes_before_resistance stdout ----
+
+thread 'combat::traits_tests::half_on_a_successful_save_comes_before_resistance' (2907484) panicked at crates/thunderforge-server/src/combat/traits_tests.rs:238:5:
+assertion `left == right` failed
+  left: (Some(9), 4)
+ right: (Some(9), 2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- combat::traits_tests::untyped_damage_and_a_target_with_no_traits_are_offered_as_rolled stdout ----
+
+thread 'combat::traits_tests::untyped_damage_and_a_target_with_no_traits_are_offered_as_rolled' (2907485) panicked at crates/thunderforge-server/src/combat/traits_tests.rs:122:10:
+parts
+
+---- combat::traits_tests::a_fire_and_slashing_hit_on_a_fire_resistant_target_halves_only_the_fire stdout ----
+
+thread 'combat::traits_tests::a_fire_and_slashing_hit_on_a_fire_resistant_target_halves_only_the_fire' (2907480) panicked at crates/thunderforge-server/src/combat/traits_tests.rs:147:5:
+assertion `left == right` failed
+  left: None
+ right: Some(12)
+
+---- combat::traits_tests::an_immune_target_is_offered_nothing_with_the_reason_and_a_vulnerable_one_double stdout ----
+
+thread 'combat::traits_tests::an_immune_target_is_offered_nothing_with_the_reason_and_a_vulnerable_one_double' (2907483) panicked at crates/thunderforge-server/src/combat/traits_tests.rs:170:5:
+assertion `left == right` failed
+  left: (None, 6)
+ right: (Some(6), 0)
+
+
+failures:
+    combat::traits_tests::a_fire_and_slashing_hit_on_a_fire_resistant_target_halves_only_the_fire
+    combat::traits_tests::an_immune_target_is_offered_nothing_with_the_reason_and_a_vulnerable_one_double
+    combat::traits_tests::half_on_a_successful_save_comes_before_resistance
+    combat::traits_tests::untyped_damage_and_a_target_with_no_traits_are_offered_as_rolled
+
+test result: FAILED. 2 passed; 4 failed; 0 ignored; 0 measured; 2950 filtered out; finished in 1.07s
+
+error: test failed, to rerun pass `-p thunderforge-server --lib`
+make: *** [Makefile:391: test-rust] Error 101

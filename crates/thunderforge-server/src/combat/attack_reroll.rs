@@ -140,7 +140,7 @@ pub(crate) async fn reroll_attack_pg<R: Rng + Send>(
         outcome: outcome.to_string(),
         offer_id: None,
     };
-    let (Some(target), Some(part), Some((_, _, amount))) = (target, part, damage) else {
+    let (Some(target), Some(part), Some((_, _, hit_damage))) = (target, part, damage) else {
         return Ok(rerolled);
     };
     let auto_apply = crate::combat::turn::running_combat_pg(&mut *conn, world_id, first.scene_id)
@@ -162,7 +162,7 @@ pub(crate) async fn reroll_attack_pg<R: Rng + Send>(
         &part,
         target,
         attack_id,
-        amount,
+        &hit_damage,
         &flags,
     )
     .await?;

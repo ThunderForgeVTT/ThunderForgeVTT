@@ -55,6 +55,16 @@ export type OfferKind =
   | "CONDITION_END"
   | "EFFECT_END";
 
+/** Spec 126 US3: one typed part of an offer's damage. */
+export interface OfferPartRecord {
+  damageType: string | null;
+  rolled: number;
+  applied: number;
+  /** `immune:fire`, `resistant:slashing`, `vulnerable:fire`,
+   * `resistant_all:petrified`, `half_on_success`, `untyped`. */
+  reasons: string[];
+}
+
 export interface OfferRecord {
   id: string;
   sceneId: string;
@@ -67,6 +77,9 @@ export interface OfferRecord {
   rolledAmount?: number | null;
   /** Spec 126: the condition a condition offer puts on or ends. */
   conditionId?: string | null;
+  /** Spec 126 US3: each typed part, as rolled and as the target's traits
+   * left it, with why. */
+  parts?: OfferPartRecord[] | null;
   level?: number | null;
   saveId?: string | null;
   effectId?: string | null;

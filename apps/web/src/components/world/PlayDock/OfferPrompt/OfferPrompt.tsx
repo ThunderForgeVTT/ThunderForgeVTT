@@ -6,7 +6,7 @@ import {
   subscribeToWorldEvents,
 } from "@/engine/world/sync";
 import type { OfferRecord } from "@/types/attack";
-import { offerQuestion, offerSubject } from "./offerText";
+import { offerQuestion, offerSubject, partLines } from "./offerText";
 
 export interface OfferPromptProps {
   worldId: string;
@@ -119,6 +119,15 @@ export function OfferPrompt({ worldId, isGm }: OfferPromptProps) {
                 className="grid gap-1"
               >
                 <span data-testid="offer-question">{question}</span>
+                {partLines(offer.parts).map((line) => (
+                  <span
+                    key={line}
+                    className="text-xs text-muted-foreground"
+                    data-testid="offer-adjustment"
+                  >
+                    {line}
+                  </span>
+                ))}
                 <div className="flex gap-2">
                   <Button
                     type="button"

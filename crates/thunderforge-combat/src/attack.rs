@@ -120,6 +120,59 @@ pub fn damage_source(damage: &[String]) -> Option<String> {
     }
 }
 
+/// Spec 126 US3: what each damage formula of `parts` rolled within one
+/// roll of them all (`resolution`), so each typed part can be adjusted on
+/// its own. Each part takes its own dice, in order, and its own constants;
+/// whatever the roll added beyond the parts (a system's shaping: an ability
+/// modifier) goes to the first part, the weapon's own. `None` when a part
+/// is not a plain sum or the dice do not match the parts: the caller keeps
+/// the roll whole.
+pub fn split_damage(
+    parts: &[String],
+    resolution: &thunderforge_dice::RollResolution,
+    bindings: &PlaceholderBindings,
+) -> Option<Vec<f64>> {
+    use thunderforge_dice::{AddendKind, Breakdown, breakdown};
+    if parts.is_empty() {
+        return None;
+    }
+    let total = roll_value(resolution);
+    let mut values = Vec::with_capacity(parts.len());
+    let mut cursor = 0;
+    for formula in parts {
+        // The fewest dice from the cursor this part's formula consumes
+        // exactly: `breakdown` answers only when every die is accounted for.
+        let mut found = None;
+        for take in 0..=resolution.dice.len() - cursor {
+            let slice = RollResolution {
+                formula: formula.clone(),
+                dice: resolution.dice[cursor..cursor + take].to_vec(),
+                kind: ResolutionKind::Total(0.0),
+            };
+            if let Some(Breakdown::Sum(addends)) = breakdown(formula, &slice, bindings) {
+                let value: f64 = addends
+                    .iter()
+                    .map(|a| {
+                        let v = match a.kind {
+                            AddendKind::Die { value, .. } => value as f64,
+                            AddendKind::Constant { value, .. } => value,
+                        };
+                        if a.negative { -v } else { v }
+                    })
+                    .sum();
+                found = Some((take, value));
+                break;
+            }
+        }
+        let (take, value) = found?;
+        cursor += take;
+        values.push(value);
+    }
+    let parted: f64 = values.iter().sum();
+    values[0] += total - parted;
+    Some(values)
+}
+
 /// What a damage roll offers: rounded, never negative, within `i32`.
 pub fn offered_amount(rolled: f64) -> i32 {
     rolled.round().max(0.0).min(i32::MAX as f64) as i32
@@ -176,3 +229,7 @@ mod tests {
         assert_eq!(offered_amount(4.5), 5);
     }
 }
+
+#[cfg(test)]
+#[path = "damage_parts_tests.rs"]
+mod damage_parts_tests;

@@ -20,6 +20,9 @@ pub(crate) struct Part {
     pub(crate) name: String,
     pub(crate) to_hit: String,
     pub(crate) damage: Vec<String>,
+    /// Spec 126 US3: each damage formula's type, beside `damage`; `None`
+    /// for untyped damage.
+    pub(crate) damage_types: Vec<Option<String>>,
     pub(crate) reach: Reach,
     /// Spec 084 R6: the item's properties (`two_handed`); none for an ability.
     pub(crate) properties: Vec<String>,
@@ -84,29 +87,52 @@ fn part_from(
     name: String,
     reach: Reach,
     properties: Vec<String>,
-    effects: Vec<(String, String)>,
+    effects: Vec<Effect>,
 ) -> Result<Part, FightRefusal> {
     // Which effects are the to-hit and the damage is the shared rules'
     // (`thunderforge_combat::attack`, ADR-113).
-    let (to_hit, damage) = thunderforge_combat::attack::attack_formulas(&name, &effects)
+    let pairs: Vec<(String, String)> = effects
+        .iter()
+        .map(|(kind, formula, _)| (kind.clone(), formula.clone()))
+        .collect();
+    let (to_hit, damage) = thunderforge_combat::attack::attack_formulas(&name, &pairs)
         .map_err(FightRefusal::Invalid)?;
+    // The same effects `attack_formulas` took as damage, in its order.
+    let damage_types = effects
+        .iter()
+        .filter(|(kind, formula, _)| kind == "damage" && !formula.trim().is_empty())
+        .map(|(_, _, damage_type)| damage_type.clone())
+        .collect();
     Ok(Part {
         ability_id,
         item_id,
         name,
         to_hit,
         damage,
+        damage_types,
         reach,
         properties,
     })
 }
+
+/// An effect row as an attack reads it: its kind, formula and damage type.
+pub(crate) type Effect = (String, String, Option<String>);
 
 /// The to-hit and damage a link's stored attack names (spec 122), as the
 /// world's effect rows hold them (`attack_roll`, `damage`), in order. None
 /// unless it has a to-hit: a link with no to-hit leaves the entry's attack
 /// whole.
 pub(crate) fn link_effects(attack: Option<&serde_json::Value>) -> Vec<(String, String)> {
-    let effects: Vec<(String, String)> = attack
+    link_effects_typed(attack)
+        .into_iter()
+        .map(|(kind, formula, _)| (kind, formula))
+        .collect()
+}
+
+/// As `link_effects`, with each damage's type when the link names one
+/// (`damage_type`).
+fn link_effects_typed(attack: Option<&serde_json::Value>) -> Vec<Effect> {
+    let effects: Vec<Effect> = attack
         .and_then(|a| a.get("effects"))
         .and_then(serde_json::Value::as_array)
         .into_iter()
@@ -118,14 +144,19 @@ pub(crate) fn link_effects(attack: Option<&serde_json::Value>) -> Vec<(String, S
                 .trim()
                 .to_ascii_lowercase();
             let formula = effect.get("formula")?.as_str()?.trim();
+            let damage_type = effect
+                .get("damage_type")
+                .and_then(serde_json::Value::as_str)
+                .map(|t| t.trim().to_lowercase())
+                .filter(|t| !t.is_empty());
             (matches!(kind.as_str(), "attack_roll" | "damage")
                 && !formula.is_empty()
                 && formula.len() <= 200)
-                .then(|| (kind, formula.to_string()))
+                .then(|| (kind, formula.to_string(), damage_type))
         })
         .take(16)
         .collect();
-    if effects.iter().any(|(kind, _)| kind == "attack_roll") {
+    if effects.iter().any(|(kind, _, _)| kind == "attack_roll") {
         effects
     } else {
         Vec::new()
@@ -135,16 +166,13 @@ pub(crate) fn link_effects(attack: Option<&serde_json::Value>) -> Vec<(String, S
 /// The entry's effects for this actor: the link's to-hit and damage in
 /// place of the entry's, when the actor's link carries its own (spec 122
 /// FR-013); everything else the entry's.
-fn with_link(
-    entry: Vec<(String, String)>,
-    link: Option<&serde_json::Value>,
-) -> Vec<(String, String)> {
-    let own = link_effects(link);
+fn with_link(entry: Vec<Effect>, link: Option<&serde_json::Value>) -> Vec<Effect> {
+    let own = link_effects_typed(link);
     if own.is_empty() {
         return entry;
     }
     let mut out = own;
-    out.extend(entry.into_iter().filter(|(kind, _)| {
+    out.extend(entry.into_iter().filter(|(kind, _, _)| {
         !matches!(kind.to_ascii_lowercase().as_str(), "attack_roll" | "damage")
     }));
     out
@@ -195,32 +223,32 @@ async fn item_link_attack_pg(
 async fn effects_of_ability_pg(
     conn: &mut sqlx::PgConnection,
     ability_id: Uuid,
-) -> Result<Vec<(String, String)>, sqlx::Error> {
+) -> Result<Vec<Effect>, sqlx::Error> {
     Ok(sqlx::query!(
-        "SELECT effect_type, formula FROM world_ability_effects
+        "SELECT effect_type, formula, damage_type FROM world_ability_effects
          WHERE ability_id = $1 ORDER BY sort_order, created_at",
         ability_id,
     )
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
-    .map(|row| (row.effect_type, row.formula))
+    .map(|row| (row.effect_type, row.formula, row.damage_type))
     .collect())
 }
 
 async fn effects_of_item_pg(
     conn: &mut sqlx::PgConnection,
     item_id: Uuid,
-) -> Result<Vec<(String, String)>, sqlx::Error> {
+) -> Result<Vec<Effect>, sqlx::Error> {
     Ok(sqlx::query!(
-        "SELECT effect_type, formula FROM world_item_effects
+        "SELECT effect_type, formula, damage_type FROM world_item_effects
          WHERE item_id = $1 ORDER BY sort_order, created_at",
         item_id,
     )
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
-    .map(|row| (row.effect_type, row.formula))
+    .map(|row| (row.effect_type, row.formula, row.damage_type))
     .collect())
 }
 

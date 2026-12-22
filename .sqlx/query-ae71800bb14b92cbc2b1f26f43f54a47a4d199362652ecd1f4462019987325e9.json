@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT formula, damage_type FROM world_item_effects\n             WHERE item_id = $1 AND effect_type = 'damage' ORDER BY sort_order",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "formula",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_item_effects",
+            "name": "formula"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "damage_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_item_effects",
+            "name": "damage_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "ae71800bb14b92cbc2b1f26f43f54a47a4d199362652ecd1f4462019987325e9"
+}

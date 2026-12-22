@@ -724,7 +724,7 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
         .await;
 
         // C4: a miss, no target, or nothing to take offers nothing.
-        let (Some(target), Some((_, _, amount))) = (target, damage) else {
+        let (Some(target), Some((_, _, hit_damage))) = (target, damage) else {
             continue;
         };
         let hit = HitContext {
@@ -742,7 +742,7 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
             part,
             target,
             attack_id,
-            amount,
+            &hit_damage,
             &flags,
         )
         .await?

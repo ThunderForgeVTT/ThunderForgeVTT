@@ -144,6 +144,39 @@ pub struct GraphQLAttackParty {
     pub label: String,
 }
 
+/// Spec 126 US3: one typed part of an offer's damage.
+#[derive(SimpleObject, Clone, Debug)]
+#[graphql(name = "OfferPart")]
+pub struct GraphQLOfferPart {
+    /// A damage type the system declares; null for untyped damage.
+    pub damage_type: Option<String>,
+    pub rolled: i32,
+    pub applied: i32,
+    /// `immune:fire`, `resistant:slashing`, `resistant_all:petrified`,
+    /// `vulnerable:fire`, `half_on_success`, `untyped`.
+    pub reasons: Vec<String>,
+}
+
+impl GraphQLOfferPart {
+    /// The parts an offer row keeps.
+    pub fn of(parts: Option<&serde_json::Value>) -> Vec<Self> {
+        parts
+            .cloned()
+            .and_then(|value| {
+                serde_json::from_value::<Vec<thunderforge_rules::traits::AdjustedPart>>(value).ok()
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| Self {
+                damage_type: p.damage_type,
+                rolled: p.rolled,
+                applied: p.applied,
+                reasons: p.reasons,
+            })
+            .collect()
+    }
+}
+
 #[derive(SimpleObject, Clone, Debug)]
 #[graphql(name = "Offer")]
 pub struct GraphQLOffer {
@@ -159,6 +192,10 @@ pub struct GraphQLOffer {
     pub amount: i32,
     /// Spec 126: damage as rolled, before a save halved it.
     pub rolled_amount: Option<i32>,
+    /// Spec 126 US3: each typed part of the damage, as rolled and as the
+    /// target's traits left it, with why. Empty when its system declares
+    /// no damage traits.
+    pub parts: Vec<GraphQLOfferPart>,
     /// Spec 126: a condition offer's condition, or the one it ends.
     pub condition_id: Option<String>,
     pub level: Option<i32>,
@@ -613,6 +650,7 @@ pub async fn build_offers_pg(
             offer_kind: OfferKind::from_db_str(&offer.kind),
             amount: offer.amount,
             rolled_amount: offer.rolled_amount,
+            parts: GraphQLOfferPart::of(offer.parts.as_ref()),
             condition_id: offer.condition_id.clone(),
             level: offer.level.map(i32::from),
             save_id: offer.save_id,

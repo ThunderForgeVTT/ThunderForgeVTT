@@ -18,25 +18,20 @@ use rand::Rng;
 use serde_json::Value;
 use sqlx::Connection as _;
 use thunderforge_canvas_core::roll_facets::{Advantage, RollKind, ShapeInput};
-use thunderforge_combat::attack::roll;
-use thunderforge_dice::{PlaceholderBindings, ResolutionKind};
+use thunderforge_dice::PlaceholderBindings;
 use thunderforge_rules::block::{DamageOutcome, RulesBlock, SaveDecl};
 use thunderforge_rules::conditions::EffectiveConditions;
 use thunderforge_rules::manifest::{CombatRules, CombatSaves, read_field_path};
 use thunderforge_rules::saves::{self as rules_saves, ModifierSource, SaveResult};
+use thunderforge_rules::traits::DamagePart;
 use uuid::Uuid;
 
 use crate::combat::attack::FightRefusal;
 use crate::combat::controllers::{may_act_for_pg, player_controllers_pg, token_control_pg};
 use crate::combat::records::*;
-use crate::models::NewRollRecord;
 use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::rolls::facets::{RollMeta, RollSource, shape_roll};
-use crate::rolls::visibility::Visibility;
-use crate::world_events::{
-    EVENT_CODE_OFFER_CHANGED, EVENT_CODE_ROLL_MADE, EVENT_CODE_SAVE_MADE, record_world_event_pg,
-    roll_event_payload,
-};
+use crate::world_events::{EVENT_CODE_OFFER_CHANGED, EVENT_CODE_SAVE_MADE, record_world_event_pg};
 
 /// The most targets one call may name (contract: 1..=20).
 pub const MAX_TARGETS: usize = 20;
@@ -137,6 +132,8 @@ pub(crate) struct SaveContext<'a> {
     pub action_id: Uuid,
     pub visibility: &'a str,
     pub damage: Option<i32>,
+    /// Spec 126 US3: `damage` by typed part, when the action rolled any.
+    pub damage_parts: Option<&'a [DamagePart]>,
     pub user_id: Uuid,
     pub auto_apply: bool,
     pub players_roll: bool,
@@ -208,7 +205,8 @@ pub(crate) async fn world_rules_pg(
 struct Entry {
     name: String,
     rules: RulesBlock,
-    damage: Vec<String>,
+    /// Each damage formula and its type.
+    damage: Vec<(String, Option<String>)>,
 }
 
 async fn entry_pg(
@@ -227,13 +225,16 @@ async fn entry_pg(
         .fetch_optional(&mut *conn)
         .await?
         .ok_or_else(not_there)?;
-        let damage = sqlx::query_scalar!(
-            "SELECT formula FROM world_ability_effects
+        let damage = sqlx::query!(
+            "SELECT formula, damage_type FROM world_ability_effects
              WHERE ability_id = $1 AND effect_type = 'damage' ORDER BY sort_order",
             id
         )
         .fetch_all(&mut *conn)
-        .await?;
+        .await?
+        .into_iter()
+        .map(|row| (row.formula, row.damage_type))
+        .collect();
         (row.name, row.rules, damage)
     } else if let Some(id) = item_id {
         let row = sqlx::query!(
@@ -244,13 +245,16 @@ async fn entry_pg(
         .fetch_optional(&mut *conn)
         .await?
         .ok_or_else(not_there)?;
-        let damage = sqlx::query_scalar!(
-            "SELECT formula FROM world_item_effects
+        let damage = sqlx::query!(
+            "SELECT formula, damage_type FROM world_item_effects
              WHERE item_id = $1 AND effect_type = 'damage' ORDER BY sort_order",
             id
         )
         .fetch_all(&mut *conn)
-        .await?;
+        .await?
+        .into_iter()
+        .map(|row| (row.formula, row.damage_type))
+        .collect();
         (row.name, row.rules, damage)
     } else {
         return Err(FightRefusal::Invalid(SAVE_NOT_DECLARED.to_string()));
@@ -266,71 +270,6 @@ async fn entry_pg(
         rules,
         damage,
     })
-}
-
-/// Roll a formula and keep it as a roll record at `visibility`, in the
-/// caller's transaction, telling the table as `roll_and_record_pg` does.
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn roll_visible_pg<R: Rng + Send>(
-    conn: &mut sqlx::PgConnection,
-    world_id: Uuid,
-    user_id: Uuid,
-    source: &str,
-    label: &str,
-    bindings: &PlaceholderBindings,
-    meta: RollMeta,
-    visibility: Visibility,
-    rng: &mut R,
-) -> Result<(Uuid, f64), FightRefusal> {
-    let (resolution, _) = roll(source, bindings, rng).map_err(FightRefusal::Invalid)?;
-    let (kind, value) = match resolution.kind {
-        ResolutionKind::Total(v) => ("total", v),
-        ResolutionKind::SuccessCount(n) => ("success_count", n as f64),
-    };
-    let detail = serde_json::to_value(&resolution)
-        .map_err(|_| FightRefusal::Failed("Failed to record the roll".to_string()))?;
-    let mut record = NewRollRecord {
-        bindings: if bindings.is_empty() {
-            None
-        } else {
-            serde_json::to_value(bindings).ok()
-        },
-        visibility: visibility.as_str().to_string(),
-        label: Some(
-            label
-                .chars()
-                .take(crate::graphql::mutations_roll::MAX_ROLL_LABEL)
-                .collect(),
-        ),
-        ..NewRollRecord::plain(
-            world_id,
-            user_id,
-            resolution.formula.clone(),
-            detail,
-            kind,
-            value,
-        )
-    };
-    meta.write_to(&mut record);
-    let id = crate::combat::attack::insert_roll_record_pg(&mut *conn, &record).await?;
-    record_world_event_pg(
-        conn,
-        world_id,
-        EVENT_CODE_ROLL_MADE,
-        Some(roll_event_payload(id, visibility)),
-        user_id,
-    )
-    .await
-    .map_err(|_| FightRefusal::Failed("Failed to record the roll".to_string()))?;
-    Ok((id, value))
-}
-
-fn visibility_of(value: &str) -> Visibility {
-    match value {
-        "gm_only" => Visibility::GmOnly,
-        "gm_eyes" => Visibility::GmEyes,
-        _ => Visibility::Everyone,
-    }
 }
 
 /// Call for a save (one action).
@@ -478,9 +417,11 @@ pub async fn call_for_save_pg<R: Rng + Send>(
     // Damage is rolled once for the action (5e "each creature takes …").
     let wants_damage =
         decl.on_fail.damage != DamageOutcome::None || decl.on_success.damage != DamageOutcome::None;
-    let damage = if wants_damage && !damage_formulas.is_empty() {
-        let formula = damage_formulas.join(" + ");
-        let (_, value) = roll_visible_pg(
+    let (damage, damage_parts) = if wants_damage && !damage_formulas.is_empty() {
+        let formulas: Vec<String> = damage_formulas.iter().map(|(f, _)| f.clone()).collect();
+        let types: Vec<Option<String>> = damage_formulas.iter().map(|(_, t)| t.clone()).collect();
+        let formula = formulas.join(" + ");
+        let (_, value, resolution) = roll_visible_pg(
             &mut tx,
             world_id,
             user_id,
@@ -495,9 +436,15 @@ pub async fn call_for_save_pg<R: Rng + Send>(
             rng,
         )
         .await?;
-        Some(value.max(0.0).floor() as i32)
+        let split = thunderforge_combat::attack::split_damage(
+            &formulas,
+            &resolution,
+            &PlaceholderBindings::new(),
+        );
+        let parts = crate::combat::traits::typed_parts(&types, split, value.max(0.0).floor());
+        (Some(value.max(0.0).floor() as i32), Some(parts))
     } else {
-        None
+        (None, None)
     };
 
     let ctx = SaveContext {
@@ -514,6 +461,7 @@ pub async fn call_for_save_pg<R: Rng + Send>(
         action_id,
         visibility: &visibility,
         damage,
+        damage_parts: damage_parts.as_deref(),
         user_id,
         auto_apply: world.auto_apply,
         players_roll: world.players_roll,
@@ -709,7 +657,7 @@ pub(crate) async fn settle_target_pg<R: Rng + Send>(
         let mut facets = shaped.facets;
         facets.extend(reasons.iter().cloned());
         let label = format!("{}: {} save", ctx.source_name, capitalised(ability));
-        let (roll_id, value) = roll_visible_pg(
+        let (roll_id, value, _) = roll_visible_pg(
             &mut *conn,
             ctx.world_id,
             ctx.user_id,
@@ -814,6 +762,11 @@ pub(crate) async fn settle_target_pg<R: Rng + Send>(
         .fetch_one(&mut *conn)
         .await?
     };
+    if existing.is_none()
+        && let Some(parts) = ctx.damage_parts
+    {
+        crate::combat::traits::keep_save_parts_pg(&mut *conn, save.id, parts).await?;
+    }
     record_world_event_pg(
         &mut *conn,
         ctx.world_id,
@@ -882,24 +835,33 @@ pub(crate) async fn settle_target_pg<R: Rng + Send>(
                 offers.push(base(OFFER_EFFECT_END));
             }
         } else {
-            if let Some(rolled) = ctx.damage {
-                let applied = match outcome.damage {
-                    DamageOutcome::Full => Some(rolled),
-                    DamageOutcome::Half => Some(rolled / 2),
-                    DamageOutcome::None => None,
-                };
-                if let Some(applied) = applied
-                    && crate::combat::attack_hit::declares_hit_points_pg(
-                        &mut *conn,
-                        systems_dir,
-                        Some(ctx.system_id),
-                        target,
-                    )
-                    .await?
+            if let Some(rolled) = ctx.damage
+                && outcome.damage != DamageOutcome::None
+            {
+                // Spec 126 US3: each typed part after the target's traits.
+                let whole = [DamagePart {
+                    damage_type: None,
+                    rolled,
+                }];
+                let adjusted = crate::combat::traits::adjust_damage(
+                    ctx.damage_parts.unwrap_or(&whole),
+                    ctx.rules.damage_traits.as_ref(),
+                    &sheet,
+                    in_force,
+                    outcome.damage == DamageOutcome::Half,
+                );
+                if crate::combat::attack_hit::declares_hit_points_pg(
+                    &mut *conn,
+                    systems_dir,
+                    Some(ctx.system_id),
+                    target,
+                )
+                .await?
                 {
                     offers.push(OfferRecord {
-                        amount: applied,
-                        rolled_amount: Some(rolled),
+                        amount: adjusted.amount,
+                        rolled_amount: Some(adjusted.rolled),
+                        parts: adjusted.parts,
                         ..base(OFFER_DAMAGE)
                     });
                 }
@@ -977,5 +939,5 @@ fn capitalised(word: &str) -> String {
 // scene's saves show to whom: `save_later.rs`, to keep this file readable.
 #[path = "save_later.rs"]
 mod later;
-pub(crate) use later::sheet_value_pg;
 pub use later::{answer_save_modifier_pg, may_roll_pg, roll_save_pg, scene_saves_pg};
+pub(crate) use later::{roll_visible_pg, sheet_value_pg, visibility_of};

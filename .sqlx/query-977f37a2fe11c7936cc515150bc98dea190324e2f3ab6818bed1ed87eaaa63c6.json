@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_active_effects (id, world_id, scene_id, name, created_by, updated_by)\n             VALUES ($1, $2, $3, 'Seeded', $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "977f37a2fe11c7936cc515150bc98dea190324e2f3ab6818bed1ed87eaaa63c6"
+}

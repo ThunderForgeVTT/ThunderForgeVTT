@@ -32,7 +32,8 @@ export function saveText(save: SaveRecord): string {
 /** Why it was rolled and judged as it was, in words. */
 export function reasonText(reason: string): string {
   const [kind, id, effect] = reason.split(":");
-  if (kind === "immune_condition") return `immune to ${conditionName(id)}`;
+  if (kind === "immune_condition")
+    return `not offered: immune to ${conditionName(id).toLowerCase()}`;
   if (kind === "condition") {
     const name = conditionName(id);
     if (effect === "auto_fail") return `${name}: fails automatically`;

@@ -9754,6 +9754,12 @@ type Offer {
 	"""
 	rolledAmount: Int
 	"""
+	Spec 126 US3: each typed part of the damage, as rolled and as the
+	target's traits left it, with why. Empty when its system declares
+	no damage traits.
+	"""
+	parts: [OfferPart!]!
+	"""
 	Spec 126: a condition offer's condition, or the one it ends.
 	"""
 	conditionId: String
@@ -9799,6 +9805,23 @@ enum OfferKind {
 	End an active effect (lost concentration, an incapacitated caster).
 	"""
 	EFFECT_END
+}
+
+"""
+Spec 126 US3: one typed part of an offer's damage.
+"""
+type OfferPart {
+	"""
+	A damage type the system declares; null for untyped damage.
+	"""
+	damageType: String
+	rolled: Int!
+	applied: Int!
+	"""
+	`immune:fire`, `resistant:slashing`, `resistant_all:petrified`,
+	`vulnerable:fire`, `half_on_success`, `untyped`.
+	"""
+	reasons: [String!]!
 }
 
 enum OfferStatus {

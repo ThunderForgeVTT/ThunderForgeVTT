@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT effect_type, formula FROM world_ability_effects\n         WHERE ability_id = $1 ORDER BY sort_order, created_at",
+  "query": "SELECT effect_type, formula, damage_type FROM world_ability_effects\n         WHERE ability_id = $1 ORDER BY sort_order, created_at",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "formula"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "damage_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "damage_type"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "50ea5b3379df0fa45c2663c3cd3ecc4d1535d4d388480a9cb47dcc74e4eedace"
+  "hash": "cf3fff831f5cc9f77be7a9ff069b6251c82c8fb96c03163a26dc3b17961f5031"
 }

@@ -1,4 +1,4 @@
-import type { OfferRecord } from "@/types/attack";
+import type { OfferPartRecord, OfferRecord } from "@/types/attack";
 
 /** `paralyzed` → `Paralyzed`; the server sends the condition's id. */
 export function conditionName(id: string | null | undefined): string {
@@ -50,4 +50,40 @@ export function offerSubject(offer: OfferRecord): string {
       return `${offer.amount} ${change} for ${offer.target.label}`;
     }
   }
+}
+
+/** One reason a part was adjusted, in words; `null` for none worth saying. */
+export function adjustmentText(reason: string): string | null {
+  const [kind, id] = reason.split(":");
+  switch (kind) {
+    case "immune":
+      return `immune to ${id}`;
+    case "resistant":
+      return `resistant to ${id}`;
+    case "vulnerable":
+      return `vulnerable to ${id}`;
+    case "resistant_all":
+      return `resistant to all damage (${conditionName(id)})`;
+    case "half_on_success":
+      return "half on a success";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Each adjusted part of an offer's damage, as a line the table reads:
+ * "resistant to slashing: 7 → 3", "immune to fire: 6 → 0". A part left as
+ * rolled says nothing.
+ */
+export function partLines(
+  parts: OfferPartRecord[] | null | undefined,
+): string[] {
+  return (parts ?? []).flatMap((part) => {
+    const said = part.reasons
+      .map(adjustmentText)
+      .filter((text): text is string => text !== null);
+    if (said.length === 0) return [];
+    return [`${said.join(", ")}: ${part.rolled} → ${part.applied}`];
+  });
 }

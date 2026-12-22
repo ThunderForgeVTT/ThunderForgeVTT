@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT damage_parts FROM world_saves WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "damage_parts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_saves",
+            "name": "damage_parts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ebeba483bae149999f3632478111f627844df1afc387df6e3161b6e5e1ba9294"
+}

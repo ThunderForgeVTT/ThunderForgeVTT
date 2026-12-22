@@ -4,6 +4,8 @@
 use rand::Rng;
 use serde_json::Value;
 use sqlx::Connection as _;
+use thunderforge_combat::attack::roll;
+use thunderforge_dice::{PlaceholderBindings, ResolutionKind};
 use thunderforge_rules::block::{DcRule, Outcome, SaveDecl};
 use thunderforge_rules::conditions::EffectiveConditions;
 use uuid::Uuid;
@@ -14,7 +16,11 @@ use super::{
 };
 use crate::combat::attack::FightRefusal;
 use crate::combat::controllers::{may_move_pg, token_control_pg};
+use crate::models::NewRollRecord;
 use crate::play_pause::gate::refuse_if_paused_pg;
+use crate::rolls::facets::RollMeta;
+use crate::rolls::visibility::Visibility;
+use crate::world_events::{EVENT_CODE_ROLL_MADE, record_world_event_pg, roll_event_payload};
 
 /// Settle a stored save that waits (`rollSave` / `answerSaveModifier`).
 async fn settle_later_pg<R: Rng + Send>(
@@ -99,6 +105,7 @@ async fn settle_later_pg<R: Rng + Send>(
         }
         None => EffectiveConditions::default(),
     };
+    let damage_parts = crate::combat::traits::save_parts_pg(&mut tx, save.id).await?;
     let source_name = save
         .source_name
         .clone()
@@ -117,6 +124,7 @@ async fn settle_later_pg<R: Rng + Send>(
         action_id: save.action_id,
         visibility: &save.visibility,
         damage: save.damage_rolled,
+        damage_parts: damage_parts.as_deref(),
         user_id,
         auto_apply: world.auto_apply,
         players_roll: world.players_roll,
@@ -288,4 +296,69 @@ pub(crate) async fn sheet_value_pg(
             trait_data: row.trait_data,
         },
     ))
+}
+
+/// Roll a formula and keep it as a roll record at `visibility`, in the
+/// caller's transaction, telling the table as `roll_and_record_pg` does.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn roll_visible_pg<R: Rng + Send>(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    user_id: Uuid,
+    source: &str,
+    label: &str,
+    bindings: &PlaceholderBindings,
+    meta: RollMeta,
+    visibility: Visibility,
+    rng: &mut R,
+) -> Result<(Uuid, f64, thunderforge_dice::RollResolution), FightRefusal> {
+    let (resolution, _) = roll(source, bindings, rng).map_err(FightRefusal::Invalid)?;
+    let (kind, value) = match resolution.kind {
+        ResolutionKind::Total(v) => ("total", v),
+        ResolutionKind::SuccessCount(n) => ("success_count", n as f64),
+    };
+    let detail = serde_json::to_value(&resolution)
+        .map_err(|_| FightRefusal::Failed("Failed to record the roll".to_string()))?;
+    let mut record = NewRollRecord {
+        bindings: if bindings.is_empty() {
+            None
+        } else {
+            serde_json::to_value(bindings).ok()
+        },
+        visibility: visibility.as_str().to_string(),
+        label: Some(
+            label
+                .chars()
+                .take(crate::graphql::mutations_roll::MAX_ROLL_LABEL)
+                .collect(),
+        ),
+        ..NewRollRecord::plain(
+            world_id,
+            user_id,
+            resolution.formula.clone(),
+            detail,
+            kind,
+            value,
+        )
+    };
+    meta.write_to(&mut record);
+    let id = crate::combat::attack::insert_roll_record_pg(&mut *conn, &record).await?;
+    record_world_event_pg(
+        conn,
+        world_id,
+        EVENT_CODE_ROLL_MADE,
+        Some(roll_event_payload(id, visibility)),
+        user_id,
+    )
+    .await
+    .map_err(|_| FightRefusal::Failed("Failed to record the roll".to_string()))?;
+    Ok((id, value, resolution))
+}
+
+pub(crate) fn visibility_of(value: &str) -> Visibility {
+    match value {
+        "gm_only" => Visibility::GmOnly,
+        "gm_eyes" => Visibility::GmEyes,
+        _ => Visibility::Everyone,
+    }
 }
