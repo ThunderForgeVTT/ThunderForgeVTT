@@ -233,6 +233,23 @@ export interface ActorSheetProps {
    * A pack that has nothing to offer it ignores it.
    */
   onRoll?: (roll: { label: string; formula: string }) => void;
+  /**
+   * Spec 126 (FR-002, FR-003): the conditions the character holds, named as
+   * its system names them, from what the host already has. Absent where the
+   * host has none to give (no token on the scene); a sheet fetches nothing
+   * for it.
+   */
+  conditions?: ActorSheetCondition[];
+}
+
+/** One condition a character holds, as a sheet is handed it (spec 126). */
+export interface ActorSheetCondition {
+  id: string;
+  name: string;
+  /** A levelled condition's level; null for one without levels. */
+  level: number | null;
+  /** The held conditions that imply it, by name; empty when applied itself. */
+  impliedBy: string[];
 }
 
 /**

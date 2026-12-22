@@ -19,6 +19,7 @@ import CoinsSection from "./sheet/CoinsSection";
 import CombatSection from "./sheet/CombatSection";
 import DefencesSection from "./sheet/DefencesSection";
 import FeaturesSection from "./sheet/FeaturesSection";
+import HeldConditions from "./sheet/HeldConditions";
 import IdentitySection from "./sheet/IdentitySection";
 import NotesRegion from "./sheet/NotesRegion";
 import PersonaSection from "./sheet/PersonaSection";
@@ -127,6 +128,7 @@ export default function DnD5eActorSheet({
   actor,
   canEdit,
   onRoll,
+  conditions,
 }: ActorSheetProps) {
   // Spec 102: while the sheet is read, a check, save or skill is a tap to
   // roll. Never while editing, where the same numbers are inputs.
@@ -539,6 +541,7 @@ export default function DnD5eActorSheet({
             {error}
           </p>
         ) : null}
+        <HeldConditions conditions={conditions} />
         {shownRegions.map((region) => (
           <section
             key={region.id}

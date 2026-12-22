@@ -166,14 +166,15 @@ pub(crate) async fn world_system_pg(
 /// Each combatant's speed for the budget's movement type, in system units:
 /// read from its creature's sheet — the token's actor (a copy reads its NPC's),
 /// else the combatant's own actor — through the pack's `movement` block, whose
-/// declared default stands in for a sheet that says nothing.
+/// declared default stands in for a sheet that says nothing. Spec 126 (R5):
+/// then under the creature's conditions, with the ones that changed it.
 async fn speeds_for_pg(
     conn: &mut PgConnection,
     systems_dir: &str,
     system_id: &str,
     speed_kind: &str,
     combatants: &[Combatant],
-) -> Result<HashMap<Uuid, f64>, sqlx::Error> {
+) -> Result<HashMap<Uuid, (f64, Vec<String>)>, sqlx::Error> {
     let declarations = crate::attributes::movement_declarations_for_system(systems_dir, system_id);
     let token_ids: Vec<Uuid> = combatants.iter().filter_map(|c| c.token_id).collect();
     let token_actors: HashMap<Uuid, Option<Uuid>> = if token_ids.is_empty() {
@@ -207,6 +208,8 @@ async fn speeds_for_pg(
         .fetch_all(&mut *conn)
         .await?
     };
+    let conditions =
+        crate::actor_conditions::effective_by_actors_pg(conn, systems_dir, &actor_ids).await?;
     let empty = serde_json::json!({});
     Ok(combatants
         .iter()
@@ -223,7 +226,18 @@ async fn speeds_for_pg(
             let speed = speeds_from(ability_data, &declarations)
                 .get(speed_kind)
                 .unwrap_or(0.0);
-            (c.id, speed as f64)
+            match actor_of(c).and_then(|actor| conditions.get(&actor)) {
+                Some(held) => {
+                    let base = speed.max(0.0).round() as u32;
+                    let under = thunderforge_rules::conditions::speed(held, base);
+                    if under.reasons.is_empty() {
+                        (c.id, (speed as f64, Vec::new()))
+                    } else {
+                        (c.id, (f64::from(under.speed), under.reasons))
+                    }
+                }
+                None => (c.id, (speed as f64, Vec::new())),
+            }
         })
         .collect())
 }
@@ -282,8 +296,10 @@ pub async fn budgets_for_pg(
                 .get(&c.id)
                 .cloned()
                 .unwrap_or_else(|| BudgetRow::fresh(c.id));
-            let speed = speeds.get(&c.id).copied().unwrap_or(0.0);
-            (c.id, resolve(&declared, speed, &row, &unit))
+            let (speed, reasons) = speeds.get(&c.id).cloned().unwrap_or((0.0, Vec::new()));
+            let mut budget = resolve(&declared, speed, &row, &unit);
+            budget.movement_reasons = reasons;
+            (c.id, budget)
         })
         .collect())
 }

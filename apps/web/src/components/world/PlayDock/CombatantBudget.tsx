@@ -43,6 +43,7 @@ function BudgetPip({ line }: { line: BudgetLineView }) {
       data-spent={line.record.spent}
       data-remaining={line.record.remaining}
       data-overspent={isOverspent(line.record) ? "true" : "false"}
+      data-conditions={line.reasons.length ? line.reasons.join(" ") : undefined}
       aria-label={line.spoken}
       title={line.spoken}
       className={cn(

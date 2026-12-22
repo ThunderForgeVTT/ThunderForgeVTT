@@ -8,6 +8,11 @@ export interface BudgetLineView {
   shown: string;
   /** To a screen reader and on hover: the same, in a sentence. */
   spoken: string;
+  /**
+   * Spec 126 (FR-002, R5): the conditions that changed what the line allows
+   * (movement only). Named, never enforced: a move past it is a debt.
+   */
+  reasons: string[];
 }
 
 /** A minus sign, not a hyphen, for a debt. */
@@ -21,16 +26,19 @@ function view(
   names: [shown: string, spoken: string],
   record: BudgetLineRecord,
   unit = "",
+  reasons: string[] = [],
 ): BudgetLineView {
   const [short, name] = names;
   const suffix = unit ? ` ${unit}` : "";
-  const shown = `${short} ${signed(record.remaining)}/${signed(record.allowed)}${suffix}`;
+  const by = reasons.join(", ");
+  const shown = `${short} ${signed(record.remaining)}/${signed(record.allowed)}${suffix}${by ? ` · ${by}` : ""}`;
   const over = record.spent - record.allowed;
   const spoken =
-    over > 0
+    (over > 0
       ? `${name}: overspent by ${signed(over)}${suffix} (${signed(record.spent)}${suffix} spent of ${signed(record.allowed)}${suffix})`
-      : `${name}: ${signed(record.remaining)}${suffix} of ${signed(record.allowed)}${suffix} left`;
-  return { key, record, shown, spoken };
+      : `${name}: ${signed(record.remaining)}${suffix} of ${signed(record.allowed)}${suffix} left`) +
+    (by ? ` (speed changed by ${by})` : "");
+  return { key, record, shown, spoken, reasons };
 }
 
 /**
@@ -43,7 +51,13 @@ export function budgetLines(budget: TurnBudgetRecord): BudgetLineView[] {
     view("action", ["Action", "Action"], budget.action),
     view("bonus-action", ["Bonus", "Bonus action"], budget.bonusAction),
     view("reaction", ["Reaction", "Reaction"], budget.reaction),
-    view("movement", ["Move", "Movement"], budget.movement, budget.unit),
+    view(
+      "movement",
+      ["Move", "Movement"],
+      budget.movement,
+      budget.unit,
+      budget.movementReasons ?? [],
+    ),
   ];
   if (budget.legendary) {
     lines.push(

@@ -93,6 +93,11 @@ pub struct TurnBudget {
     pub legendary: Option<BudgetLine>,
     /// What the system calls its distances ("ft"), so movement can be said.
     pub unit: String,
+    /// Spec 126 (FR-002, R5): the conditions that changed the speed
+    /// `movement` allows, by id. Named, never enforced: a move past it is
+    /// recorded as a debt like any other.
+    #[serde(default)]
+    pub movement_reasons: Vec<String>,
 }
 
 /// What has been spent, resolved against the pack's allowances and the
@@ -120,6 +125,7 @@ pub fn resolve(declared: &SystemTurnBudget, speed: f64, spent: &Spent, unit: &st
             _ => None,
         },
         unit: unit.to_string(),
+        movement_reasons: Vec::new(),
     }
 }
 

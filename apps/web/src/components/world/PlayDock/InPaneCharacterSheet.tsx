@@ -5,6 +5,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { AttackFlow } from "./AttackFlow/AttackFlow";
 import { mayEditActor } from "@/pages/world/actor/actorEditRight";
 import { resolveActorSheet } from "@/pages/world/actor/systemActorSheets";
+import { sheetConditions } from "@/components/rules/sheetConditions";
+import { useWorldSystemConditions } from "@/hooks/useWorldSystemConditions";
 import type { WorldActorRecord } from "@/types/actor";
 import { cn } from "@/lib/utils";
 import { CharacterRollButtons, RollFeedback } from "./CharacterRollButtons";
@@ -133,6 +135,14 @@ export function InPaneCharacterSheet({
     if (phone && attacking)
       attackRef.current?.scrollIntoView({ block: "nearest" });
   }, [phone, attacking]);
+
+  // Spec 126 T034: the conditions this character holds, from its token in
+  // the world store, named as the system names them, handed to the sheet.
+  const { conditions: declaredConditions } = useWorldSystemConditions(worldId);
+  const heldConditions = useMemo(
+    () => sheetConditions(attackerToken?.conditions, declaredConditions),
+    [attackerToken?.conditions, declaredConditions],
+  );
 
   const derived = useCharacterRolls(worldId, actor);
   const rolls = derived;
@@ -296,6 +306,7 @@ export function InPaneCharacterSheet({
           {createElement(sheet, {
             actor,
             canEdit: editing && mayEdit,
+            conditions: heldConditions,
             onRoll: editing
               ? undefined
               : ({ label, formula }) =>

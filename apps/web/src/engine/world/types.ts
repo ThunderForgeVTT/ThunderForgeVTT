@@ -45,6 +45,8 @@ export type WorldToken = {
     color: string;
     /** Spec 126 (R4): a levelled condition's level, drawn as pips. */
     level?: number | null;
+    /** Spec 126 (R4): the held conditions that imply it, by id. */
+    implied?: string[];
   }[];
   /**
    * Where the token stands and what it is, as the server read it: the scene

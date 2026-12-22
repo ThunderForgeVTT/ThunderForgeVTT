@@ -55,6 +55,11 @@ export interface TurnBudgetRecord {
   legendary: BudgetLineRecord | null;
   /** The system's unit for distances, e.g. "ft". */
   unit: string;
+  /**
+   * Spec 126 (FR-002, R5): the conditions that changed the speed `movement`
+   * allows, by id. Absent from a budget read before the field existed.
+   */
+  movementReasons?: string[];
 }
 
 export type CombatantDownedBy = "HIT_POINTS" | "GAME_MASTER";

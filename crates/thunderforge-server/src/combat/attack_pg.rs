@@ -621,7 +621,7 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
         .map_err(FightRefusal::Invalid)?;
         let formula = crate::rules::attack::with_penalty(&shaped.formula, modification.penalty);
         let mut facets = shaped.facets;
-        facets.extend(crate::rules::attack::reason_facets(&modification));
+        facets.extend(crate::rules::attack::attack_reason_facets(&modification));
         let (to_hit_roll_id, to_hit, total) = roll_and_record_pg(
             &mut tx,
             world_id,

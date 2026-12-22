@@ -16,7 +16,7 @@ use thunderforge_rules::block::RulesBlock;
 use thunderforge_rules::conditions::{
     self, Edge, EffectiveConditions, RollInput, RollModification,
 };
-use thunderforge_rules::manifest::{Apply, CombatRules, RollEffectKind, read_field_path};
+use thunderforge_rules::manifest::{Apply, CombatRules, RollEffectKind, RollSide, read_field_path};
 use uuid::Uuid;
 
 use crate::combat::weapon::Part;
@@ -257,6 +257,24 @@ pub(crate) fn reason_facets(modification: &RollModification) -> Vec<String> {
         .iter()
         .filter(|reason| reason.apply != Apply::CritOnHit)
         .map(|reason| reason.facet())
+        .collect()
+}
+
+/// The facets of an attack roll: [`reason_facets`], each with whose
+/// condition it is (`condition:<id>:<effect>:<attacker|target>`), so the
+/// table reads "advantage: target is prone" (spec 126 US1).
+pub(crate) fn attack_reason_facets(modification: &RollModification) -> Vec<String> {
+    modification
+        .reasons
+        .iter()
+        .filter(|reason| reason.apply != Apply::CritOnHit)
+        .map(|reason| {
+            let side = match reason.on {
+                RollSide::RollsBy => "attacker",
+                RollSide::RollsAgainst => "target",
+            };
+            format!("{}:{side}", reason.facet())
+        })
         .collect()
 }
 

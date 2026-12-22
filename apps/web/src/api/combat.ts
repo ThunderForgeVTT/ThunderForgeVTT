@@ -41,6 +41,7 @@ const COMBAT_FIELDS = `
       movement { allowed spent remaining }
       legendary { allowed spent remaining }
       unit
+      movementReasons
     }
   }
 `;
