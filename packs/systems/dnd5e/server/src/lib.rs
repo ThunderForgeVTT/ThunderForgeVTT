@@ -34,6 +34,8 @@ mod registration_tests;
 pub mod roll_facets;
 pub mod rules;
 #[cfg(test)]
+mod rules_coverage_tests;
+#[cfg(test)]
 #[path = "rules_phrases_tests.rs"]
 mod rules_phrases_tests;
 pub mod sheet_import;

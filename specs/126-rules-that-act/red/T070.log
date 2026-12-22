@@ -1,0 +1,6 @@
+# T070 red, 2026-12-22: cargo test -p thunderforge-system-dnd5e --lib (no baseline yet)
+---- rules_coverage_tests::coverage_never_drops_below_the_baseline stdout ----
+
+thread 'rules_coverage_tests::coverage_never_drops_below_the_baseline' (2458540) panicked at packs/systems/dnd5e/server/src/rules_coverage_tests.rs:284:14:
+rules-coverage.json: write the first baseline with `node scripts/rules-coverage-metrics.mjs --write`: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+test result: FAILED. 156 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
