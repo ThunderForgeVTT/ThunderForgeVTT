@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT now() AS began",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "began",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "178dd1bc4857bb786a65ad34e20967c6426bcd3bc6417e1fbcc1dc3f3220993a"
+}

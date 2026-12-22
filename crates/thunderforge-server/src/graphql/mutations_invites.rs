@@ -46,17 +46,19 @@ async fn record_world_event(
     event_payload: Option<serde_json::Value>,
     user_id: Uuid,
 ) -> GraphQLResult<i64> {
-    let now = Utc::now().naive_utc();
-
+    // Stamped by the database's clock at the moment of the insert: the
+    // delivery cursor ages rows by that same clock, read in its poll
+    // (`network/listener.rs`). Neither this host's clock nor `now()`, which
+    // is when the transaction began.
     let event_id = sqlx::query_scalar!(
         "INSERT INTO world_events (world_id, event_code, token_event, schema_version,
              created_at, updated_at, created_by, updated_by)
-         VALUES ($1, $2, $3, 1, $4, $4, $5, $5)
+         SELECT $1, $2, $3, 1, stamp.at, stamp.at, $4, $4
+         FROM (SELECT clock_timestamp() AT TIME ZONE 'UTC' AS at) AS stamp
          RETURNING id",
         world_id,
         event_code,
         event_payload,
-        now,
         user_id,
     )
     .fetch_one(&mut *conn)

@@ -19,11 +19,30 @@ use thunderforge_pg_sockets::{Relay, Stamped};
 pub trait EventSource: Send + Sync + 'static {
     type Row: Stamped + Send + 'static;
 
-    /// Rows with `id > after`, ascending, bounded by some batch limit.
-    fn poll(&self, after: i64) -> Result<Vec<Self::Row>, String>;
+    /// Rows with `id > after`, ascending, bounded by some batch limit, and
+    /// the source's own clock as of that read.
+    fn poll(&self, after: i64) -> Result<Polled<Self::Row>, String>;
 
     /// The newest id that exists, or `None` if that cannot be read right now.
     fn high_water(&self) -> Option<i64>;
+}
+
+/// One poll's rows, and the time *by the clock that stamped them* at which
+/// they were read.
+///
+/// The cursor may pass a row only once it is older than
+/// [`thunderforge_pg_sockets::COMMIT_GRACE`]. A row's age is "now" minus its
+/// `created_at`, and the two must come from the same clock: `created_at` is
+/// written by the database, so "now" is read from the database too, in the
+/// query that fetched the rows. Taking it from this host's clock instead let
+/// skew between the two hosts eat the grace window (or stretch it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Polled<R> {
+    pub rows: Vec<R>,
+    /// The source's clock when the rows were read. Must not be later than the
+    /// moment the read's snapshot was taken, or a row could look settled
+    /// before it is.
+    pub now: chrono::NaiveDateTime,
 }
 
 /// Where rows go.
@@ -179,8 +198,10 @@ pub async fn run_delivery_woken<S, K>(
         metrics.polls.fetch_add(1, Ordering::Relaxed);
 
         match outcome {
-            Ok(Ok(Ok(rows))) => {
-                let publish = relay.absorb(rows, chrono::Utc::now().naive_utc());
+            Ok(Ok(Ok(polled))) => {
+                // Aged by the clock that stamped the rows, never this host's
+                // (see [`Polled`]).
+                let publish = relay.absorb(polled.rows, polled.now);
                 metrics.cursor.store(relay.cursor(), Ordering::Relaxed);
 
                 for row in publish {
@@ -244,6 +265,8 @@ mod tests {
     #[derive(Clone)]
     enum Behaviour {
         Rows(Vec<RowStamp>),
+        /// Rows, read at this time by the source's clock.
+        RowsAt(Vec<RowStamp>, chrono::NaiveDateTime),
         Fail,
         Panic,
         Hang,
@@ -261,7 +284,7 @@ mod tests {
     impl EventSource for Scripted {
         type Row = RowStamp;
 
-        fn poll(&self, after: i64) -> Result<Vec<Self::Row>, String> {
+        fn poll(&self, after: i64) -> Result<Polled<Self::Row>, String> {
             let n = self.calls.fetch_add(1, Ordering::SeqCst) as usize;
             let script = self.script.lock().unwrap();
             let behaviour = script
@@ -271,10 +294,18 @@ mod tests {
                 .unwrap_or(Behaviour::Rows(Vec::new()));
             drop(script);
 
+            let window = |rows: Vec<RowStamp>| -> Vec<RowStamp> {
+                rows.into_iter().filter(|r| r.id > after).take(8).collect()
+            };
             match behaviour {
-                Behaviour::Rows(rows) => {
-                    Ok(rows.into_iter().filter(|r| r.id > after).take(8).collect())
-                }
+                Behaviour::Rows(rows) => Ok(Polled {
+                    rows: window(rows),
+                    now: chrono::Utc::now().naive_utc(),
+                }),
+                Behaviour::RowsAt(rows, now) => Ok(Polled {
+                    rows: window(rows),
+                    now,
+                }),
                 Behaviour::Fail => Err("database went away".into()),
                 Behaviour::Panic => panic!("the poll panicked"),
                 Behaviour::Hang => {
@@ -290,7 +321,10 @@ mod tests {
                     // thread for a live backplane; in a test it buys a hung
                     // CI job instead of an outage.
                     std::thread::sleep(Duration::from_millis(400));
-                    Ok(Vec::new())
+                    Ok(Polled {
+                        rows: Vec::new(),
+                        now: chrono::Utc::now().naive_utc(),
+                    })
                 }
             }
         }
@@ -530,5 +564,45 @@ mod tests {
 
         assert_eq!(*sink.seen.lock().unwrap(), (1..=20).collect::<Vec<_>>());
         assert_eq!(metrics.cursor.load(Ordering::Relaxed), 20);
+    }
+
+    /// The cursor judges a row's age by the source's clock, not this host's.
+    ///
+    /// `created_at` is stamped by the database. If this host's clock runs
+    /// ahead of the database's, a row the database wrote a moment ago looks
+    /// old here, the cursor passes it at once, and a lower id still being
+    /// committed is stranded behind it. Here the database's clock reads one
+    /// second after the rows were stamped, while this host's says a minute:
+    /// the rows are young, so the cursor must stay put.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_cursor_ages_rows_by_the_sources_clock_not_the_hosts() {
+        let stamped = chrono::Utc::now().naive_utc() - chrono::Duration::seconds(60);
+        let db_now = stamped + chrono::Duration::seconds(1);
+        let rows = vec![
+            RowStamp {
+                id: 1,
+                created_at: stamped,
+            },
+            RowStamp {
+                id: 2,
+                created_at: stamped,
+            },
+        ];
+        let source = Scripted::new(vec![Behaviour::RowsAt(rows, db_now)]);
+        let sink = Arc::new(Collecting::default());
+
+        let metrics = run_for(source, sink.clone(), 3).await;
+
+        assert_eq!(
+            *sink.seen.lock().unwrap(),
+            vec![1, 2],
+            "young rows are still broadcast at once"
+        );
+        assert_eq!(
+            metrics.cursor.load(Ordering::Relaxed),
+            0,
+            "by the database's clock the rows are 1s old, inside the grace: \
+             the cursor may not pass them"
+        );
     }
 }

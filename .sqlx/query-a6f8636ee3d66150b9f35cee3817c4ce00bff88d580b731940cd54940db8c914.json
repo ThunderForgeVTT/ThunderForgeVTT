@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO world_events (world_id, event_code, token_event, schema_version,\n             created_at, updated_at, created_by, updated_by)\n         VALUES ($1, $2, $3, 1, $4, $4, $5, $5)\n         RETURNING id",
+  "query": "INSERT INTO world_events (world_id, event_code, token_event, schema_version,\n             created_at, updated_at, created_by, updated_by)\n         SELECT $1, $2, $3, 1, stamp.at, stamp.at, $4, $4\n         FROM (SELECT clock_timestamp() AT TIME ZONE 'UTC' AS at) AS stamp\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -20,7 +20,6 @@
         "Uuid",
         "Int4",
         "Jsonb",
-        "Timestamp",
         "Uuid"
       ]
     },
@@ -28,5 +27,5 @@
       false
     ]
   },
-  "hash": "b4df531530b3721dcd4e510329e1439cb2c369a33389388360173003bc607de5"
+  "hash": "a6f8636ee3d66150b9f35cee3817c4ce00bff88d580b731940cd54940db8c914"
 }

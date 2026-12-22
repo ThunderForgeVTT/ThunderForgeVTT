@@ -1,11 +1,17 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, world_id, event_code, token_event, created_at, schema_version,\n                updated_at, created_by, updated_by\n         FROM world_events WHERE id > $1 ORDER BY id ASC LIMIT $2",
+  "query": "SELECT (statement_timestamp() AT TIME ZONE 'UTC') AS \"db_now!\",\n                  e.id AS \"id?\", e.world_id AS \"world_id?\", e.event_code AS \"event_code?\",\n                  e.token_event, e.created_at AS \"created_at?\",\n                  e.schema_version AS \"schema_version?\", e.updated_at AS \"updated_at?\",\n                  e.created_by AS \"created_by?\", e.updated_by AS \"updated_by?\"\n           FROM (SELECT 1) AS one\n           LEFT JOIN LATERAL (\n               SELECT id, world_id, event_code, token_event, created_at, schema_version,\n                      updated_at, created_by, updated_by\n               FROM world_events WHERE id > $1 ORDER BY id ASC LIMIT $2\n           ) AS e ON true\n           ORDER BY e.id ASC",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "db_now!",
+        "type_info": "Timestamp",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id?",
         "type_info": "Int8",
         "origin": {
           "Table": {
@@ -15,8 +21,8 @@
         }
       },
       {
-        "ordinal": 1,
-        "name": "world_id",
+        "ordinal": 2,
+        "name": "world_id?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -26,8 +32,8 @@
         }
       },
       {
-        "ordinal": 2,
-        "name": "event_code",
+        "ordinal": 3,
+        "name": "event_code?",
         "type_info": "Int4",
         "origin": {
           "Table": {
@@ -37,7 +43,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "token_event",
         "type_info": "Jsonb",
         "origin": {
@@ -48,8 +54,8 @@
         }
       },
       {
-        "ordinal": 4,
-        "name": "created_at",
+        "ordinal": 5,
+        "name": "created_at?",
         "type_info": "Timestamp",
         "origin": {
           "Table": {
@@ -59,8 +65,8 @@
         }
       },
       {
-        "ordinal": 5,
-        "name": "schema_version",
+        "ordinal": 6,
+        "name": "schema_version?",
         "type_info": "Int4",
         "origin": {
           "Table": {
@@ -70,8 +76,8 @@
         }
       },
       {
-        "ordinal": 6,
-        "name": "updated_at",
+        "ordinal": 7,
+        "name": "updated_at?",
         "type_info": "Timestamp",
         "origin": {
           "Table": {
@@ -81,8 +87,8 @@
         }
       },
       {
-        "ordinal": 7,
-        "name": "created_by",
+        "ordinal": 8,
+        "name": "created_by?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -92,8 +98,8 @@
         }
       },
       {
-        "ordinal": 8,
-        "name": "updated_by",
+        "ordinal": 9,
+        "name": "updated_by?",
         "type_info": "Uuid",
         "origin": {
           "Table": {
@@ -110,6 +116,7 @@
       ]
     },
     "nullable": [
+      null,
       false,
       false,
       false,
@@ -121,5 +128,5 @@
       false
     ]
   },
-  "hash": "cd0efbd51c13652200f6b06965e9ec63cf6e550586c69030f5859b142ed0d272"
+  "hash": "bc36aecea0923ade83763c8dd9332223d8ab8521c081f6bcc68f140c614eaa67"
 }

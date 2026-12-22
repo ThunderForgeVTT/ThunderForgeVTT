@@ -53,7 +53,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 use thunderforge_pg::{
-    DeliveryConfig, DeliveryMetrics, EventSink, EventSource, run_delivery_woken,
+    DeliveryConfig, DeliveryMetrics, EventSink, EventSource, Polled, run_delivery_woken,
 };
 use thunderforge_pg_sockets::SharedWorldRouter;
 use tokio::sync::{Notify, broadcast, watch};
@@ -107,7 +107,7 @@ struct PoolEventSource {
 impl EventSource for PoolEventSource {
     type Row = WorldEvent;
 
-    fn poll(&self, after: i64) -> Result<Vec<WorldEvent>, String> {
+    fn poll(&self, after: i64) -> Result<Polled<WorldEvent>, String> {
         self.handle
             .block_on(poll_new_events_with_conn(&self.pool, after))
     }
@@ -526,7 +526,8 @@ async fn current_max_event_id(pool: &sqlx::PgPool) -> Option<i64> {
 // `thunderforge_pg_sockets::cursor`, where the rule can be exercised against
 // plain values instead of only against a live database.
 
-/// Poll the database for events newer than `after_id`, oldest first.
+/// Poll the database for events newer than `after_id`, oldest first, with
+/// the database's clock as of the read.
 ///
 /// Two properties here are load-bearing, and getting either wrong drops
 /// events silently:
@@ -545,25 +546,70 @@ async fn current_max_event_id(pool: &sqlx::PgPool) -> Option<i64> {
 ///    "newest ten, filter afterwards" shape, eleven events inside one window
 ///    pushed the oldest out of the batch entirely, so they could never be
 ///    delivered no matter how the loop behaved.
+///
+/// "Now" comes from the same statement, so it is the clock that stamped
+/// `created_at` (the column defaults to `clock_timestamp()`, and every insert
+/// path uses it), never this host's. `statement_timestamp()` is taken when the
+/// statement starts, before its snapshot, so it cannot run ahead of what the
+/// rows show. The outer `LEFT JOIN` keeps one row, all event columns `NULL`,
+/// when nothing is new, so an empty poll still reads the clock. One
+/// statement, one checkout: no second connection is taken while this one is
+/// held.
+// TODO(shared): mbr-feed-postgres (spec 035). A known limit of this cursor:
+// when a whole `POLL_BATCH_SIZE` batch is rows already broadcast but still
+// inside the grace window, the cursor cannot pass them and the poll returns
+// the same batch again, so anything newer waits up to `COMMIT_GRACE` (2 s)
+// to be seen. Only a burst of more than one batch inside two seconds hits
+// it. The shared crate's feed replaces this code, so it is not fixed here.
 async fn poll_new_events_with_conn(
     pool: &sqlx::PgPool,
     after_id: i64,
-) -> Result<Vec<WorldEvent>, String> {
+) -> Result<Polled<WorldEvent>, String> {
     let mut conn = crate::db::acquire(pool)
         .await
         .map_err(|e| format!("Failed to get connection: {}", e))?;
 
-    sqlx::query_as!(
-        WorldEvent,
-        "SELECT id, world_id, event_code, token_event, created_at, schema_version,
-                updated_at, created_by, updated_by
-         FROM world_events WHERE id > $1 ORDER BY id ASC LIMIT $2",
+    let read = sqlx::query!(
+        r#"SELECT (statement_timestamp() AT TIME ZONE 'UTC') AS "db_now!",
+                  e.id AS "id?", e.world_id AS "world_id?", e.event_code AS "event_code?",
+                  e.token_event, e.created_at AS "created_at?",
+                  e.schema_version AS "schema_version?", e.updated_at AS "updated_at?",
+                  e.created_by AS "created_by?", e.updated_by AS "updated_by?"
+           FROM (SELECT 1) AS one
+           LEFT JOIN LATERAL (
+               SELECT id, world_id, event_code, token_event, created_at, schema_version,
+                      updated_at, created_by, updated_by
+               FROM world_events WHERE id > $1 ORDER BY id ASC LIMIT $2
+           ) AS e ON true
+           ORDER BY e.id ASC"#,
         after_id,
         POLL_BATCH_SIZE,
     )
     .fetch_all(&mut *conn)
     .await
-    .map_err(|e| format!("Database query failed: {}", e))
+    .map_err(|e| format!("Database query failed: {}", e))?;
+
+    let now = read
+        .first()
+        .map(|r| r.db_now)
+        .ok_or_else(|| "the poll returned no clock row".to_string())?;
+    let rows = read
+        .into_iter()
+        .filter_map(|r| {
+            Some(WorldEvent {
+                id: r.id?,
+                world_id: r.world_id?,
+                event_code: r.event_code?,
+                token_event: r.token_event,
+                created_at: r.created_at?,
+                schema_version: r.schema_version?,
+                updated_at: r.updated_at?,
+                created_by: r.created_by?,
+                updated_by: r.updated_by?,
+            })
+        })
+        .collect();
+    Ok(Polled { rows, now })
 }
 
 /// Spawns a background task that listens to presence changes via PostgreSQL NOTIFY.
@@ -657,13 +703,14 @@ mod tests {
         let mut relay = Relay::new(start);
         let mut delivered: Vec<(i64, i32)> = Vec::new();
         let pool = state.pg.clone();
-        let turn = |relay: &mut Relay, events: Vec<WorldEvent>, delivered: &mut Vec<(i64, i32)>| {
-            for event in relay.absorb(events, chrono::Utc::now().naive_utc()) {
-                if event.world_id == world_id {
-                    delivered.push((event.id, event.event_code));
+        let turn =
+            |relay: &mut Relay, polled: Polled<WorldEvent>, delivered: &mut Vec<(i64, i32)>| {
+                for event in relay.absorb(polled.rows, polled.now) {
+                    if event.world_id == world_id {
+                        delivered.push((event.id, event.event_code));
+                    }
                 }
-            }
-        };
+            };
 
         let events = poll_new_events_with_conn(&pool, relay.cursor())
             .await
@@ -694,6 +741,125 @@ mod tests {
             2,
             "a lagging cursor re-reads rows it has already sent, so each must \
              still be delivered exactly once; saw {codes:?}"
+        );
+    }
+
+    /// A row inserted late in a long transaction must not look old.
+    ///
+    /// `created_at` used to default to `NOW()`, which is when the
+    /// *transaction* began. A transaction that ran for longer than
+    /// `COMMIT_GRACE` before inserting stamped its row as already settled, so
+    /// the cursor passed it on first sight, and a lower id still being
+    /// committed by another transaction was stranded behind it for good.
+    ///
+    /// B begins, waits out the grace, then inserts and commits at once. A
+    /// took the lower id just before and commits after a poll has run. With
+    /// the row stamped at insert (`clock_timestamp()`), B's row is young, the
+    /// cursor waits, and A's row is delivered.
+    #[tokio::test]
+    async fn a_row_from_a_transaction_that_began_long_ago_does_not_strand_a_lower_id() {
+        use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+        use crate::test_support::test_app_state;
+        use uuid::Uuid;
+
+        // Two transactions open at once, as in the test above (spec 109 T043).
+        let mut state = test_app_state();
+        state.pg = crate::test_support::test_pool_of(4);
+        let mut setup = test_db();
+        let owner_id = insert_test_user(&mut setup);
+        let world_id = insert_test_world(&mut setup, owner_id);
+        let start = current_max_event_id(&state.pg)
+            .await
+            .expect("high-water mark");
+
+        // `created_at` is left to the column default: that default is what
+        // this test is about.
+        async fn insert(conn: &mut sqlx::PgConnection, world: Uuid, user: Uuid, code: i32) {
+            sqlx::query!(
+                "INSERT INTO world_events
+                 (world_id, event_code, schema_version, updated_at, created_by, updated_by)
+                 VALUES ($1, $2, 1, clock_timestamp(), $3, $3)",
+                world,
+                code,
+                user,
+            )
+            .execute(conn)
+            .await
+            .unwrap();
+        }
+
+        // B begins now and does nothing for longer than the grace window.
+        let mut b = state.pg.begin().await.unwrap();
+        sqlx::query!("SELECT now() AS began")
+            .fetch_one(&mut *b)
+            .await
+            .unwrap();
+        tokio::time::sleep(
+            thunderforge_pg_sockets::COMMIT_GRACE + std::time::Duration::from_millis(500),
+        )
+        .await;
+
+        // A takes the lower id and holds its transaction open.
+        let mut a = state.pg.begin().await.unwrap();
+        insert(&mut a, world_id, owner_id, 910).await;
+
+        // B, long-running, finally inserts the higher id and commits.
+        insert(&mut b, world_id, owner_id, 911).await;
+        b.commit().await.unwrap();
+
+        let mut relay = Relay::new(start);
+        let mut delivered: Vec<i32> = Vec::new();
+        let pool = state.pg.clone();
+        let turn = |relay: &mut Relay, polled: Polled<WorldEvent>, delivered: &mut Vec<i32>| {
+            for event in relay.absorb(polled.rows, polled.now) {
+                if event.world_id == world_id {
+                    delivered.push(event.event_code);
+                }
+            }
+        };
+
+        let polled = poll_new_events_with_conn(&pool, relay.cursor())
+            .await
+            .unwrap();
+        turn(&mut relay, polled, &mut delivered);
+
+        a.commit().await.unwrap();
+
+        let polled = poll_new_events_with_conn(&pool, relay.cursor())
+            .await
+            .unwrap();
+        turn(&mut relay, polled, &mut delivered);
+
+        assert!(
+            delivered.contains(&911),
+            "the long transaction's event must be delivered; saw {delivered:?}"
+        );
+        assert!(
+            delivered.contains(&910),
+            "the lower id was stranded: the long transaction's row was stamped \
+             with its transaction's start, looked older than the grace window, \
+             and the cursor passed it while 910 was uncommitted. Saw {delivered:?}"
+        );
+        assert_eq!(delivered.len(), 2, "each once; saw {delivered:?}");
+    }
+
+    /// An empty poll still reads the database's clock.
+    #[tokio::test]
+    async fn an_empty_poll_reports_the_database_clock() {
+        let pool = crate::test_support::test_pool_of(1);
+        let polled = poll_new_events_with_conn(&pool, i64::MAX).await.unwrap();
+        assert!(polled.rows.is_empty());
+        let db_now: chrono::NaiveDateTime =
+            sqlx::query_scalar!(r#"SELECT (clock_timestamp() AT TIME ZONE 'UTC') AS "now!""#)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let gap = db_now - polled.now;
+        assert!(
+            gap >= chrono::Duration::zero() && gap < chrono::Duration::seconds(5),
+            "the poll's clock is the database's: poll {} vs db {}",
+            polled.now,
+            db_now
         );
     }
 }
