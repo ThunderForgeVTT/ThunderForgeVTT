@@ -1,0 +1,3 @@
+# T039 green: extracted from red/T028-budgets-on.log (full server lib run, rebased on main 7d02662f)
+test sheet_import::nesting_tests::a_ten_thousand_deep_pdf_is_refused_counted_and_the_next_import_reads ... ok
+test result: ok. 3062 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 467.84s
