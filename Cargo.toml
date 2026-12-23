@@ -117,8 +117,12 @@ opt-level = 3
 opt-level = 3
 
 [profile.release]
-# less code to include into binary
-panic = 'abort'
+# Spec 127 (ADR-128): unwind, so a panic in one request, socket or loop is
+# contained there (`thunderforge_server::resilience`) instead of aborting
+# the whole server. `scripts/check-panic-profile.mjs` (in `verify`) keeps it
+# so. The wasm engine still aborts: `wasm32-unknown-unknown` defaults to
+# `panic = "abort"` whatever this says.
+panic = "unwind"
 # optimization over all codebase ( better optimization, slower build )
 codegen-units = 1
 # optimization for size ( more aggressive )
@@ -127,3 +131,12 @@ opt-level = 3
 # opt-level = 's'
 # link time optimization using using whole-program analysis
 lto = true
+
+# Spec 127: the release-profile proof (`pnpm resilience:probe`). The release
+# profile's code generation and panic strategy, built in minutes rather than
+# the full LTO build's tens: only `lto` and `codegen-units` differ, neither of
+# which changes how a panic unwinds.
+[profile.release-probe]
+inherits = "release"
+lto = false
+codegen-units = 16

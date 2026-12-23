@@ -297,6 +297,8 @@ pub mod subscription_metrics {
     impl OpenSocket {
         pub fn begin() -> Self {
             SOCKETS_OPEN.fetch_add(1, Ordering::Relaxed);
+            #[cfg(test)]
+            SOCKETS_ON_THIS_THREAD.with(|open| open.set(open.get() + 1));
             Self(())
         }
     }
@@ -304,7 +306,21 @@ pub mod subscription_metrics {
     impl Drop for OpenSocket {
         fn drop(&mut self) {
             SOCKETS_OPEN.fetch_sub(1, Ordering::Relaxed);
+            #[cfg(test)]
+            SOCKETS_ON_THIS_THREAD.with(|open| open.set(open.get() - 1));
         }
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        /// This thread's share of [`SOCKETS_OPEN`] (spec 127 tests).
+        static SOCKETS_ON_THIS_THREAD: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Sockets served and not yet ended on the calling thread.
+    #[cfg(test)]
+    pub fn sockets_open_on_this_thread() -> i64 {
+        SOCKETS_ON_THIS_THREAD.with(std::cell::Cell::get)
     }
 
     static SINCE: std::sync::LazyLock<std::time::Instant> =

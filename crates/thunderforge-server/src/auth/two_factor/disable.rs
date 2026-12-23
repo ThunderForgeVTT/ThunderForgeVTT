@@ -259,7 +259,12 @@ pub(crate) async fn two_factor_disable(
 
     // The password. Verified before possession so that a wrong password does
     // not spend a recovery code.
-    if !thunderforge_axum_auth_core::hashing::verify(&request.password, &password_hash) {
+    if !crate::auth::sessions::verify_password_off_thread(
+        request.password.clone(),
+        password_hash.clone(),
+    )
+    .await
+    {
         return refuse(
             StatusCode::UNAUTHORIZED,
             "invalid_credentials",

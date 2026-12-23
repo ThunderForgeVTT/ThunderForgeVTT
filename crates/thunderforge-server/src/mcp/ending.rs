@@ -89,7 +89,7 @@ pub async fn sweep(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<(u64, 
 /// Spawns the daily sweep.
 pub fn spawn_sweeper(pool: sqlx::PgPool) {
     crate::background::spawn_periodic(
-        "assistant_sweep",
+        crate::resilience::supervisor::LoopName::McpEnding,
         std::time::Duration::from_secs(24 * 60 * 60),
         move || {
             let pool = pool.clone();

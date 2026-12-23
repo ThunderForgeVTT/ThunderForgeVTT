@@ -1,0 +1,93 @@
+{
+  "$comment": "Spec 127 T003: counting fixtures both sides assert (resilience::budgets tests in Rust, scripts/__tests__/graphql-budgets.test.mjs in JS). depth: the deepest field, a root field being 1, fragments expanded. fields: every field (including __typename), each fragment spread counted again. aliases: aliased fields, fragments expanded. literal_nesting: the deepest {, [ or ( in the raw text outside strings, block strings and comments. complexity is fields (1 per field).",
+  "fixtures": [
+    {
+      "name": "simple",
+      "document": "query Simple { viewer { id name } }",
+      "depth": 2,
+      "fields": 3,
+      "aliases": 0,
+      "literal_nesting": 2
+    },
+    {
+      "name": "aliases",
+      "document": "query Aliased { a: viewer { id } b: viewer { id } c: viewer { x: id } }",
+      "depth": 2,
+      "fields": 6,
+      "aliases": 4,
+      "literal_nesting": 2
+    },
+    {
+      "name": "fragment_spread_three_times",
+      "document": "query Frag { viewer { ...F } other { ...F } third { ...F } }\nfragment F on User { id name friends { id } }",
+      "depth": 3,
+      "fields": 15,
+      "aliases": 0,
+      "literal_nesting": 2
+    },
+    {
+      "name": "nested_fragments",
+      "document": "query Nested { viewer { ...A } }\nfragment A on User { id ...B }\nfragment B on User { name friends { ...C } }\nfragment C on User { id n: name }",
+      "depth": 3,
+      "fields": 6,
+      "aliases": 1,
+      "literal_nesting": 2
+    },
+    {
+      "name": "inline_fragments",
+      "document": "query Inline { node(id: \"1\") { ... on User { id } ... on World { name } } }",
+      "depth": 2,
+      "fields": 3,
+      "aliases": 0,
+      "literal_nesting": 3
+    },
+    {
+      "name": "deep_literal",
+      "document": "mutation Lit { save(data: {a: [{b: [1, 2]}]}) { ok } }",
+      "depth": 2,
+      "fields": 2,
+      "aliases": 0,
+      "literal_nesting": 6
+    },
+    {
+      "name": "brackets_in_string",
+      "document": "query Str { search(text: \"[[[[{{{{(((\") { id } }",
+      "depth": 2,
+      "fields": 2,
+      "aliases": 0,
+      "literal_nesting": 2
+    },
+    {
+      "name": "block_string_and_comment",
+      "document": "query Block {\n  # [[[[[[ comment\n  search(text: \"\"\" {{{{ [[[[ \"\"\") { id }\n}",
+      "depth": 2,
+      "fields": 2,
+      "aliases": 0,
+      "literal_nesting": 2
+    },
+    {
+      "name": "escaped_quote",
+      "document": "query Esc { search(text: \"a \\\" [ (\") { id } }",
+      "depth": 2,
+      "fields": 2,
+      "aliases": 0,
+      "literal_nesting": 2
+    },
+    {
+      "name": "introspection_shape",
+      "document": "query Intro { __schema { types { name fields { name type { name ofType { name } } } } } }",
+      "depth": 6,
+      "fields": 9,
+      "aliases": 0,
+      "literal_nesting": 6
+    },
+    {
+      "name": "typename",
+      "document": "query T { viewer { __typename id } }",
+      "depth": 2,
+      "fields": 3,
+      "aliases": 0,
+      "literal_nesting": 2
+    }
+  ]
+}

@@ -229,8 +229,8 @@ pub async fn resolve(state: &AppState) -> Result<(bool, Limits), String> {
 }
 
 /// Starts the sweep. Called once by the server binary.
-pub fn spawn_background(state: AppState) -> tokio::task::JoinHandle<()> {
-    sweep::spawn(state)
+pub fn spawn_background(state: AppState) {
+    sweep::spawn(state);
 }
 
 #[cfg(test)]

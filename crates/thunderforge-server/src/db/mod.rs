@@ -7,6 +7,7 @@
 
 pub mod baseline;
 pub mod errors;
+pub mod session_budgets;
 
 pub use errors::Failure;
 
@@ -40,3 +41,5 @@ pub async fn acquire(
 
 #[cfg(test)]
 mod baseline_tests;
+#[cfg(test)]
+mod session_budget_tests;

@@ -10,6 +10,8 @@
 #![recursion_limit = "512"]
 
 mod cli; // Spec 109: the command line, split out of this file
+mod graphql_http; // the GraphQL HTTP and socket handlers
+mod lifecycle; // Spec 127 US7: shutdown and startup failures
 mod mcp_mount; // Spec 107: AI assistants through MCP
 /// Spec 107 T021: no read tool reaches a world outside the grant.
 #[cfg(test)]
@@ -29,23 +31,19 @@ mod schema_roots;
 mod system_packs; // Spec 032 FR-029: which packs are linked, and nothing more
 mod telemetry; // Spec 086: the server's own telemetry
 
-use crate::schema_roots::{AppMutationRoot, AppQueryRoot, AppSchema};
+use crate::schema_roots::{AppMutationRoot, AppQueryRoot};
 use async_graphql::Schema;
-use async_graphql::http::{ALL_WEBSOCKET_PROTOCOLS, GraphQLPlaygroundConfig, playground_source};
-use async_graphql_axum::{GraphQLProtocol, GraphQLRequest, GraphQLResponse};
 use axum::{
     Extension, Router,
-    extract::{DefaultBodyLimit, State, WebSocketUpgrade},
-    http::StatusCode,
+    extract::State,
     middleware::{from_fn, from_fn_with_state},
-    response::{Html, IntoResponse, Response},
+    response::{IntoResponse, Response},
     routing::{get, post},
 };
 use base64::{Engine as _, engine::general_purpose};
 use clap::Parser;
 use std::net::SocketAddr;
 use thunderforge_server::config::{Config, Directories};
-use thunderforge_server::graphql::SubscriptionRoot;
 use thunderforge_server::state::AppState;
 use tokio::sync::broadcast;
 use tower_cookies::{CookieManagerLayer, Key};
@@ -54,106 +52,24 @@ use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Pr
 use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::{Registry, util::SubscriberInitExt};
 
-async fn graphql_playground() -> impl IntoResponse {
-    Html(playground_source(
-        GraphQLPlaygroundConfig::new("/api/graphql").subscription_endpoint("/api/ws"),
-    ))
-}
-
-async fn graphql_handler(
-    Extension(schema): Extension<AppSchema>,
-    Extension(auth_user): Extension<thunderforge_server::auth_middleware::AuthenticatedUser>,
-    headers: axum::http::HeaderMap,
-    req: GraphQLRequest,
-) -> GraphQLResponse {
-    // Spec 048 FR-038b: the newest world event the client has applied, so a
-    // refused use of unadopted content can tell a stale client from one that
-    // was never sent the piece.
-    use thunderforge_server::staged_content::report::{LAST_EVENT_HEADER, LastEvent};
-    let last_event = LastEvent::from_header(
-        headers
-            .get(LAST_EVENT_HEADER)
-            .and_then(|value| value.to_str().ok()),
-    );
-    // Spec 105 (R6): a Game Master may read a world as one of its members.
-    // Whether it is honoured is decided per world, by `viewer_for`.
-    use thunderforge_server::auth::viewer::{VIEW_AS_HEADER, ViewAsRequest};
-    let view_as = ViewAsRequest::from_header(
-        headers
-            .get(VIEW_AS_HEADER)
-            .and_then(|value| value.to_str().ok()),
-    );
-    schema
-        .execute(
-            req.into_inner()
-                .data(auth_user)
-                .data(last_event)
-                .data(view_as),
-        )
-        .await
-        .into()
-}
-
-/// Spec 015 (FR-002): the ONLY GraphQL entry point reachable without an
-/// authenticated session — `/api/graphql` itself is wrapped in
-/// `require_authenticated_user` at the router-layer (below), before any
-/// resolver's own auth logic ever runs, so `submitTakedownNotice`'s
-/// resolver-level "no auth required" was previously unreachable in
-/// practice. No `AuthenticatedUser` is inserted into the execution
-/// context here; every resolver OTHER than the explicitly-public ones
-/// (which never call `authenticated_user(ctx)`) still fails cleanly with
-/// "Authentication required" if invoked through this route — this is not
-/// a broader bypass, it just removes the transport-level all-or-nothing
-/// gate for the operations that must be reachable without an account:
-/// `submitTakedownNotice` (spec 015), `sharedCollection` (ADR-070), and
-/// `sharedAbility`, `sharedItem` and `sharedActor` (ADR-071).
-async fn graphql_public_handler(
-    Extension(schema): Extension<AppSchema>,
-    Extension(signed_in): Extension<thunderforge_server::graphql::anonymous::SignedInCaller>,
-    headers: axum::http::HeaderMap,
-    req: GraphQLRequest,
-) -> GraphQLResponse {
-    // Spec 026 (FR-009c) and ADR-071: the four anonymous share reads are rate
-    // limited, and this is the only layer that can see who the caller is — the
-    // resolver has headers nowhere. Derived with the same `client_ip` the auth
-    // limiter uses, so the two cannot disagree about who somebody is.
-    let caller = thunderforge_server::graphql::anonymous::AnonymousCaller(
-        thunderforge_server::auth_middleware::client_ip(&headers),
-    );
-    schema
-        .execute(req.into_inner().data(caller).data(signed_in))
-        .await
-        .into()
-}
-
-async fn graphql_ws_handler(
-    Extension(schema): Extension<AppSchema>, // Changed from State to Extension
-    Extension(auth_user): Extension<thunderforge_server::auth_middleware::AuthenticatedUser>,
-    protocol: GraphQLProtocol,
-    ws: WebSocketUpgrade,
-) -> Response {
-    ws.protocols(ALL_WEBSOCKET_PROTOCOLS)
-        .on_upgrade(move |socket| {
-            // Counting, the caller and the idle timeout live in the server
-            // crate, where they are tested; see `graphql::websocket`.
-            thunderforge_server::graphql::websocket::serve_upgraded(
-                socket, schema, protocol, auth_user,
-            )
-        })
-}
+use graphql_http::{
+    graphql_handler, graphql_playground, graphql_public_handler, graphql_ws_handler,
+};
+use lifecycle::{fatal, shutdown_signal};
 
 /// Liveness probe endpoint.
-async fn liveness_handler() -> impl IntoResponse {
-    StatusCode::OK
+///
+/// Spec 127 US6: 503 `{"stalled":[...]}` while a supervised background loop
+/// has stopped beating; never touches the database (contracts/probes.md).
+async fn liveness_handler() -> Response {
+    thunderforge_server::resilience::probes::liveness(
+        thunderforge_server::resilience::supervisor::Supervisor::global(),
+    )
 }
 
-/// Readiness probe endpoint.
-async fn readiness_handler(State(state): State<AppState>) -> impl IntoResponse {
-    // Check database connection
-    match sqlx::query("SELECT 1").execute(&state.pg).await {
-        Ok(_) => StatusCode::OK,
-        Err(_) => StatusCode::SERVICE_UNAVAILABLE,
-    }
+/// Readiness probe endpoint: the database answers `SELECT 1`.
+async fn readiness_handler(State(state): State<AppState>) -> Response {
+    thunderforge_server::resilience::probes::readiness(&state.pg).await
 }
 
 #[derive(serde::Serialize)]
@@ -315,9 +231,19 @@ async fn run() {
     dotenvy::dotenv().ok();
     let cli = cli::Cli::parse();
 
+    // Spec 127 US7: one signal handler for the life of the process. It
+    // cancels the process's shutdown token, which ends the startup wait for
+    // the database, closes every socket with 1012, stops the supervised
+    // loops and starts axum's graceful shutdown.
+    tokio::spawn(async {
+        shutdown_signal().await;
+        thunderforge_server::resilience::shutdown::ShutdownToken::global().cancel();
+    });
+
     // Spec 109 (contracts §1–§2): migrations run here, before anything
     // touches the database, and no longer from the container entrypoint.
-    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set in .env");
+    let database_url = std::env::var("DATABASE_URL")
+        .unwrap_or_else(|_| fatal("DATABASE_URL must be set (in the environment or .env)"));
     if migrate::before_serving(&database_url, cli.command.as_ref()).await {
         return;
     }
@@ -360,9 +286,13 @@ async fn run() {
     // The rules live in `thunderforge_pg::pool` so they can be tested as
     // rules; this is only the wiring.
     let sizing = thunderforge_pg::pool_sizing_from_env();
-    let pg = thunderforge_server::db::pool_options(&sizing)
-        .connect_lazy(&database_url)
-        .expect("Failed to create the database pool.");
+    // Spec 127 US2: every session starts with statement, idle-in-transaction
+    // and lock budgets (`db::session_budgets`).
+    let session_budgets = thunderforge_server::db::session_budgets::SessionBudgets::from_env();
+    let pg = thunderforge_server::db::pool_options(&sizing).connect_lazy_with(
+        thunderforge_server::db::session_budgets::connect_options(&database_url, &session_budgets)
+            .expect("Failed to parse DATABASE_URL."),
+    );
 
     eprintln!(
         "[Server] 🗄️  Database pool: max_size={} min_idle={} connection_timeout={}s",
@@ -397,6 +327,10 @@ async fn run() {
         telemetry::install::plan(&telemetry_settings, &instance_id, &telemetry_env);
     let telemetry_guard =
         telemetry::install::install(telemetry_plan.as_ref(), telemetry::install::Sink::Otlp);
+    // Spec 127 US1: a panic is logged once, with where it happened and on
+    // which surface, and counted; it ends only its request, socket or pass.
+    // After the telemetry decision, so the count reaches the meter.
+    thunderforge_server::resilience::panic::install_hook();
     if let Some(installed) = &telemetry_guard {
         installed.set_global();
         let meter = opentelemetry::global::meter("thunderforge");
@@ -496,16 +430,19 @@ async fn run() {
     // the event router established at some cost that an all-shards scan does
     // not belong on the delivery path.
     {
+        // Spec 127 US6: supervised, its heartbeat feeding liveness.
         let presence = presence.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        thunderforge_server::background::spawn_periodic(
+            thunderforge_server::resilience::supervisor::LoopName::PresenceSweep,
+            std::time::Duration::from_secs(60),
+            move || {
                 let dropped = presence.sweep(std::time::Instant::now());
                 if dropped > 0 {
                     eprintln!("[Presence] 🧹 Released {dropped} empty world(s)");
                 }
-            }
-        });
+                std::future::ready(())
+            },
+        );
     }
 
     // Spec 034 (T005, FR-036c): report a missing `git` at startup rather than
@@ -604,7 +541,7 @@ async fn run() {
     let schema = Schema::build(
         AppQueryRoot::default(),
         AppMutationRoot::default(),
-        SubscriptionRoot,
+        schema_roots::AppSubscriptionRoot::default(),
     )
     .data(app_state.clone())
     // Spec 107: `aiAssisted` on a list's items, read in one query.
@@ -618,18 +555,32 @@ async fn run() {
     .extension(thunderforge_server::auth::viewer::ViewAsGuard)
     // Spec 107: a person's own edit to AI-assisted content joins its tag.
     .extension(thunderforge_server::mcp::provenance_extension::HumanEdits)
+    // Spec 127 US3: the budgets per endpoint, refused before execution, and
+    // the schema's own depth and complexity limits as a backstop at the
+    // signed-in values.
+    .extension(thunderforge_server::resilience::budgets::Budgets)
+    .limit_depth(thunderforge_server::resilience::budgets::Budget::signed_in().depth as usize)
+    .limit_complexity(
+        thunderforge_server::resilience::budgets::Budget::signed_in().complexity as usize,
+    )
     .finish();
 
-    thunderforge_server::auth::ensure_admin_bootstrap_code(&app_state)
-        .await
-        .expect("Failed to initialize bootstrap admin setup state");
+    // Spec 127 US7: a startup step that fails is a logged error and a
+    // non-zero exit, never a panic.
+    if let Err(err) = thunderforge_server::auth::ensure_admin_bootstrap_code(&app_state).await {
+        fatal(&format!(
+            "Failed to initialize bootstrap admin setup state: {err}"
+        ));
+    }
     // The way back in for a sole administrator who has lost their second
     // factor and their recovery codes. A no-op unless the operator asked for
     // it through the environment, and never fatal.
     thunderforge_server::auth::apply_startup_second_factor_reset(&app_state).await;
-    thunderforge_server::admin::ensure_admin_defaults(&app_state)
-        .await
-        .expect("Failed to initialize admin configuration state");
+    if let Err(err) = thunderforge_server::admin::ensure_admin_defaults(&app_state).await {
+        fatal(&format!(
+            "Failed to initialize admin configuration state: {err}"
+        ));
+    }
     // Spec 039 FR-016 / ADR-076: archive this build's legal document versions
     // **before the server serves**. An attestation names a version, and the
     // guarantee that it always resolves to the words agreed to is this
@@ -638,9 +589,11 @@ async fn run() {
     // Fatal on failure, unlike the RustFS bootstrap below: an instance that
     // could not archive its terms would accept publishes naming a version it
     // has no record of, which is the one state the attestation must not have.
-    thunderforge_server::legal::ensure_terms_versions_recorded(&app_state)
-        .await
-        .expect("Failed to archive the legal document versions");
+    if let Err(err) = thunderforge_server::legal::ensure_terms_versions_recorded(&app_state).await {
+        fatal(&format!(
+            "Failed to archive the legal document versions: {err}"
+        ));
+    }
 
     // Spec 002 (FR-020): bootstrap the RustFS bucket so `docker compose
     // up` + this one command is the whole local-dev provisioning story,
@@ -722,46 +675,70 @@ async fn run() {
             thunderforge_server::auth_middleware::require_authenticated_user,
         ));
 
-    let graphql_router = Router::new()
-        .route(
-            "/graphql",
-            get(graphql_playground)
-                .post(graphql_handler)
-                // Spec 002: uploadCanvasImage sends multipart-encoded
-                // image bytes through this endpoint (GraphQL multipart
-                // request spec) — axum's default 2MB body limit would
-                // reject any real image well before storage/transcode's
-                // own MAX_UPLOAD_BYTES check ever runs, mirroring the
-                // same fix already applied to map_import's REST route.
-                .route_layer(DefaultBodyLimit::max(
-                    thunderforge_server::storage::transcode::MAX_UPLOAD_BYTES,
-                )),
-        )
-        .route("/ws", get(graphql_ws_handler))
-        // Spec 039 US7: GraphQL admits a disabled account and runs its own
-        // allowlist, resolver by resolver — `authenticated_user` refuses one,
-        // and exactly five surfaces use the `_even_if_disabled` form. Refusing
-        // here instead would take the appeal and the download with it.
-        .route_layer(from_fn_with_state(
-            app_state.clone(),
-            thunderforge_server::auth_middleware::require_authenticated_user_even_if_disabled,
-        ));
+    // Spec 002: uploadCanvasImage sends multipart-encoded image bytes
+    // through `/graphql` (GraphQL multipart request spec), so it sits in the
+    // upload class; `resilience::graphql_request` still holds its JSON to
+    // the ordinary cap (spec 127 US3).
+    let graphql_router =
+        Router::new().route("/graphql", get(graphql_playground).post(graphql_handler));
+    let graphql_ws_router = Router::new().route("/ws", get(graphql_ws_handler));
+    // Spec 127 US1: a resolver's panic is that request's 500, counted as
+    // `graphql`. (A socket's is contained in `graphql::websocket`.)
+    //
+    // Spec 039 US7: GraphQL admits a disabled account and runs its own
+    // allowlist, resolver by resolver — `authenticated_user` refuses one,
+    // and exactly five surfaces use the `_even_if_disabled` form. Refusing
+    // here instead would take the appeal and the download with it.
+    let graphql_layers = |router: Router<AppState>| {
+        router
+            .route_layer(thunderforge_server::resilience::graphql_layer())
+            .route_layer(from_fn_with_state(
+                app_state.clone(),
+                thunderforge_server::auth_middleware::require_authenticated_user_even_if_disabled,
+            ))
+    };
+    let graphql_router = graphql_layers(graphql_router);
+    let graphql_ws_router = graphql_layers(graphql_ws_router);
 
     // Spec 015 (FR-002): deliberately NOT wrapped in
     // `require_authenticated_user` — see `graphql_public_handler`'s docs.
     let public_graphql_router = Router::new()
         .route("/graphql/public", post(graphql_public_handler))
+        .route_layer(thunderforge_server::resilience::graphql_layer())
         // Admits everybody; records only whether a session came with them.
         .route_layer(from_fn_with_state(
             app_state.clone(),
             thunderforge_server::auth_middleware::note_signed_in_caller,
         ));
 
-    let api_router = Router::new()
+    // Spec 127 US3: the routes by class, each class under its own caps,
+    // side by side (see `resilience::assemble`).
+    let probe_router = Router::new()
         .route("/healthz", get(liveness_handler))
-        .route("/readyz", get(readiness_handler))
-        .route("/status", get(status_handler))
+        .route("/readyz", get(readiness_handler));
+    let upload_router = Router::new()
         .merge(graphql_router)
+        .merge(map_import_router)
+        .merge(canvas_assets_router)
+        .merge(lore_assets_router)
+        .merge(actor_assets_router)
+        .merge(feedback_assets_router)
+        .merge(sheet_file_router)
+        // Spec 127 T050: an account's export is assembled before the first
+        // byte goes out, so it gets the upload class's 300 s. (Ranged asset
+        // downloads are in `canvas_assets_router`, already here; a time
+        // budget covers the wait for the response's head, never the
+        // streaming of its body.)
+        .merge(user_export_router)
+        // Spec 110/111: an upload ticket's URL. No signed-in layer: the
+        // ticket in the path is the credential, and the route re-checks the
+        // rights of the person it was issued to.
+        .merge(thunderforge_server::image_upload_tickets::router())
+        // Spec 112: the local AI suite's worker. No signed-in layer: the
+        // worker key is the credential, and only these routes read one.
+        .merge(thunderforge_server::image_generation::worker_routes::router());
+    let api_router = Router::new()
+        .route("/status", get(status_handler))
         .merge(public_graphql_router)
         .merge(thunderforge_server::auth::router())
         // Spec 123 US6: linking a Discord account. Each route reads the
@@ -785,24 +762,10 @@ async fn run() {
             )),
         )
         .merge(user_router)
-        .merge(user_export_router)
         .merge(world_router)
-        .merge(map_import_router)
-        .merge(canvas_assets_router)
-        .merge(lore_assets_router)
-        .merge(actor_assets_router)
-        .merge(feedback_assets_router)
-        .merge(sheet_file_router)
         .merge(scene_assets_router)
         .merge(world_assets_router)
         .merge(base_maps_router)
-        // Spec 110/111: an upload ticket's URL. No signed-in layer: the
-        // ticket in the path is the credential, and the route re-checks the
-        // rights of the person it was issued to.
-        .merge(thunderforge_server::image_upload_tickets::router())
-        // Spec 112: the local AI suite's worker. No signed-in layer: the
-        // worker key is the credential, and only these routes read one.
-        .merge(thunderforge_server::image_generation::worker_routes::router())
         // Spec 117: a one-fetch link to a waiting picture. No signed-in
         // layer: the secret in the path is the credential.
         .merge(thunderforge_server::image_generation::candidate_link::router())
@@ -815,28 +778,41 @@ async fn run() {
                 ),
             ),
         );
+    // Spec 127 T018: routes that panic on purpose, in a `panic-probe` build
+    // only (the release-profile proof; never shipped).
+    #[cfg(feature = "panic-probe")]
+    let api_router = api_router.merge(thunderforge_server::resilience::probe::api_router());
     // Spec 107: assistants through MCP.
     let api_router = mcp_mount::with_debug_mint(api_router, &app_state);
-    let mcp = mcp_mount::assistants(&app_state, &schema, cli.port);
-
     let systems_admin_router =
         thunderforge_server::systems::admin_router().route_layer(from_fn_with_state(
             app_state.clone(),
             thunderforge_server::auth_middleware::require_admin_user,
         ));
+    let api_router = api_router
+        .nest(
+            "/systems",
+            thunderforge_server::systems::router().merge(systems_admin_router),
+        )
+        .nest(
+            "/interface-packs",
+            thunderforge_server::interface_packs::router(),
+        );
+    let api_router = thunderforge_server::resilience::assemble(
+        thunderforge_server::resilience::RouteClasses {
+            probe: probe_router,
+            ordinary: api_router,
+            upload: upload_router,
+            long_lived: graphql_ws_router,
+        },
+        &thunderforge_server::resilience::Limits::default(),
+    );
+    let mcp = mcp_mount::assistants(&app_state, &schema, cli.port);
 
     let app = Router::new()
         .nest(
             "/api",
             api_router
-                .nest(
-                    "/systems",
-                    thunderforge_server::systems::router().merge(systems_admin_router),
-                )
-                .nest(
-                    "/interface-packs",
-                    thunderforge_server::interface_packs::router(),
-                )
                 // An unknown path under `/api` is a JSON 404, whatever the
                 // client's fallback below does with every other path.
                 .fallback(thunderforge_server::errors::handler_404),
@@ -900,46 +876,21 @@ async fn run() {
         )
         .layer(CookieManagerLayer::new())
         .layer(Extension(schema));
+    // Spec 127 US1: outermost, so a panic anywhere below answers 500 for that
+    // request alone and is logged and counted once.
+    let app = thunderforge_server::resilience::layers(app);
 
-    let addr = SocketAddr::new(cli.ip_address.parse().unwrap(), cli.port);
+    let ip = cli
+        .ip_address
+        .parse()
+        .unwrap_or_else(|err| fatal(&format!("--ip-address does not parse: {err}")));
+    let addr = SocketAddr::new(ip, cli.port);
     tracing::debug!("listening on {}", addr);
-    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+    let listener = tokio::net::TcpListener::bind(&addr)
         .await
-        .unwrap();
+        .unwrap_or_else(|err| fatal(&format!("could not listen on {addr}: {err}")));
 
-    // Spec 086: flush what is queued, off the async workers, since the
-    // providers' shutdown waits on their export threads.
-    if let Some(installed) = telemetry_guard {
-        let _ = tokio::task::spawn_blocking(move || drop(installed)).await;
-    }
-}
-
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        tokio::signal::ctrl_c()
-            .await
-            .expect("failed to install Ctrl+C handler");
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-            .expect("failed to install signal handler")
-            .recv()
-            .await;
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {},
-        _ = terminate => {},
-    }
-
-    tracing::info!("signal received, starting graceful shutdown");
+    lifecycle::serve(listener, app, telemetry_guard).await;
 }
 
 #[cfg(test)]

@@ -118,14 +118,36 @@ fn type_name(ty: OperationType) -> &'static str {
 }
 
 /// Root field names in order, through inline fragments and fragment spreads.
+///
+/// Spec 127: each fragment is walked at most once. The parser refuses
+/// fragment chains deeper than 32 (a cycle included), but within that a
+/// chain of fragments each spreading the next twice took 2^n steps here;
+/// the visited set also keeps a cycle finite should that parser check ever
+/// change.
 fn root_fields(doc: &ExecutableDocument, set: &SelectionSet, out: &mut Vec<String>) {
+    let mut walked = std::collections::HashSet::new();
+    root_fields_once(doc, set, out, &mut walked);
+}
+
+fn root_fields_once<'d>(
+    doc: &'d ExecutableDocument,
+    set: &'d SelectionSet,
+    out: &mut Vec<String>,
+    walked: &mut std::collections::HashSet<&'d str>,
+) {
     for item in &set.items {
         match &item.node {
             Selection::Field(f) => out.push(f.node.name.node.to_string()),
-            Selection::InlineFragment(i) => root_fields(doc, &i.node.selection_set.node, out),
+            Selection::InlineFragment(i) => {
+                root_fields_once(doc, &i.node.selection_set.node, out, walked);
+            }
             Selection::FragmentSpread(s) => {
+                let name = s.node.fragment_name.node.as_str();
+                if !walked.insert(name) {
+                    continue;
+                }
                 if let Some(def) = doc.fragments.get(&s.node.fragment_name.node) {
-                    root_fields(doc, &def.node.selection_set.node, out);
+                    root_fields_once(doc, &def.node.selection_set.node, out, walked);
                 }
             }
         }

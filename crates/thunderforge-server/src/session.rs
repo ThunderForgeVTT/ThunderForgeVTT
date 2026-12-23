@@ -51,7 +51,7 @@ pub async fn touch_last_seen(pool: PgPool, player_id: Uuid, world_id: Uuid) -> R
 /// without sending disconnect messages.
 pub fn spawn_session_cleanup_task(pool: PgPool) {
     crate::background::spawn_periodic(
-        "session_cleanup",
+        crate::resilience::supervisor::LoopName::SessionCleanup,
         std::time::Duration::from_secs(60),
         move || {
             let pool = pool.clone();

@@ -41,15 +41,21 @@ pub fn switch_on(settings: &Settings) -> bool {
 }
 
 /// Follow the setting: once now, then every 60 seconds.
+///
+/// Spec 127 US6: a supervised periodic loop.
 pub fn spawn_follower(state: AppState) {
-    tokio::spawn(async move {
-        loop {
-            if let Ok(settings) = crate::settings::resolve_all(&state).await {
-                set_open(switch_on(&settings));
+    crate::background::spawn_periodic(
+        crate::resilience::supervisor::LoopName::TelemetryGate,
+        Duration::from_secs(60),
+        move || {
+            let state = state.clone();
+            async move {
+                if let Ok(settings) = crate::settings::resolve_all(&state).await {
+                    set_open(switch_on(&settings));
+                }
             }
-            tokio::time::sleep(Duration::from_secs(60)).await;
-        }
-    });
+        },
+    );
 }
 
 #[cfg(test)]

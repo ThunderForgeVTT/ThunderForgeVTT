@@ -177,6 +177,7 @@ pub async fn run_delivery_woken<S, K>(
     let start_after = wait_for_high_water(&source, &cfg).await;
     let mut relay = Relay::new(start_after);
     metrics.cursor.store(relay.cursor(), Ordering::Relaxed);
+    let mut error_log = ErrorLog::default();
 
     loop {
         if *stop.borrow_and_update() {
@@ -199,6 +200,7 @@ pub async fn run_delivery_woken<S, K>(
 
         match outcome {
             Ok(Ok(Ok(polled))) => {
+                error_log.clear();
                 // Aged by the clock that stamped the rows, never this host's
                 // (see [`Polled`]).
                 let publish = relay.absorb(polled.rows, polled.now);
@@ -216,8 +218,10 @@ pub async fn run_delivery_woken<S, K>(
 
                 sink.reap();
             }
-            Ok(Ok(Err(_message))) => {
+            Ok(Ok(Err(message))) => {
                 metrics.errors.fetch_add(1, Ordering::Relaxed);
+                // Spec 127 T061: why, once a minute at most.
+                error_log.record(tokio::time::Instant::now(), &message);
             }
             Ok(Err(_join_error)) => {
                 // The poll panicked. Before this loop existed as its own
@@ -245,6 +249,53 @@ pub async fn run_delivery_woken<S, K>(
                 metrics.wakes.fetch_add(1, Ordering::Relaxed);
             }
         }
+    }
+}
+
+/// Spec 127 T061: a failing poll's message, logged at most once a minute.
+///
+/// A poll that fails fails on every pass (ten a second), so logging each
+/// would bury the log; logging none (as before) left an operator a rising
+/// error count and no reason. The first failure is logged with its message;
+/// later ones inside the minute are only counted, and the first failure
+/// after the minute logs a summary with how many went unsaid.
+/// `DeliveryMetrics::errors` still counts every one.
+#[derive(Debug, Default)]
+pub struct ErrorLog {
+    window_start: Option<tokio::time::Instant>,
+    suppressed: u64,
+}
+
+impl ErrorLog {
+    const WINDOW: Duration = Duration::from_secs(60);
+
+    /// Note one failed poll at `now`.
+    pub fn record(&mut self, now: tokio::time::Instant, message: &str) {
+        match self.window_start {
+            Some(start) if now.duration_since(start) < Self::WINDOW => {
+                self.suppressed += 1;
+            }
+            Some(_) => {
+                tracing::warn!(
+                    suppressed = self.suppressed,
+                    "event delivery poll still failing: {message} ({} more in the last minute)",
+                    self.suppressed
+                );
+                self.window_start = Some(now);
+                self.suppressed = 0;
+            }
+            None => {
+                tracing::warn!("event delivery poll failed: {message}");
+                self.window_start = Some(now);
+                self.suppressed = 0;
+            }
+        }
+    }
+
+    /// A poll succeeded: the next failure is news again.
+    pub fn clear(&mut self) {
+        self.window_start = None;
+        self.suppressed = 0;
     }
 }
 
@@ -388,6 +439,84 @@ mod tests {
         let _ = tx.send(true);
         let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
         metrics
+    }
+
+    /// Spec 127 T056: what the server's log captures, as text.
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Captured {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Captured {
+        fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + use<> {
+            let out = self.clone();
+            tracing_subscriber::fmt()
+                .with_writer(move || out.clone())
+                .with_ansi(false)
+                .finish()
+        }
+        fn lines(&self) -> Vec<String> {
+            String::from_utf8_lossy(&self.0.lock().unwrap())
+                .lines()
+                .map(str::to_string)
+                .collect()
+        }
+    }
+
+    /// Spec 127 T056: a poll that keeps failing says why once, not 100 times,
+    /// and the count still sees every failure.
+    #[test]
+    fn repeated_poll_errors_are_logged_once_and_all_counted() {
+        let captured = Captured::default();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let metrics = tracing::subscriber::with_default(captured.subscriber(), || {
+            rt.block_on(run_for(
+                Scripted::new(vec![Behaviour::Fail]),
+                Arc::new(Collecting::default()),
+                100,
+            ))
+        });
+        assert!(metrics.errors.load(Ordering::Relaxed) >= 100);
+        let lines: Vec<String> = captured
+            .lines()
+            .into_iter()
+            .filter(|l| l.contains("database went away"))
+            .collect();
+        assert_eq!(lines.len(), 1, "logged once within the minute: {lines:?}");
+        assert!(lines[0].contains("WARN"), "{lines:?}");
+    }
+
+    /// Spec 127 T056: after a minute, one summary line with how many were
+    /// left unsaid.
+    #[test]
+    fn a_minute_later_one_summary_line_carries_the_suppressed_count() {
+        let captured = Captured::default();
+        tracing::subscriber::with_default(captured.subscriber(), || {
+            let mut log = ErrorLog::default();
+            let t0 = tokio::time::Instant::now();
+            for i in 0..100 {
+                log.record(t0 + Duration::from_millis(i * 10), "database went away");
+            }
+            log.record(t0 + Duration::from_secs(61), "database went away");
+        });
+        let lines: Vec<String> = captured
+            .lines()
+            .into_iter()
+            .filter(|l| l.contains("database went away"))
+            .collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].contains("99"), "the suppressed count: {lines:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

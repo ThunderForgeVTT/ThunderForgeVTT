@@ -373,6 +373,12 @@ mod roll_stream_tests;
 #[path = "graphql/subscription_release_tests.rs"]
 mod subscription_release_tests;
 
+/// Spec 127: a socket's panic, oversized frame or shutdown is that socket's
+/// alone (T012, T031, T063).
+#[cfg(test)]
+#[path = "graphql/websocket_tests.rs"]
+mod websocket_tests;
+
 /// Spec 051 T027: every root mutation and subscription is gated against a
 /// paused world, or says why it is not.
 #[cfg(test)]

@@ -7,22 +7,21 @@ use super::oauth_store::{
 };
 use super::world_link_sign_in::is_world_link_return;
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 
 pub(crate) async fn oauth_start(
     Path(provider_key): Path<String>,
     Query(query): Query<OAuthStartQuery>,
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<OAuthResponse>)> {
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg).await.or_db("acquire")?;
     let now = Utc::now().naive_utc();
     let state_token = generate_state();
     let code_verifier = generate_code_verifier();
 
     let provider = enabled_provider_by_key(&mut conn, &provider_key)
         .await
-        .expect("Failed to query DB")
+        .or_db("oauth provider")?
         .ok_or_else(|| {
             error_response(
                 StatusCode::NOT_FOUND,
@@ -82,7 +81,7 @@ pub(crate) async fn oauth_start(
     )
     .execute(&mut *conn)
     .await
-    .expect("Failed to persist oauth authorization session");
+    .or_db("persist oauth authorization session")?;
     drop(conn);
 
     let authorization_url = build_authorize_url(&AuthorizeRequest {
@@ -578,14 +577,19 @@ pub(crate) async fn oauth_link_confirm(
     Json(request): Json<OAuthLinkConfirmRequest>,
 ) -> (StatusCode, Json<OAuthResponse>) {
     let challenge_id = request.challenge_id;
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
     let now = Utc::now().naive_utc();
 
-    let outcome = confirm_link(&mut conn, &request, now)
+    let outcome = match confirm_link(&mut conn, &request, now)
         .await
-        .expect("Failed to confirm oauth link");
+        .or_db("confirm oauth link")
+    {
+        Ok(outcome) => outcome,
+        Err(refused) => return refused,
+    };
     drop(conn);
 
     match outcome {
@@ -647,14 +651,12 @@ pub(crate) async fn load_and_consume_authorization_session(
     provider_key: &str,
     state_token: &str,
 ) -> Result<OAuthAuthorizationContext, (StatusCode, Json<OAuthResponse>)> {
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg).await.or_db("acquire")?;
     let now = Utc::now().naive_utc();
 
     let result = consume_authorization_session(&mut conn, provider_key, state_token, now)
         .await
-        .expect("Failed to query oauth authorization session");
+        .or_db("consume oauth authorization session")?;
     drop(conn);
 
     result.ok_or_else(|| {

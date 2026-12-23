@@ -78,6 +78,10 @@ pub struct Recorders {
     pub saves: Counter<u64>,
     pub offers: Counter<u64>,
     pub rules_coverage: Histogram<f64>,
+    // Spec 127: `resilience::panic`, `resilience::refusal`, the supervisor.
+    pub panics: Counter<u64>,
+    pub refusals: Counter<u64>,
+    pub loop_restarts: Counter<u64>,
 }
 
 impl Recorders {
@@ -124,6 +128,9 @@ impl Recorders {
             saves: counter("thunderforge.saves"),
             offers: counter("thunderforge.offers"),
             rules_coverage: histogram("thunderforge.rules_coverage"),
+            panics: counter("thunderforge.panics"),
+            refusals: counter("thunderforge.refusals"),
+            loop_restarts: counter("thunderforge.loop.restarts"),
         }
     }
 }
@@ -454,6 +461,9 @@ mod tests {
         r.saves.add(1, &none);
         r.offers.add(1, &none);
         r.rules_coverage.record(0.5, &none);
+        r.panics.add(1, &none);
+        r.refusals.add(1, &none);
+        r.loop_restarts.add(1, &none);
         let seen = m.collect();
         for (name, kind, _) in INSTRUMENTS {
             if matches!(kind, InstrumentKind::Counter | InstrumentKind::Histogram) {

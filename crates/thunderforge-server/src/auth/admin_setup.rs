@@ -14,6 +14,7 @@
 //! The predicate is in `setup_requirements`; this file is the transport.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 use crate::auth::setup_requirements::{RequiredSetting, SetupRefusal, evaluate, required_settings};
 use crate::settings::changes::{ChangeSource, write_setting};
 use crate::settings::registry::declaration;
@@ -101,12 +102,11 @@ impl From<String> for TransactionError {
     }
 }
 
-pub(crate) async fn setup_status(
-    State(state): State<AppState>,
-) -> (StatusCode, Json<SetupStatusResponse>) {
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+pub(crate) async fn setup_status(State(state): State<AppState>) -> axum::response::Response {
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
 
     let result = async {
         let admin_exists = crate::auth::admin_bootstrap::first_admin_id(&mut conn).await?;
@@ -123,9 +123,12 @@ pub(crate) async fn setup_status(
 
         Ok::<_, sqlx::Error>((admin_exists.is_some(), setup, providers))
     }
-    .await
-    .expect("Failed to query setup status");
+    .await;
     drop(conn);
+    let result = match result.or_db("setup status") {
+        Ok(result) => result,
+        Err(refused) => return refused,
+    };
 
     let (admin_exists, setup, providers) = result;
     // ADR-093: an administrator existing is no longer the same fact as setup
@@ -207,6 +210,7 @@ pub(crate) async fn setup_status(
             support_email,
         }),
     )
+        .into_response()
 }
 
 /// The two registry-driven halves of the status response, or nothing if the
@@ -364,14 +368,12 @@ pub(crate) async fn setup_complete(
     }
 
     let now = Utc::now().naive_utc();
-    let mut conn = match crate::db::acquire(&state.pg).await {
+    let mut conn = match crate::db::acquire(&state.pg)
+        .await
+        .or_db::<axum::response::Response>("first-run setup: database connection")
+    {
         Ok(v) => v,
-        Err(_) => {
-            return setup_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                SetupErrorResponse::new("setup_error", "Failed to get DB connection"),
-            );
-        }
+        Err(refused) => return refused,
     };
 
     match complete_setup_exclusively(&mut conn, now).await {
@@ -484,21 +486,23 @@ pub(crate) async fn admin_setup_basic(
         return resp;
     }
 
-    let password_hash = match hash_password(&request.password) {
-        Ok(v) => v,
-        Err(msg) => {
-            return error_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "password_hash_failed",
-                msg.as_str(),
-            );
-        }
-    };
+    let password_hash =
+        match crate::auth::sessions::hash_password_off_thread(request.password.clone()).await {
+            Ok(v) => v,
+            Err(msg) => {
+                return error_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "password_hash_failed",
+                    msg.as_str(),
+                );
+            }
+        };
 
     let now = Utc::now().naive_utc();
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
     // One transaction around the whole check-then-insert, and the singleton
     // setup row taken `FOR UPDATE` first so that two people posting this at the
     // same instant serialise on it. Without that, both callers passed the
@@ -687,9 +691,7 @@ pub(crate) async fn admin_setup_oauth_start(
         .terms_version_id
         .trim()
         .to_string();
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg).await.or_db("acquire")?;
     let known = operator_acknowledgement::is_operator_version(&mut conn, &operator_version)
         .await
         .unwrap_or(false);
@@ -717,7 +719,7 @@ pub(crate) async fn admin_setup_oauth_start(
     )
     .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to query DB")
+    .or_db("oauth provider")?
     .ok_or_else(|| {
         error_response(
             StatusCode::NOT_FOUND,
@@ -754,7 +756,7 @@ pub(crate) async fn admin_setup_oauth_start(
     )
     .execute(&mut *conn)
     .await
-    .expect("Failed to persist bootstrap oauth session");
+    .or_db("persist bootstrap oauth session")?;
     drop(conn);
 
     let authorization_url = build_authorize_url(&AuthorizeRequest {
@@ -933,13 +935,9 @@ pub(crate) async fn verify_admin_request(
     };
 
     let now = Utc::now().naive_utc();
-    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "session_error",
-            "Failed to get DB connection",
-        )
-    })?;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .or_db("admin session check: database connection")?;
 
     let is_admin = sqlx::query_scalar!(
         "SELECT users.is_admin FROM user_sessions

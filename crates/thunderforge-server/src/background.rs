@@ -8,27 +8,43 @@
 //! pipeline when the level is raised to look at one.
 
 use std::future::Future;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::task::JoinHandle;
 use tracing::Instrument;
 
+use crate::resilience::supervisor::{LoopName, Supervisor};
+
 /// Run `tick` every `period`, starting immediately, for as long as the
-/// runtime lives. `name` labels the span each pass runs in.
-pub fn spawn_periodic<F, Fut>(name: &'static str, period: Duration, mut tick: F) -> JoinHandle<()>
+/// process lives, under the process's [`Supervisor`] (spec 127 US6): a pass
+/// that panics is counted and the next runs on time, and a loop that stops
+/// beating fails `/api/healthz`. `name` labels the span each pass runs in
+/// and the loop's telemetry.
+pub fn spawn_periodic<F, Fut>(name: LoopName, period: Duration, tick: F)
 where
     F: FnMut() -> Fut + Send + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(period);
-        loop {
-            interval.tick().await;
-            tick()
-                .instrument(tracing::debug_span!("background_tick", task = name))
-                .await;
-        }
-    })
+    spawn_periodic_on(Supervisor::global(), name, period, tick);
+}
+
+/// [`spawn_periodic`] on a given supervisor (tests use their own).
+pub fn spawn_periodic_on<F, Fut>(supervisor: &Supervisor, name: LoopName, period: Duration, tick: F)
+where
+    F: FnMut() -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    // `FnMut`, as the loops it serves were written; only one pass runs at a
+    // time, so the lock is never contended, and it is held only while the
+    // pass's future is made, never across an await.
+    let tick = Arc::new(Mutex::new(tick));
+    supervisor.spawn_periodic(name, period, move || {
+        let pass = (tick.lock().unwrap_or_else(PoisonError::into_inner))();
+        pass.instrument(tracing::debug_span!(
+            "background_tick",
+            task = name.as_str()
+        ))
+    });
 }
 
 #[cfg(test)]
@@ -41,12 +57,18 @@ mod tests {
     async fn ticks_at_once_then_once_per_period() {
         let count = Arc::new(AtomicUsize::new(0));
         let seen = count.clone();
-        let handle = spawn_periodic("test", Duration::from_secs(10), move || {
-            let seen = seen.clone();
-            async move {
-                seen.fetch_add(1, Ordering::SeqCst);
-            }
-        });
+        let supervisor = Supervisor::new();
+        spawn_periodic_on(
+            &supervisor,
+            LoopName::SessionCleanup,
+            Duration::from_secs(10),
+            move || {
+                let seen = seen.clone();
+                async move {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        );
 
         // The first tick fires immediately, like the loops this replaced.
         tokio::task::yield_now().await;
@@ -55,6 +77,6 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(25)).await;
         assert_eq!(count.load(Ordering::SeqCst), 3);
 
-        handle.abort();
+        supervisor.stop_all();
     }
 }

@@ -45,6 +45,9 @@ seam-probe = ["thunderforge-server/seam-probe"]
 schema-sdl = []
 # Builds `thunderforge-demo-maps`. Enables nothing in any dependency.
 demo-maps = []
+# Spec 127: forwarded to the library's test-only panicking routes. Never on
+# in a shipped build (scripts/check-panic-profile.mjs).
+panic-probe = ["thunderforge-server/panic-probe"]
 
 [dependencies]
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
@@ -72,6 +75,10 @@ tower-http = { version = "0.7.0", features = [
   "cors",
   "compression-br",
   "compression-gzip",
+  # Spec 127: mirrors the library's features.
+  "catch-panic",
+  "limit",
+  "timeout",
 ] }
 tracing = "0.1.44"
 tracing-bunyan-formatter = "0.3.10"

@@ -208,6 +208,7 @@ async fn the_loop_decides_when_woken_and_on_its_poll() {
                 ..AdjudicatorConfig::default()
             },
             stop_rx,
+            &no_beat,
         ));
         // Let the loop's first pass go by before asking it.
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -244,3 +245,6 @@ fn a_request_reads_its_body_by_kind() {
     };
     assert!(request.body().is_ok());
 }
+
+/// The adjudicator's heartbeat, unused here (spec 127 US6).
+fn no_beat() {}

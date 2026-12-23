@@ -268,6 +268,7 @@ pub async fn run(
     wake: Arc<Notify>,
     cfg: AdjudicatorConfig,
     mut stop: watch::Receiver<bool>,
+    beat: &(dyn Fn() + Send + Sync),
 ) {
     let mut failing = false;
     let mut since_release = cfg.interrupted_after;
@@ -321,6 +322,8 @@ pub async fn run(
             }
             Err(_) => {}
         }
+        // Spec 127 US6: the loop is alive, whether or not the database was.
+        beat();
         tokio::select! {
             _ = wake.notified() => {}
             _ = tokio::time::sleep(cfg.poll) => {}
@@ -331,11 +334,21 @@ pub async fn run(
 }
 
 /// Start the loop for the life of the server, woken by the listener.
+///
+/// Spec 127 US6: under the process's supervisor, restarted if it ever ends
+/// or panics, its heartbeat feeding `/api/healthz`.
 pub fn spawn_adjudicator(state: AppState, wake: Arc<Notify>) {
-    let (stop, stop_rx) = watch::channel(false);
-    tokio::spawn(async move {
-        // Held for as long as the loop runs: dropping it would stop the loop.
-        let _stop = stop;
-        run(state, wake, AdjudicatorConfig::default(), stop_rx).await;
+    use crate::resilience::supervisor::{LoopName, Supervisor};
+    let cfg = AdjudicatorConfig::default();
+    Supervisor::global().spawn_loop(LoopName::DiscordAdjudicator, cfg.poll, move |heartbeat| {
+        let state = state.clone();
+        let wake = wake.clone();
+        let cfg = cfg.clone();
+        async move {
+            let (stop, stop_rx) = watch::channel(false);
+            // Held for as long as the loop runs: dropping it would stop the loop.
+            let _stop = stop;
+            run(state, wake, cfg, stop_rx, &move || heartbeat.beat()).await;
+        }
     });
 }

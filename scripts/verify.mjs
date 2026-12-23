@@ -306,6 +306,16 @@ const steps = [
     command: ["node", "./scripts/check-graphql-contract.mjs"],
   },
   {
+    // Spec 127 (FR-001): the server's release profile unwinds, so a panic is
+    // contained in its request, socket or loop instead of aborting the
+    // process, and no shipped build carries the `panic-probe` feature (routes
+    // that panic on purpose). Reads three files; runs on every commit.
+    id: "panic-profile",
+    name: "panic profile",
+    cwd: ".",
+    command: ["node", "./scripts/check-panic-profile.mjs"],
+  },
+  {
     // The file-level counterpart to clippy's per-function length cap. Wired
     // in on 2026-09-05, once the backlog it would otherwise have failed on
     // reached zero — a gate that is red on `main` the day it lands teaches

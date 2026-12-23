@@ -1114,6 +1114,24 @@
       ]
     },
     {
+      "name": "resilience",
+      "summary": "Server resilience (specs/127-server-resilience): hostile requests are refused with their contract shape (budgets, body caps), an upload under its cap is accepted, and a world keeps receiving events throughout. The panic and lifecycle claims need a release build and are proven by pnpm resilience:probe, not here.",
+      "own": ["resilience-"],
+      "neighbours": [
+        { "spec": "live-sync.spec.ts", "seam": "sockets carry the budgets, the 1 MiB message cap and the 1012 close on restart" },
+        { "spec": "auth-providers.spec.ts", "seam": "sign-in paths answer db_unavailable instead of panicking, and hash off the async workers" },
+        { "spec": "canvas-authoring-map-import.spec.ts", "seam": "uploads sit in the 50 MiB class and decode off the async workers" },
+        { "spec": "dmca-takedown.spec.ts", "seam": "the anonymous endpoint runs under the anonymous budgets" }
+      ],
+      "paths": [
+        "crates/thunderforge-server/src/resilience/**",
+        "config/graphql-budgets.json",
+        "config/graphql-budgets.fixtures.json",
+        "scripts/resilience-probe.mjs",
+        "scripts/check-panic-profile.mjs"
+      ]
+    },
+    {
       "name": "resumable-downloads",
       "summary": "Resumable downloads (specs/080-resumable-downloads)",
       "own": ["resumable-downloads-"],

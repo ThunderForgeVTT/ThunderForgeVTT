@@ -38,6 +38,10 @@ mod player_leak_tests;
 mod confinement_tests;
 
 #[cfg(test)]
+#[path = "budget_tests.rs"]
+mod budget_tests;
+
+#[cfg(test)]
 #[path = "staged_adopt_tests.rs"]
 pub(crate) mod staged_adopt_tests;
 

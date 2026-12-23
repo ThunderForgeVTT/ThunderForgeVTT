@@ -92,6 +92,10 @@ pub struct PeerRegistry {
     next_token: AtomicU64,
 }
 
+// Spec 127 US1: a lock poisoned by a panic elsewhere is taken anyway
+// (`PoisonError::into_inner`). Every update here is one map insert or
+// remove, so a panic cannot leave a half-made entry behind, and refusing
+// the lock would turn one contained panic into every later caller's panic.
 impl PeerRegistry {
     pub fn new() -> Self {
         Self::default()
@@ -113,7 +117,7 @@ impl PeerRegistry {
 
         self.worlds
             .lock()
-            .expect("peer registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(world_id)
             .or_default()
             .insert(session_id.clone(), RegisteredSession { user_id, token, tx });
@@ -133,7 +137,7 @@ impl PeerRegistry {
     pub fn session_user(&self, world_id: Uuid, session_id: &str) -> Option<Uuid> {
         self.worlds
             .lock()
-            .expect("peer registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&world_id)
             .and_then(|sessions| sessions.get(session_id))
             .map(|s| s.user_id)
@@ -148,7 +152,7 @@ impl PeerRegistry {
     pub fn deliver(&self, world_id: Uuid, to_session_id: &str, signal: GraphQLPeerSignal) -> bool {
         self.worlds
             .lock()
-            .expect("peer registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&world_id)
             .and_then(|sessions| sessions.get(to_session_id))
             .map(|s| s.tx.send(signal).is_ok())
@@ -165,7 +169,7 @@ impl PeerRegistry {
         let mut ids: Vec<String> = self
             .worlds
             .lock()
-            .expect("peer registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&world_id)
             .map(|sessions| {
                 sessions
@@ -186,7 +190,7 @@ impl PeerRegistry {
     pub fn has_peer_for(&self, world_id: Uuid, user_id: Uuid) -> bool {
         self.worlds
             .lock()
-            .expect("peer registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&world_id)
             .is_some_and(|sessions| sessions.values().any(|s| s.user_id != user_id))
     }
@@ -200,13 +204,16 @@ impl PeerRegistry {
     pub fn session_count(&self, world_id: Uuid) -> usize {
         self.worlds
             .lock()
-            .expect("peer registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&world_id)
             .map_or(0, HashMap::len)
     }
 
     pub(super) fn unregister(&self, world_id: Uuid, session_id: &str, token: u64) {
-        let mut worlds = self.worlds.lock().expect("peer registry mutex poisoned");
+        let mut worlds = self
+            .worlds
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(sessions) = worlds.get_mut(&world_id) else {
             return;
         };
@@ -272,6 +279,30 @@ mod tests {
             from_session_id: from.to_string(),
             payload: payload.to_string(),
         }
+    }
+
+    /// Spec 127 T013: a panic while the registry's lock is held poisons it;
+    /// registering, signalling and releasing keep working afterwards.
+    #[tokio::test]
+    async fn a_poisoned_registry_still_registers_signals_and_releases() {
+        let peers = Arc::new(PeerRegistry::new());
+        let p = Arc::clone(&peers);
+        let _ = std::thread::spawn(move || {
+            let _held = p.worlds.lock().unwrap_or_else(|e| e.into_inner());
+            panic!("poison the lock");
+        })
+        .join();
+        assert!(peers.worlds.is_poisoned());
+
+        let (a, _rx_a) = peers.register(world(1), "a".into(), user(1));
+        let (_b, mut rx_b) = peers.register(world(1), "b".into(), user(2));
+        assert_eq!(peers.session_user(world(1), "a"), Some(user(1)));
+        assert!(peers.deliver(world(1), "b", signal("a", "offer")));
+        assert_eq!(rx_b.recv().await.unwrap().payload, "offer");
+        assert_eq!(peers.sessions_excluding_user(world(1), user(2)), ["a"]);
+        assert!(peers.has_peer_for(world(1), user(2)));
+        drop(a);
+        assert_eq!(peers.session_count(world(1)), 1);
     }
 
     /// The core relay property: a signal is a letter to one address, not a

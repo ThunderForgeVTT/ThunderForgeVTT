@@ -447,6 +447,7 @@ async fn serve_socket(
         protocol,
         caller,
         idle_timeout,
+        crate::resilience::shutdown::ShutdownToken::new(),
     ));
     ServedSocket {
         to_server: Some(to_server),

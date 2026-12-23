@@ -30,7 +30,9 @@ use axum::{Json, extract::State, http::StatusCode};
 use sqlx::Connection as _;
 use tower_cookies::Cookies;
 
-use crate::auth::sessions::{ended_reason, hash_password};
+use crate::auth::sessions::ended_reason;
+#[cfg(test)]
+use crate::auth::sessions::hash_password;
 use crate::auth_middleware::resolve_authenticated_user;
 use crate::state::AppState;
 
@@ -165,7 +167,12 @@ pub(crate) async fn change_password(
         );
     };
 
-    if !thunderforge_axum_auth_core::hashing::verify(&request.current_password, &stored) {
+    if !crate::auth::sessions::verify_password_off_thread(
+        request.current_password.clone(),
+        stored.clone(),
+    )
+    .await
+    {
         // Deliberately the same shape as any other wrong-password answer: the
         // caller holds a session, so this is not an account-existence oracle,
         // but there is no reason to distinguish "wrong" from anything else.
@@ -176,7 +183,9 @@ pub(crate) async fn change_password(
         );
     }
 
-    let Ok(new_hash) = hash_password(&request.new_password) else {
+    let Ok(new_hash) =
+        crate::auth::sessions::hash_password_off_thread(request.new_password.clone()).await
+    else {
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             "password_error",

@@ -264,3 +264,39 @@ fn outcome_rules() {
     );
     assert_eq!(outcome(&["FORBIDDEN".into(), "internal".into()]), "error");
 }
+
+/// Spec 127 (T047 finding): `root_fields` runs in `parse_query`, before
+/// validation. async-graphql's parser refuses fragment chains deeper than
+/// 32 (which also stops a cycle), but within that a chain of fragments that
+/// each spread the next twice cost 2^depth steps here.
+fn fields_of(query: &str) -> Vec<String> {
+    let doc = async_graphql::parser::parse_query(query).expect("parses");
+    let op = match &doc.operations {
+        DocumentOperations::Single(op) => op.clone(),
+        DocumentOperations::Multiple(ops) => ops.values().next().expect("one").clone(),
+    };
+    let mut out = Vec::new();
+    root_fields(&doc, &op.node.selection_set.node, &mut out);
+    out
+}
+
+#[test]
+fn fragments_spreading_the_next_twice_are_walked_in_linear_time() {
+    let mut query = String::from("query { ...F0 }");
+    for i in 0..30 {
+        query.push_str(&format!(
+            " fragment F{i} on Query {{ ...F{} ...F{} }}",
+            i + 1,
+            i + 1
+        ));
+    }
+    query.push_str(" fragment F30 on Query { hello }");
+    let started = std::time::Instant::now();
+    let fields = fields_of(&query);
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(500),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(fields, vec!["hello".to_string()]);
+}

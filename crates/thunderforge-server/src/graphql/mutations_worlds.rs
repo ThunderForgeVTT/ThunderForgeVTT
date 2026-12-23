@@ -861,10 +861,18 @@ impl WorldMutation {
             return Err(Error::new("World not found"));
         };
 
-        sqlx::query!("DELETE FROM worlds WHERE id = $1", id)
-            .execute(&state.pg)
-            .await
-            .map_err(|_| Error::new("Failed to delete world"))?;
+        // Spec 127 US2: the cascade through a large world can outlast a
+        // request's statement budget, so the delete raises its own.
+        async {
+            let mut tx = state.pg.begin().await?;
+            crate::db::session_budgets::long_job(&mut tx).await?;
+            sqlx::query!("DELETE FROM worlds WHERE id = $1", id)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await
+        }
+        .await
+        .map_err(|_: sqlx::Error| Error::new("Failed to delete world"))?;
 
         Ok(GraphQLDeleteWorldPayload {
             id: world.id,

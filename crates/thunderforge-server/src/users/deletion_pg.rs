@@ -13,6 +13,9 @@ pub(crate) async fn delete_user_data_on_pg(
     user_id: uuid::Uuid,
 ) -> Result<UserDataDeleteSummary, sqlx::Error> {
     let mut tx = conn.begin().await?;
+    // Spec 127 US2: an account with many worlds takes a while to delete,
+    // longer than a request's statement budget.
+    crate::db::session_budgets::long_job(&mut tx).await?;
     let mut summary = UserDataDeleteSummary::default();
 
     let owned_world_ids =

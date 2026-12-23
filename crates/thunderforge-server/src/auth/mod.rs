@@ -1,3 +1,7 @@
+// Spec 127 US2: nothing on a sign-in path may panic on a value it was
+// handed; tests may.
+#![cfg_attr(not(test), deny(clippy::expect_used, clippy::unwrap_used))]
+
 use crate::auth_middleware::resolve_authenticated_user;
 use crate::models::{
     AdminBootstrapOAuthSession, AdminBootstrapSetup, LoginTwoFactorChallenge,
@@ -114,11 +118,16 @@ pub mod item_permissions;
 /// accounts) split out of this module for focused unit testing.
 mod registration;
 
+#[cfg(test)]
+mod pool_exhaustion_tests;
 /// The provider-wiring guarantee: every `ProviderKind` we declare is walked
 /// from env var to live authorization redirect. Test-only — read its module
 /// documentation for what it catches and why a crate split alone does not.
 #[cfg(test)]
 mod provider_wiring;
+// Spec 127 US2: a database failure on a sign-in path answers 503/500 in
+// the route's own shape, never a panic.
+mod db_errors;
 
 use registration::{
     Admission, AdmissionRefused, RegisterUserError, derive_bootstrap_username,
@@ -210,6 +219,8 @@ pub fn router() -> Router<AppState> {
             post(crate::auth::password_change::change_password),
         )
         .route("/authentication/logout", post(logout))
+        // Spec 127 US2: a 503 says when to try again.
+        .layer(axum::middleware::map_response(db_errors::retry_after))
 }
 
 /// Every administrator-only authentication route, in one place.

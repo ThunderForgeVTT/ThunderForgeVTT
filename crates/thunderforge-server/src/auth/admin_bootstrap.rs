@@ -27,6 +27,7 @@
 //! a guess. See ADR-093.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 
 /// The variable that says where this instance is reachable from outside.
 ///
@@ -108,7 +109,8 @@ fn setup_link(code: &str) -> String {
 pub async fn ensure_admin_bootstrap_code(state: &AppState) -> Result<(), String> {
     let now = Utc::now().naive_utc();
     let bootstrap_code = random_setup_code();
-    let bootstrap_code_hash = hash_password(&bootstrap_code)?;
+    let bootstrap_code_hash =
+        crate::auth::sessions::hash_password_off_thread(bootstrap_code.clone()).await?;
     let regeneration_requested = crate::settings::registry::read_env(REGENERATE_VAR)
         .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
     let mut conn = crate::db::acquire(&state.pg)
@@ -263,13 +265,9 @@ pub(crate) async fn ensure_admin_setup_code_valid(
         ));
     }
 
-    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "setup_error",
-            "Failed to get DB connection",
-        )
-    })?;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .or_db("admin setup: database connection")?;
 
     let result = check_admin_setup_code(&mut conn, &code)
         .await
@@ -332,11 +330,11 @@ async fn check_admin_setup_code(
         return Ok(Err("Bootstrap admin code is not active".to_string()));
     };
 
-    let parsed_hash = PasswordHash::new(&admin_code_hash)
+    PasswordHash::new(&admin_code_hash)
         .map_err(|_| "Stored bootstrap admin code hash is invalid".to_string())?;
-    if Argon2::default()
-        .verify_password(code.as_bytes(), &parsed_hash)
-        .is_err()
+    // Spec 127 US5: off the async workers.
+    if !crate::auth::sessions::verify_password_off_thread(code.to_string(), admin_code_hash.clone())
+        .await
     {
         return Ok(Err("Invalid bootstrap admin code".to_string()));
     }
@@ -349,14 +347,12 @@ pub(crate) async fn load_and_consume_admin_bootstrap_oauth_session(
     provider_key: &str,
     state_token: &str,
 ) -> Result<AdminBootstrapOAuthContext, (StatusCode, Json<OAuthResponse>)> {
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg).await.or_db("acquire")?;
     let now = Utc::now().naive_utc();
 
     let result = consume_bootstrap_oauth_session(&mut conn, provider_key, state_token, now)
         .await
-        .expect("Failed to query bootstrap oauth authorization session");
+        .or_db("consume bootstrap oauth session")?;
 
     result.ok_or_else(|| {
         error_response(
@@ -486,22 +482,20 @@ pub(crate) async fn create_admin_user_from_oauth(
         .expires_in
         .map(|seconds| Utc::now() + chrono::Duration::seconds(seconds))
         .map(|v| v.naive_utc());
-    let random_password_hash = hash_password(&random_urlsafe(48)).map_err(|msg| {
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "password_hash_failed",
-            msg.as_str(),
-        )
-    })?;
+    let random_password_hash = crate::auth::sessions::hash_password_off_thread(random_urlsafe(48))
+        .await
+        .map_err(|msg| {
+            error_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "password_hash_failed",
+                msg.as_str(),
+            )
+        })?;
 
     let now = Utc::now().naive_utc();
-    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "setup_error",
-            "Failed to get DB connection",
-        )
-    })?;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .or_db("admin setup: database connection")?;
     let conn = &mut *conn;
 
     let created: Result<uuid::Uuid, String> = async {

@@ -148,12 +148,16 @@ pub async fn upload_canvas_image_impl(
     authorize_canvas_image_upload(state, user_id, world_id).await?;
 
     // 2. Decode + transcode to WebP, enforcing MAX_UPLOAD_BYTES (FR-012, FR-013).
-    let transcoded = transcode_to_webp(&file_bytes).map_err(|e| match e {
-        crate::storage::transcode::TranscodeError::TooLarge { max, actual } => {
-            UploadCanvasImageError::TooLarge { max, actual }
-        }
-        other => UploadCanvasImageError::Transcode(other.to_string()),
-    })?;
+    // Spec 127 US5: off the async workers.
+    let transcoded = crate::resilience::blocking::decode(file_bytes, transcode_to_webp)
+        .await
+        .map_err(|e| UploadCanvasImageError::Transcode(e.to_string()))?
+        .map_err(|e| match e {
+            crate::storage::transcode::TranscodeError::TooLarge { max, actual } => {
+                UploadCanvasImageError::TooLarge { max, actual }
+            }
+            other => UploadCanvasImageError::Transcode(other.to_string()),
+        })?;
 
     // 3. Write via a single-object-scoped, server-held credential (FR-017).
     let asset_id = Uuid::now_v7();

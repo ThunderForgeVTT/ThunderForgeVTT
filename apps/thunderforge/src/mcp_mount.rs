@@ -40,11 +40,27 @@ pub fn assistants(state: &AppState, schema: &AppSchema, port: u16) -> Router {
     );
     // The authorisation server beside it (T061): its metadata, `/oauth/*`,
     // and the protected resource's document at the root.
-    mounted
-        .router
-        .merge(thunderforge_server::mcp::oauth::http::router(
-            thunderforge_server::mcp::oauth::http::OAuth::new(state.clone(), &public_origin),
-        ))
+    let router = mounted.router;
+    // Spec 127 T018: a route that panics under this layer, in a `panic-probe`
+    // build only.
+    #[cfg(feature = "panic-probe")]
+    let router = router.merge(thunderforge_server::resilience::probe::mcp_router());
+    let router = router.merge(thunderforge_server::mcp::oauth::http::router(
+        thunderforge_server::mcp::oauth::http::OAuth::new(state.clone(), &public_origin),
+    ));
+    // Spec 127 US3: `/mcp` is long-lived: the ordinary body cap, no time budget.
+    thunderforge_server::resilience::assemble(
+        thunderforge_server::resilience::RouteClasses {
+            probe: Router::new(),
+            ordinary: Router::new(),
+            upload: Router::new(),
+            long_lived: router,
+        },
+        &thunderforge_server::resilience::Limits::default(),
+    )
+    // Spec 127 US1: a tool call's panic is that call's 500, counted as
+    // `mcp`.
+    .layer(thunderforge_server::resilience::mcp_layer())
 }
 
 #[cfg(test)]

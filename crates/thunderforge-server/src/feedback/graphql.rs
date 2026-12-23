@@ -440,7 +440,7 @@ impl FeedbackMutation {
         let submitter_email = submitter_email(state, user.user_id).await?;
         let mut attachments = Vec::with_capacity(input.attachments.len());
         for attachment in &input.attachments {
-            attachments.push(prepare(attachment, &submitter_email)?);
+            attachments.push(prepare(attachment, &submitter_email).await?);
         }
 
         let row = super::record(
@@ -507,7 +507,7 @@ impl FeedbackMutation {
 /// is `FEEDBACK_CONTAINS_SECRET`, naming the kind found, and nothing is
 /// written — an edit after approval would mean the person saw something other
 /// than what was sent, which is the promise FR-012 exists to keep.
-fn prepare(
+async fn prepare(
     attachment: &GraphQLAttachmentInput,
     submitter_email: &str,
 ) -> GraphQLResult<NewAttachment> {
@@ -540,7 +540,12 @@ fn prepare(
     let content = match kind {
         AttachmentKind::Logs => raw,
         AttachmentKind::Screenshot => {
-            crate::storage::transcode::transcode_to_webp(&raw)
+            // Spec 127 US5: off the async workers.
+            crate::resilience::blocking::decode(raw, crate::storage::transcode::transcode_to_webp)
+                .await
+                .map_err(|e| {
+                    async_graphql::Error::new(format!("That screenshot could not be read: {e}"))
+                })?
                 .map_err(|e| {
                     async_graphql::Error::new(format!("That screenshot could not be read: {e}"))
                 })?
@@ -590,11 +595,12 @@ mod prepare_tests {
     /// this test existed that change left **every** test in the crate passing:
     /// the submission still succeeded, the stored payload still contained no
     /// secret, and the person had silently had their approved evidence edited.
-    #[test]
-    fn an_attachment_carrying_a_secret_is_refused_and_not_scrubbed() {
+    #[tokio::test]
+    async fn an_attachment_carrying_a_secret_is_refused_and_not_scrubbed() {
         let leaking =
             attachment("GET /api/worlds\nauthorization: Bearer abcdefgh12345678ABCDEFGH\n");
         let refused = prepare(&leaking, "someone@example.org")
+            .await
             .expect_err("a bundle carrying a bearer token must be refused");
 
         let message = refused.message.clone();
@@ -610,25 +616,26 @@ mod prepare_tests {
     /// The false positive that would silently refuse every *correctly*
     /// filtered bundle: the client's own marker contains the words the bearer
     /// rule matches.
-    #[test]
-    fn a_correctly_redacted_bundle_is_accepted() {
+    #[tokio::test]
+    async fn a_correctly_redacted_bundle_is_accepted() {
         let clean = attachment("GET /api/worlds\nauthorization: [redacted: bearer token]\n");
         let prepared = prepare(&clean, "someone@example.org")
+            .await
             .expect("a redacted bundle must not be refused for its own marker");
         assert_eq!(prepared.kind, AttachmentKind::Logs);
     }
 
     /// The submitter's own address is a rule too, and the only one that
     /// depends on who is asking rather than on the bytes alone.
-    #[test]
-    fn the_submitters_own_address_is_refused_for_them_and_nobody_else() {
+    #[tokio::test]
+    async fn the_submitters_own_address_is_refused_for_them_and_nobody_else() {
         let carrying = attachment("signed in as archmage@example.org\n");
         assert!(
-            prepare(&carrying, "archmage@example.org").is_err(),
+            prepare(&carrying, "archmage@example.org").await.is_err(),
             "a bundle carrying the submitter's own address was accepted"
         );
         assert!(
-            prepare(&carrying, "someone-else@example.org").is_ok(),
+            prepare(&carrying, "someone-else@example.org").await.is_ok(),
             "another account's address was treated as this submitter's"
         );
     }

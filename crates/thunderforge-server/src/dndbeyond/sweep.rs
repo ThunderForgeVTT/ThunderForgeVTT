@@ -11,15 +11,19 @@ use crate::state::AppState;
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
-    crate::background::spawn_periodic("dndbeyond_import_sweep", PERIOD, move || {
-        let state = state.clone();
-        async move {
-            if let Err(e) = run_once(&state, None).await {
-                tracing::warn!(error = %e, "D&D Beyond import sweep failed");
+pub fn spawn(state: AppState) {
+    crate::background::spawn_periodic(
+        crate::resilience::supervisor::LoopName::DndbeyondSweep,
+        PERIOD,
+        move || {
+            let state = state.clone();
+            async move {
+                if let Err(e) = run_once(&state, None).await {
+                    tracing::warn!(error = %e, "D&D Beyond import sweep failed");
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]

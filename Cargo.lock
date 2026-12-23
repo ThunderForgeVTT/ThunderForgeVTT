@@ -9595,6 +9595,8 @@ dependencies = [
  "chrono",
  "thunderforge-pg-sockets",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -9657,6 +9659,7 @@ dependencies = [
  "data-encoding",
  "dotenvy",
  "futures-util",
+ "http-body-util",
  "image",
  "include_dir",
  "inventory",

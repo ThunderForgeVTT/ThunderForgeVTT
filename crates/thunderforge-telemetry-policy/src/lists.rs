@@ -80,6 +80,10 @@ pub const SERVER_METRIC_ATTRIBUTES: &[&str] = &[
     // fixed names.
     "kind",
     "path",
+    // Spec 127 (contracts/telemetry.md): where a panic was contained and
+    // which background loop restarted, both from fixed enums in code.
+    "surface",
+    "loop",
 ];
 
 /// A browser's resource (contracts/browser-events.md).
@@ -344,6 +348,12 @@ pub const INSTRUMENTS: &[(&str, InstrumentKind, &str)] = &[
     ("thunderforge.saves", Counter, "{save}"),
     ("thunderforge.offers", Counter, "{offer}"),
     ("thunderforge.rules_coverage", Histogram, "1"),
+    // Spec 127 (contracts/telemetry.md): panics by the surface that
+    // contained them, refusals by fixed reason, background loop restarts by
+    // loop name. Never a message, path or input.
+    ("thunderforge.panics", Counter, "{panic}"),
+    ("thunderforge.refusals", Counter, "{refusal}"),
+    ("thunderforge.loop.restarts", Counter, "{restart}"),
 ];
 
 /// The gateway's own instruments (contracts/telemetry-gateway.md).

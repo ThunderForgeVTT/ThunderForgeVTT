@@ -378,9 +378,18 @@ pub fn test_pool_of(max: u32) -> sqlx::PgPool {
     {
         options = options.acquire_timeout(std::time::Duration::from_secs(secs));
     }
-    options
-        .connect_lazy(&test_database_url())
-        .expect("failed to build the test sqlx pool")
+    options.connect_lazy_with(budgeted_test_options())
+}
+
+/// Spec 127 T028: test sessions carry the request pool's statement,
+/// idle-in-transaction and lock budgets, so a legitimate query that would
+/// outlast them in production fails a test first.
+fn budgeted_test_options() -> sqlx::postgres::PgConnectOptions {
+    crate::db::session_budgets::connect_options(
+        &test_database_url(),
+        &crate::db::session_budgets::SessionBudgets::from_env(),
+    )
+    .expect("the test database url parses")
 }
 
 /// A pool of one connection with a short checkout timeout, for the tests
@@ -393,8 +402,7 @@ pub fn pool_of_one() -> sqlx::PgPool {
         .idle_timeout(None)
         .max_lifetime(None)
         .acquire_timeout(std::time::Duration::from_secs(3))
-        .connect_lazy(&test_database_url())
-        .expect("a pool of one")
+        .connect_lazy_with(budgeted_test_options())
 }
 
 /// A connection of the test's own, from a pool apart from the app state's.

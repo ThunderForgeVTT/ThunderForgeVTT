@@ -74,6 +74,10 @@ pub struct PlayFieldGuard {
     token: u64,
 }
 
+// Spec 127 US1: a lock poisoned by a panic elsewhere is taken anyway
+// (`PoisonError::into_inner`). Every update here is one map insert or
+// remove, so a panic cannot leave a half-made entry behind, and refusing
+// the lock would turn one contained panic into every later caller's panic.
 impl PlayFieldRegistry {
     pub fn new() -> Self {
         Self::default()
@@ -104,7 +108,7 @@ impl PlayFieldRegistry {
         // holds it afterwards.
         self.accounts
             .lock()
-            .expect("play field registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(
                 account_id,
                 Held {
@@ -129,7 +133,7 @@ impl PlayFieldRegistry {
     pub fn current(&self, account_id: Uuid) -> Option<Claim> {
         self.accounts
             .lock()
-            .expect("play field registry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&account_id)
             .map(|held| held.claim.clone())
     }
@@ -143,7 +147,7 @@ impl PlayFieldRegistry {
             let mut accounts = self
                 .accounts
                 .lock()
-                .expect("play field registry mutex poisoned");
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match accounts.get(&account_id) {
                 Some(held) if held.token == token => {
                     accounts.remove(&account_id);
@@ -172,7 +176,7 @@ impl PlayFieldRegistry {
         let mut listeners = self
             .listeners
             .lock()
-            .expect("play field listeners mutex poisoned");
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         listeners.retain(|watched, tx| *watched == account_id || tx.receiver_count() > 0);
         listeners
             .entry(account_id)
@@ -184,7 +188,7 @@ impl PlayFieldRegistry {
         if let Some(tx) = self
             .listeners
             .lock()
-            .expect("play field listeners mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&account_id)
         {
             // Nobody listening is the ordinary case, not a failure.
@@ -212,6 +216,40 @@ mod tests {
 
     fn registry_for_test() -> Arc<PlayFieldRegistry> {
         Arc::new(PlayFieldRegistry::new())
+    }
+
+    /// Spec 127 T013: a panic while a lock is held poisons it; the registry
+    /// keeps working instead of panicking every later caller.
+    #[test]
+    fn a_poisoned_registry_still_claims_watches_and_releases() {
+        let registry = registry_for_test();
+        let account = Uuid::now_v7();
+        for poison in [0, 1] {
+            let r = Arc::clone(&registry);
+            let _ = std::thread::spawn(move || {
+                let _held = if poison == 0 {
+                    Some(r.accounts.lock().unwrap_or_else(|e| e.into_inner()))
+                } else {
+                    None
+                };
+                let _listening = if poison == 1 {
+                    Some(r.listeners.lock().unwrap_or_else(|e| e.into_inner()))
+                } else {
+                    None
+                };
+                panic!("poison the lock");
+            })
+            .join();
+        }
+        assert!(registry.accounts.is_poisoned());
+        assert!(registry.listeners.is_poisoned());
+
+        let mut watching = registry.watch(account);
+        let (claim, guard) = registry.claim(account, "window-a".into(), Uuid::now_v7());
+        assert_eq!(registry.current(account), Some(claim));
+        assert!(watching.try_recv().expect("announced").is_some());
+        drop(guard);
+        assert_eq!(registry.current(account), None);
     }
 
     /// FR-027. One account, one table.

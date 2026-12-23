@@ -93,8 +93,14 @@ pub async fn save_scene_preview_image(
         .map_err(|e| MapImportError::InvalidImageBase64(e.to_string()))?;
     detect_image_extension(&bytes).ok_or(MapImportError::InvalidImageMagicBytes)?;
 
-    let preview = crate::storage::transcode::transcode_scene_preview(&bytes)
-        .map_err(|e| MapImportError::Storage(e.to_string()))?;
+    // Spec 127 US5: off the async workers.
+    let preview = crate::resilience::blocking::decode(
+        bytes,
+        crate::storage::transcode::transcode_scene_preview,
+    )
+    .await
+    .map_err(|e| MapImportError::Storage(e.to_string()))?
+    .map_err(|e| MapImportError::Storage(e.to_string()))?;
 
     let asset_id = Uuid::now_v7();
     let key = crate::assets_serve::scene::preview_key(asset_id);
@@ -136,8 +142,13 @@ pub async fn save_background_image(
 
     // Grid-aware: the image and its cell size are decided together, so the
     // scene's `grid_size` describes the picture that was actually stored.
-    let background = crate::storage::transcode::transcode_map_background(&bytes, pixels_per_grid)
-        .map_err(|e| MapImportError::Storage(e.to_string()))?;
+    // Spec 127 US5: off the async workers.
+    let background = crate::resilience::blocking::decode(bytes, move |b| {
+        crate::storage::transcode::transcode_map_background(b, pixels_per_grid)
+    })
+    .await
+    .map_err(|e| MapImportError::Storage(e.to_string()))?
+    .map_err(|e| MapImportError::Storage(e.to_string()))?;
     let grid_size = i32::try_from(background.grid_size).unwrap_or(i32::MAX);
     let transcoded = background.image;
     store_background_webp_pg(

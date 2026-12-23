@@ -2,6 +2,7 @@
 //! session, logging out, and the cookie that carries it.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 
 /// How many live sessions one account may hold at once (spec 036 FR-004).
 ///
@@ -103,6 +104,11 @@ pub(crate) async fn register(
     let admission =
         match ensure_admission_allowed(&state, &route, request.invitation_code.as_deref()).await {
             Ok(value) => value,
+            // Spec 127 US2: the database being away is a 503 the client
+            // retries, not a closed instance; still fails shut.
+            Err(AdmissionRefused::Unavailable(m)) => {
+                return crate::auth::db_errors::unavailable("registration admission", &m);
+            }
             Err(refusal) => {
                 let (code, message) = match refusal {
                     AdmissionRefused::Policy(m) => ("registration_blocked", m),
@@ -422,6 +428,32 @@ pub(crate) fn hash_password(value: &str) -> Result<String, String> {
     thunderforge_axum_auth_core::hashing::hash(value)
 }
 
+/// Spec 127 US5: [`hash_password`] off the async workers, behind the
+/// Argon2 semaphore (`resilience::blocking::ARGON2`). An Argon2 hash is
+/// tens of milliseconds of CPU on purpose; on a worker, a handful of
+/// sign-ups at once stalls every other request scheduled there.
+///
+/// # Errors
+///
+/// The hash failed, or the blocking task panicked or was cancelled.
+pub(crate) async fn hash_password_off_thread(value: String) -> Result<String, String> {
+    crate::resilience::blocking::run(&crate::resilience::blocking::ARGON2, move || {
+        hash_password(&value)
+    })
+    .await
+    .map_err(|e| format!("password hashing did not finish: {e:?}"))?
+}
+
+/// Spec 127 US5: password verification off the async workers, as
+/// [`hash_password_off_thread`]. A task that fails verifies nothing.
+pub(crate) async fn verify_password_off_thread(password: String, hash: String) -> bool {
+    crate::resilience::blocking::run(&crate::resilience::blocking::ARGON2, move || {
+        thunderforge_axum_auth_core::hashing::verify(&password, &hash)
+    })
+    .await
+    .unwrap_or(false)
+}
+
 pub(crate) async fn authenticate_password_login(
     state: &AppState,
     cookies: &Cookies,
@@ -440,10 +472,11 @@ pub(crate) async fn authenticate_password_login(
         );
     }
 
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
-    let outcome = sqlx::query!(
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
+    let outcome = match sqlx::query!(
         "SELECT id, password_hash, two_factor_enabled, is_admin, two_factor_admin_required
          FROM users WHERE username = $1 OR email = $2 LIMIT 1",
         identifier,
@@ -451,7 +484,11 @@ pub(crate) async fn authenticate_password_login(
     )
     .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to query DB");
+    .or_db("password sign-in lookup")
+    {
+        Ok(outcome) => outcome,
+        Err(refused) => return refused,
+    };
     drop(conn);
 
     let Some(row) = outcome else {
@@ -469,7 +506,7 @@ pub(crate) async fn authenticate_password_login(
     // the request handler on a stored value that would not parse — reachable
     // from a truncated column or a row restored from a partial backup. A hash
     // that is not a hash does not verify; it does not take the server down.
-    if !thunderforge_axum_auth_core::hashing::verify(password, &password_hash) {
+    if !verify_password_off_thread(password.to_string(), password_hash.clone()).await {
         return auth_session_error(StatusCode::UNAUTHORIZED, "failure", "Invalid credentials");
     }
 

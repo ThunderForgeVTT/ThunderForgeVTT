@@ -61,6 +61,13 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
+import {
+  literalNesting,
+  loadBudgets,
+  measure,
+  overBudget,
+} from "./graphql-budgets.mjs";
+
 const started = performance.now();
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -439,6 +446,7 @@ function checkLiteral(file, node) {
     return;
   }
   if (rendered.unresolved.length > 0) return;
+  checkBudgets(document, rendered.text, name, site);
   const errors = validate(schema, document);
   if (
     errors.length === 0 &&
@@ -456,6 +464,51 @@ function checkLiteral(file, node) {
       via: where.via,
       message: error.message,
     });
+  }
+}
+
+// ─── spec 127: budgets ─────────────────────────────────────────────────────
+
+/**
+ * Every shipped operation within the signed-in budget, and the ones the
+ * public endpoint serves within the anonymous one (contracts/budgets.md).
+ * A budget that would refuse a real operation fails here, naming it: raise
+ * the budget in `config/graphql-budgets.json` rather than narrow the
+ * operation.
+ */
+const BUDGETS = loadBudgets();
+const PUBLIC_ROOT_FIELDS = new Set([
+  "submitTakedownNotice",
+  "sharedCollection",
+  "sharedAbility",
+  "sharedItem",
+  "sharedActor",
+]);
+const maxima = { signed_in: {}, anonymous: {} };
+let publicOperations = 0;
+
+function checkBudgets(document, text, name, site) {
+  const m = { ...measure(document), literal_nesting: literalNesting(text) };
+  const isPublic = document.definitions.some(
+    (d) =>
+      d.kind === "OperationDefinition" &&
+      d.selectionSet.selections.some(
+        (s) => s.kind === "Field" && PUBLIC_ROOT_FIELDS.has(s.name.value),
+      ),
+  );
+  const sides = isPublic ? ["signed_in", "anonymous"] : ["signed_in"];
+  if (isPublic) publicOperations += 1;
+  for (const side of sides) {
+    for (const [key, value] of Object.entries(m)) {
+      maxima[side][key] = Math.max(maxima[side][key] ?? 0, value);
+    }
+    for (const over of overBudget(m, BUDGETS[side])) {
+      failures.push({
+        site,
+        name,
+        message: `${over.message} on the ${side.replace("_", "-")} budget (config/graphql-budgets.json; raise it rather than narrow a real operation)`,
+      });
+    }
   }
 }
 
@@ -545,6 +598,14 @@ if (failures.length > 0) {
 }
 process.stdout.write(
   `${operationCount} operations across ${files.length} files are valid against ${SDL_PATH}.\n`,
+);
+const fmtMax = (side) =>
+  ["depth", "complexity", "fields", "aliases", "literal_nesting"]
+    .map((k) => `${k} ${maxima[side][k] ?? 0}/${BUDGETS[side][k]}`)
+    .join(", ");
+process.stdout.write(`budgets, signed-in maxima: ${fmtMax("signed_in")}\n`);
+process.stdout.write(
+  `budgets, anonymous maxima (${publicOperations} public operations): ${fmtMax("anonymous")}\n`,
 );
 if (emitTo) writeFileSync(emitTo, JSON.stringify(emitted));
 done(false);

@@ -184,6 +184,7 @@ pub fn spawn_listen_task(
     // The process's one set, so the OpenTelemetry instruments read it.
     let metrics = crate::telemetry::instruments::delivery();
     spawn_metrics_reporter(metrics.clone());
+    spawn_delivery_heartbeat(metrics.clone());
     spawn_channel_reaper(router.clone());
 
     let wake = Some(wake_options(&pool));
@@ -431,6 +432,33 @@ fn spawn_channel_reaper(router: SharedWorldRouter<WorldEvent>) {
             }
         }
     });
+}
+
+/// Spec 127 US6: delivery's heartbeat for liveness. The loop counts every
+/// poll, failed or not (`DeliveryMetrics::polls`); while that number moves
+/// the loop is alive, and when it stops moving for two minutes
+/// `/api/healthz` names `event_delivery`. (The loop already contains each
+/// pass itself: a poll runs on a blocking thread under a timeout.)
+fn spawn_delivery_heartbeat(metrics: Arc<DeliveryMetrics>) {
+    use crate::resilience::supervisor::{LoopName, Supervisor};
+    Supervisor::global().spawn_loop(
+        LoopName::EventDelivery,
+        Duration::from_secs(1),
+        move |heartbeat| {
+            let metrics = metrics.clone();
+            async move {
+                let mut last = metrics.polls.load(Ordering::Relaxed);
+                loop {
+                    sleep(Duration::from_secs(1)).await;
+                    let now = metrics.polls.load(Ordering::Relaxed);
+                    if now != last {
+                        heartbeat.beat();
+                        last = now;
+                    }
+                }
+            }
+        },
+    );
 }
 
 /// Report the delivery counters every [`METRICS_LOG_INTERVAL_SECS`].

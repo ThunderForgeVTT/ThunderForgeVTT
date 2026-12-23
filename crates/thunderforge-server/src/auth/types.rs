@@ -67,7 +67,7 @@ pub(crate) struct TwoFactorSetupStartRequest {
     pub(crate) challenge_id: Option<uuid::Uuid>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub(crate) struct TwoFactorSetupStartResponse {
     pub(crate) status: &'static str,
     pub(crate) message: String,
@@ -101,7 +101,7 @@ pub(crate) struct TwoFactorSetupConfirmRequest {
 /// working; the recovery fields are added because spec 041 FR-006 makes
 /// confirmation the moment the codes are issued, and this body is the only
 /// place they will ever exist outside a hash.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub(crate) struct TwoFactorSetupConfirmResponse {
     pub(crate) status: &'static str,
     pub(crate) message: String,
@@ -140,7 +140,7 @@ pub(crate) struct TwoFactorVerifyRequest {
 ///
 /// A refusal carries neither field. How many codes an account has left is not
 /// something a failed attempt gets to learn (FR-018).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub(crate) struct TwoFactorVerifyResponse {
     pub(crate) status: &'static str,
     pub(crate) message: String,
@@ -382,7 +382,7 @@ pub(crate) enum LinkConfirmOutcome {
 }
 
 /// Spec 041 FR-005: an account's own second factor, as its owner sees it.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub(crate) struct TwoFactorStatusResponse {
     pub(crate) status: &'static str,
     #[serde(skip_serializing_if = "String::is_empty")]

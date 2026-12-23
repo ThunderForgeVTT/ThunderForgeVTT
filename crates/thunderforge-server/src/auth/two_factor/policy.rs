@@ -8,6 +8,7 @@
 //! `two_factor.rs` by T005 — pure movement, no behaviour change.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 use sqlx::Connection as _;
 
 pub(crate) async fn set_admin_two_factor_requirement(
@@ -20,9 +21,10 @@ pub(crate) async fn set_admin_two_factor_requirement(
     }
 
     let now = Utc::now().naive_utc();
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
     let required = request.required_for_all_users;
 
     let result = sqlx::query!(
@@ -74,9 +76,10 @@ pub(crate) async fn set_admin_user_two_factor_required(
         .ok()
         .map(|user| user.user_id);
 
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
     let required = request.required;
     let result = set_user_requirement(&mut conn, user_id, actor_user_id, required).await;
 

@@ -598,7 +598,7 @@ const TICK_SECONDS: u64 = 300;
 /// own schedule and staying off every hot path.
 pub fn spawn_standing_task(state: AppState) {
     crate::background::spawn_periodic(
-        "standing",
+        crate::resilience::supervisor::LoopName::ModerationStanding,
         std::time::Duration::from_secs(TICK_SECONDS),
         move || {
             let state = state.clone();

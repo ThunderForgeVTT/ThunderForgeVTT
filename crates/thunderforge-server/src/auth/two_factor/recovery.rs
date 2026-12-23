@@ -14,6 +14,7 @@
 //! out of.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 use sqlx::Connection as _;
 
 use crate::models::NewUserRecoveryCode;
@@ -499,24 +500,28 @@ pub(crate) async fn two_factor_status(
     };
     let user_id = authenticated.user_id;
 
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
-    let row = sqlx::query!(
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
+    let row = match sqlx::query!(
         "SELECT two_factor_enabled, two_factor_confirmed_at, two_factor_pending_secret_encrypted
          FROM users WHERE id = $1",
         user_id,
     )
     .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to read the account")
-    .map(|row| {
-        (
-            row.two_factor_enabled,
-            row.two_factor_confirmed_at,
-            row.two_factor_pending_secret_encrypted,
-        )
-    });
+    .or_db("read 2FA status")
+    {
+        Ok(row) => row.map(|row| {
+            (
+                row.two_factor_enabled,
+                row.two_factor_confirmed_at,
+                row.two_factor_pending_secret_encrypted,
+            )
+        }),
+        Err(refused) => return refused,
+    };
     drop(conn);
 
     let Some((enabled, confirmed_at, pending)) = row else {

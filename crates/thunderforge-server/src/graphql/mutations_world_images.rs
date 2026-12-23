@@ -246,11 +246,18 @@ pub async fn store_world_image(
 ) -> Result<WorldImage, WorldImageError> {
     authorize_world_image_upload(state, user_id, is_admin, world_id).await?;
 
-    let renditions =
-        transcode_to_renditions_within(&bytes, role.max_dimension()).map_err(|e| match e {
-            TranscodeError::TooLarge { max, actual } => WorldImageError::TooLarge { max, actual },
-            other => WorldImageError::Unreadable(other.to_string()),
-        })?;
+    // Spec 127 US5: off the async workers.
+    let max_dimension = role.max_dimension();
+    let byte_size = bytes.len() as i64;
+    let renditions = crate::resilience::blocking::decode(bytes, move |b| {
+        transcode_to_renditions_within(b, max_dimension)
+    })
+    .await
+    .map_err(|e| WorldImageError::Unreadable(e.to_string()))?
+    .map_err(|e| match e {
+        TranscodeError::TooLarge { max, actual } => WorldImageError::TooLarge { max, actual },
+        other => WorldImageError::Unreadable(other.to_string()),
+    })?;
 
     let image_id = Uuid::now_v7();
     let cfg = RustFsConfig::resolve(state).await;
@@ -277,7 +284,7 @@ pub async fn store_world_image(
         role: role.as_str().to_string(),
         uploaded_by: user_id,
         content_type,
-        byte_size: bytes.len() as i64,
+        byte_size,
         width: renditions.full_width as i32,
         height: renditions.full_height as i32,
         created_at: Utc::now().naive_utc(),

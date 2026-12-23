@@ -118,7 +118,7 @@ pub async fn due_now(
 /// hold itself.
 pub fn spawn_lore_sync_task(state: crate::AppState) {
     crate::background::spawn_periodic(
-        "lore_sync",
+        crate::resilience::supervisor::LoopName::LoreSync,
         std::time::Duration::from_secs(TICK_SECONDS),
         move || {
             let state = state.clone();

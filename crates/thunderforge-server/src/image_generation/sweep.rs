@@ -23,15 +23,19 @@ use crate::state::AppState;
 
 pub const PERIOD: Duration = Duration::from_secs(5);
 
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
-    crate::background::spawn_periodic("image_generation_sweep", PERIOD, move || {
-        let state = state.clone();
-        async move {
-            if let Err(e) = run_once(&state).await {
-                tracing::warn!(error = %e, "image generation sweep failed");
+pub fn spawn(state: AppState) {
+    crate::background::spawn_periodic(
+        crate::resilience::supervisor::LoopName::ImageGenerationSweep,
+        PERIOD,
+        move || {
+            let state = state.clone();
+            async move {
+                if let Err(e) = run_once(&state).await {
+                    tracing::warn!(error = %e, "image generation sweep failed");
+                }
             }
-        }
-    })
+        },
+    )
 }
 
 /// What one sweep did, for tests.

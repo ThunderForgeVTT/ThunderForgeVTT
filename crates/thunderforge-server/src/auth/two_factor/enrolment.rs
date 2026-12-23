@@ -6,6 +6,7 @@
 //! small enough to read in one sitting.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 use sqlx::Connection as _;
 
 pub(crate) async fn two_factor_setup_start(
@@ -79,9 +80,10 @@ pub(crate) async fn two_factor_setup_start(
         }
     };
 
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
     let started_at = Utc::now().naive_utc();
     // ADR-081 / spec 041 FR-013: an enrolment in progress lives *beside*
     // the live second factor, never on top of it.
@@ -92,7 +94,7 @@ pub(crate) async fn two_factor_setup_start(
     // confirmed factor without ever proving possession of it. Nothing
     // live is touched here now; `two_factor_setup_confirm` promotes the
     // pending secret once a code has proved it works.
-    sqlx::query!(
+    if let Err(refused) = sqlx::query!(
         "UPDATE users SET two_factor_pending_secret_encrypted = $1,
              two_factor_pending_started_at = $2
          WHERE id = $3",
@@ -102,7 +104,10 @@ pub(crate) async fn two_factor_setup_start(
     )
     .execute(&mut *conn)
     .await
-    .expect("Failed to update user 2FA secret");
+    .or_db("store pending 2FA secret")
+    {
+        return refused;
+    }
     drop(conn);
 
     let otpauth = format!(
@@ -146,17 +151,21 @@ pub(crate) async fn two_factor_setup_confirm(
     let username = authorised.username;
     let ticket = authorised.ticket;
 
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
-    let secret_encrypted = sqlx::query_scalar!(
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
+    let secret_encrypted = match sqlx::query_scalar!(
         "SELECT two_factor_pending_secret_encrypted FROM users WHERE id = $1",
         user_id,
     )
     .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to query DB")
-    .flatten();
+    .or_db("read pending 2FA secret")
+    {
+        Ok(secret) => secret.flatten(),
+        Err(refused) => return refused,
+    };
     drop(conn);
 
     // No enrolment in progress. Deliberately the same answer whether the
@@ -215,9 +224,10 @@ pub(crate) async fn two_factor_setup_confirm(
                 }
             };
 
-            let mut conn = crate::db::acquire(&state.pg)
-                .await
-                .expect("Failed to get DB connection");
+            let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+                Ok(conn) => conn,
+                Err(refused) => return refused,
+            };
             let committed: Result<(), sqlx::Error> = async {
                 let mut tx = conn.begin().await?;
                 // FR-019/FR-020: when a login challenge authorised this,

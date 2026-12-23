@@ -33,13 +33,15 @@ pub(super) async fn create_local_account(
         auth_session_error(StatusCode::BAD_REQUEST, "invalid_request", message.as_str())
     })?;
 
-    let password_hash = hash_password(&request.password).map_err(|message| {
-        auth_session_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "password_hash_failed",
-            message.as_str(),
-        )
-    })?;
+    let password_hash = crate::auth::sessions::hash_password_off_thread(request.password.clone())
+        .await
+        .map_err(|message| {
+            auth_session_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "password_hash_failed",
+                message.as_str(),
+            )
+        })?;
 
     let registration_failed = || {
         auth_session_error(

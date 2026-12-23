@@ -1,0 +1,19 @@
+{
+  "$comment": "Spec 127 (contracts/budgets.md): the GraphQL budgets per endpoint. One source: the server reads it with include_str! (crates/thunderforge-server/src/resilience/budgets.rs) and scripts/check-graphql-contract.mjs holds every shipped web operation to signed_in (and the public ones to anonymous). Starting values: a budget that refuses a real operation is raised, never the operation narrowed.",
+  "signed_in": {
+    "literal_nesting": 32,
+    "depth": 16,
+    "complexity": 1000,
+    "fields": 1500,
+    "aliases": 50,
+    "subscriptions": 64
+  },
+  "anonymous": {
+    "literal_nesting": 16,
+    "depth": 8,
+    "complexity": 200,
+    "fields": 300,
+    "aliases": 10,
+    "subscriptions": 0
+  }
+}

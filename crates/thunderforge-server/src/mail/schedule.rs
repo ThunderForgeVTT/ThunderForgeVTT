@@ -208,7 +208,7 @@ pub async fn attempt_once(
 /// send a password reset.
 pub fn spawn_mail_task(state: AppState) {
     crate::background::spawn_periodic(
-        "mail",
+        crate::resilience::supervisor::LoopName::MailSchedule,
         std::time::Duration::from_secs(TICK_SECONDS),
         move || {
             let state = state.clone();

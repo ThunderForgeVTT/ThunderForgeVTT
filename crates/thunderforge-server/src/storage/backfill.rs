@@ -170,8 +170,13 @@ pub async fn backfill_asset(
 /// per process, so a walk that is still running when an operator corrects an
 /// endpoint picks up the correction on its next batch instead of spending the
 /// rest of its life reading from the wrong place.
+///
+/// Spec 127 US6: a finite supervised job: contained, never restarted, and
+/// once done never held against liveness.
 pub fn spawn_content_hash_backfill_task(state: AppState) {
-    tokio::spawn(async move {
+    crate::resilience::supervisor::Supervisor::global().spawn_finite(
+        crate::resilience::supervisor::LoopName::ContentHashBackfill,
+        async move {
         let pool = state.pg.clone();
         let cfg = RustFsConfig::resolve(&state).await;
         let mut cursor: Option<Uuid> = None;
@@ -216,7 +221,8 @@ pub fn spawn_content_hash_backfill_task(state: AppState) {
 
             tokio::time::sleep(PAUSE_BETWEEN_BATCHES).await;
         }
-    });
+        },
+    );
 }
 
 #[cfg(test)]

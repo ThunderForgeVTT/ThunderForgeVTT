@@ -119,6 +119,7 @@ pub mod qr;
 /// stored flag.
 pub mod readiness;
 pub mod repo_host;
+pub mod resilience;
 pub mod rolls;
 pub mod rules;
 pub mod scene_fingerprint;

@@ -362,7 +362,9 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 tool: call.tool.name.clone(),
                 writes: call.tool.writes.is_some(),
             })
-            .data(ViewAsRequest::default());
+            .data(ViewAsRequest::default())
+            // Spec 127 US3: a tool call runs under the signed-in budgets.
+            .data(crate::resilience::budgets::Budget::signed_in());
         let request = match &self.origin {
             Some(origin) => request.data(crate::graphql::assistants::PublicOrigin(origin.clone())),
             None => request,

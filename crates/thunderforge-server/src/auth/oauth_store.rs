@@ -106,8 +106,15 @@ pub(super) async fn resolve_identity(
         // provider already vouched for this email, so there is no password
         // to protect and no ambiguity about which account to link.
         let username = unique_username_from_email(&mut *conn, &provider_email).await?;
-        let random_password_hash = hash_password(&random_urlsafe(48))
-            .expect("Failed to hash random password for auto-provisioned OAuth user");
+        // Spec 127 US2: a hashing failure is this sign-in's error, not a panic.
+        let random_password_hash =
+            crate::auth::sessions::hash_password_off_thread(random_urlsafe(48))
+                .await
+                .map_err(|e| {
+                    sqlx::Error::Protocol(format!(
+                        "could not hash the random password for an auto-provisioned account: {e}"
+                    ))
+                })?;
 
         let new_user_id = uuid::Uuid::now_v7();
         let link = NewUserOAuthAccount {
@@ -208,7 +215,12 @@ pub(super) async fn confirm_link(
         return Ok(LinkConfirmOutcome::ChallengeInvalid);
     };
 
-    if !thunderforge_axum_auth_core::hashing::verify(&request.password, &password_hash) {
+    if !crate::auth::sessions::verify_password_off_thread(
+        request.password.clone(),
+        password_hash.clone(),
+    )
+    .await
+    {
         return Ok(LinkConfirmOutcome::PasswordMismatch);
     }
 

@@ -21,6 +21,28 @@ pub async fn before_serving(database_url: &str, command: Option<&Command>) -> bo
     if let Some(Command::Migrate { check: true }) = command {
         std::process::exit(check(database_url).await);
     }
+    // Spec 127 US7: a database that is still starting (or briefly away) is
+    // waited for with backoff, up to `THUNDERFORGE_DB_STARTUP_WAIT_SECS`,
+    // instead of the first refused connection ending the process. Past the
+    // window, or on a signal, the exit is non-zero and names the cause.
+    {
+        use sqlx::Connection as _;
+        use thunderforge_server::resilience::shutdown::{
+            ShutdownToken, startup_wait, wait_for_database,
+        };
+        let reached = wait_for_database(startup_wait(), ShutdownToken::global(), || async {
+            sqlx::PgConnection::connect(database_url)
+                .await?
+                .close()
+                .await
+        })
+        .await;
+        if let Err(err) = reached {
+            eprintln!("startup: {err}");
+            tracing::error!("startup: {err}");
+            std::process::exit(1);
+        }
+    }
     match thunderforge_server::db::baseline::migrate_url(database_url).await {
         Ok(lines) => eprintln!("{lines}"),
         Err(err) => {

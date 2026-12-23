@@ -108,10 +108,17 @@ pub async fn upload_lore_image_impl(
 
     // 2. Decode + produce both WebP renditions, enforcing
     //    MAX_LORE_IMAGE_UPLOAD_BYTES (FR-010).
-    let renditions = transcode_to_lore_renditions(&file_bytes).map_err(|e| match e {
-        TranscodeError::TooLarge { max, actual } => UploadLoreImageError::TooLarge { max, actual },
-        other => UploadLoreImageError::Transcode(other.to_string()),
-    })?;
+    // Spec 127 US5: off the async workers.
+    let byte_size = file_bytes.len() as i64;
+    let renditions = crate::resilience::blocking::decode(file_bytes, transcode_to_lore_renditions)
+        .await
+        .map_err(|e| UploadLoreImageError::Transcode(e.to_string()))?
+        .map_err(|e| match e {
+            TranscodeError::TooLarge { max, actual } => {
+                UploadLoreImageError::TooLarge { max, actual }
+            }
+            other => UploadLoreImageError::Transcode(other.to_string()),
+        })?;
 
     // 3. Write both objects via the existing per-object-scoped credential path.
     let asset_id = Uuid::now_v7();
@@ -135,7 +142,6 @@ pub async fn upload_lore_image_impl(
 
     // 4. Persist the row — only reached after both writes succeed, so no
     //    partial asset is ever recorded.
-    let byte_size = file_bytes.len() as i64;
     let new_asset = NewLoreImageAsset {
         id: asset_id,
         lore_entry_id,

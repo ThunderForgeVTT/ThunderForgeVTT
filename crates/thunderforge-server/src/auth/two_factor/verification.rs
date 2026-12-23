@@ -5,6 +5,7 @@
 //! pure movement, no behaviour change.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 
 /// FR-018. **One** message for every refusal that is about a credential.
 ///
@@ -87,11 +88,12 @@ pub(crate) async fn two_factor_verify(
     Json(request): Json<TwoFactorVerifyRequest>,
 ) -> (StatusCode, Json<TwoFactorVerifyResponse>) {
     let now = Utc::now().naive_utc();
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .expect("Failed to get DB connection");
+    let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+        Ok(conn) => conn,
+        Err(refused) => return refused,
+    };
 
-    let challenge = sqlx::query_as!(
+    let challenge = match sqlx::query_as!(
         LoginTwoFactorChallenge,
         "SELECT id, user_id, expires_at, consumed_at, created_at
          FROM login_two_factor_challenges WHERE id = $1",
@@ -99,7 +101,11 @@ pub(crate) async fn two_factor_verify(
     )
     .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to query 2FA challenge");
+    .or_db("read 2FA challenge")
+    {
+        Ok(challenge) => challenge,
+        Err(refused) => return refused,
+    };
     drop(conn);
 
     let Some(challenge) = challenge else {
@@ -168,17 +174,21 @@ pub(crate) async fn two_factor_verify(
 
     match held.map(|outcome| outcome == throttle::SecondFactor::Held) {
         Ok(true) => {
-            let mut conn = crate::db::acquire(&state.pg)
-                .await
-                .expect("Failed to get DB connection");
-            sqlx::query!(
+            let mut conn = match crate::db::acquire(&state.pg).await.or_db("acquire") {
+                Ok(conn) => conn,
+                Err(refused) => return refused,
+            };
+            if let Err(refused) = sqlx::query!(
                 "UPDATE login_two_factor_challenges SET consumed_at = $1 WHERE id = $2",
                 Some(now),
                 challenge.id,
             )
             .execute(&mut *conn)
             .await
-            .expect("Failed to consume 2FA challenge");
+            .or_db("consume 2FA challenge")
+            {
+                return refused;
+            }
             drop(conn);
 
             if let Err(msg) = issue_session_cookie(&state, &cookies, user_id, client).await {

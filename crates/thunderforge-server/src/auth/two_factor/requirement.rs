@@ -31,6 +31,7 @@
 //! factor never depended on the policy.
 
 use super::*;
+use crate::auth::db_errors::OrDb as _;
 
 /// What a sign-in must do about a second factor, once the password is correct.
 ///
@@ -239,13 +240,7 @@ async fn authorise_enrolment_by_password(
     password: &str,
 ) -> Result<AuthorisedEnrolment, EnrolmentAuthorisationError> {
     let username = username.to_string();
-    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
-        EnrolmentAuthorisationError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "two_factor_error",
-            "Failed to get DB connection",
-        )
-    })?;
+    let mut conn = crate::db::acquire(&state.pg).await.or_db("acquire")?;
 
     let user = sqlx::query!(
         "SELECT id, password_hash FROM users WHERE username = $1",
@@ -253,7 +248,7 @@ async fn authorise_enrolment_by_password(
     )
     .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to query DB")
+    .or_db("enrolment account lookup")?
     .map(|row| (row.id, row.password_hash));
     drop(conn);
 
@@ -265,7 +260,12 @@ async fn authorise_enrolment_by_password(
         return Err(invalid());
     };
 
-    if !thunderforge_axum_auth_core::hashing::verify(password, &password_hash) {
+    if !crate::auth::sessions::verify_password_off_thread(
+        password.to_string(),
+        password_hash.clone(),
+    )
+    .await
+    {
         return Err(invalid());
     }
 
@@ -287,13 +287,7 @@ async fn authorise_enrolment_by_ticket(
     challenge_id: uuid::Uuid,
 ) -> Result<AuthorisedEnrolment, EnrolmentAuthorisationError> {
     let now = Utc::now().naive_utc();
-    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
-        EnrolmentAuthorisationError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "two_factor_error",
-            "Failed to get DB connection",
-        )
-    })?;
+    let mut conn = crate::db::acquire(&state.pg).await.or_db("acquire")?;
 
     let row = sqlx::query!(
         "SELECT c.expires_at, c.consumed_at, u.id, u.username, u.two_factor_enabled
@@ -304,7 +298,7 @@ async fn authorise_enrolment_by_ticket(
     )
     .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to query 2FA challenge")
+    .or_db("enrolment challenge lookup")?
     .map(|row| {
         (
             row.expires_at,

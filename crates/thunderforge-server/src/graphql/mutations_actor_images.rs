@@ -153,10 +153,16 @@ pub async fn upload_actor_image_impl(
         check_hero_spec(spec).map_err(UploadActorImageError::HeroSpec)?;
     }
 
-    let renditions = transcode_to_lore_renditions(&file_bytes).map_err(|e| match e {
-        TranscodeError::TooLarge { max, actual } => UploadActorImageError::TooLarge { max, actual },
-        other => UploadActorImageError::Transcode(other.to_string()),
-    })?;
+    // Spec 127 US5: off the async workers.
+    let renditions = crate::resilience::blocking::decode(file_bytes, transcode_to_lore_renditions)
+        .await
+        .map_err(|e| UploadActorImageError::Transcode(e.to_string()))?
+        .map_err(|e| match e {
+            TranscodeError::TooLarge { max, actual } => {
+                UploadActorImageError::TooLarge { max, actual }
+            }
+            other => UploadActorImageError::Transcode(other.to_string()),
+        })?;
 
     let asset_id = Uuid::now_v7();
     let cfg = RustFsConfig::resolve(state).await;

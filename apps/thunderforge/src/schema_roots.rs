@@ -27,6 +27,8 @@ pub struct AppQueryRoot(
     thunderforge_system_genie::GenieSessionQuery,
     thunderforge_system_roll_for_shoes::RollForShoesSettingsQuery,
     thunderforge_system_roll_for_shoes::RollForShoesTableQuery,
+    // Spec 127 T018: `_probePanic`, in a `panic-probe` build only.
+    #[cfg(feature = "panic-probe")] thunderforge_server::resilience::probe::ProbeQuery,
 );
 
 /// Everything mutable, same shape.
@@ -39,8 +41,16 @@ pub struct AppMutationRoot(
     thunderforge_system_roll_for_shoes::RollForShoesTableMutation,
 );
 
-pub type AppSchema = async_graphql::Schema<
-    AppQueryRoot,
-    AppMutationRoot,
+/// Every subscription. The server's own; in a `panic-probe` build (spec 127
+/// T018, never shipped) also `probePanic` and `probeTicks`.
+#[cfg(not(feature = "panic-probe"))]
+pub type AppSubscriptionRoot = thunderforge_server::graphql::SubscriptionRoot;
+
+#[cfg(feature = "panic-probe")]
+#[derive(async_graphql::MergedSubscription, Default)]
+pub struct AppSubscriptionRoot(
     thunderforge_server::graphql::SubscriptionRoot,
->;
+    thunderforge_server::resilience::probe::ProbeSubscription,
+);
+
+pub type AppSchema = async_graphql::Schema<AppQueryRoot, AppMutationRoot, AppSubscriptionRoot>;

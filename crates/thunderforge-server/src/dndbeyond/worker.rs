@@ -34,33 +34,40 @@ pub struct AcceptedReview {
     pub clear_description: bool,
 }
 
-pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let permits = Arc::new(Semaphore::new(WORKERS));
-        loop {
-            let Ok(permit) = permits.clone().acquire_owned().await else {
-                return;
-            };
-            match claim_one(&state, None).await {
-                Ok(Some(job)) => {
-                    let state = state.clone();
-                    tokio::spawn(async move {
-                        run_job(&state, job).await;
+/// Spec 127 US6: under the process's supervisor, restarted if it ever ends
+/// or panics; a heartbeat on each claim or idle wait feeds `/api/healthz`.
+pub fn spawn(state: AppState) {
+    use crate::resilience::supervisor::{LoopName, Supervisor};
+    Supervisor::global().spawn_loop(LoopName::DndbeyondWorker, IDLE_POLL * 5, move |heartbeat| {
+        let state = state.clone();
+        async move {
+            let permits = Arc::new(Semaphore::new(WORKERS));
+            loop {
+                heartbeat.beat();
+                let Ok(permit) = permits.clone().acquire_owned().await else {
+                    return;
+                };
+                match claim_one(&state, None).await {
+                    Ok(Some(job)) => {
+                        let state = state.clone();
+                        tokio::spawn(async move {
+                            run_job(&state, job).await;
+                            drop(permit);
+                        });
+                    }
+                    Ok(None) => {
                         drop(permit);
-                    });
-                }
-                Ok(None) => {
-                    drop(permit);
-                    let _ = tokio::time::timeout(IDLE_POLL, state.dndbeyond.woken()).await;
-                }
-                Err(e) => {
-                    drop(permit);
-                    tracing::warn!(error = %e, "D&D Beyond import worker could not claim");
-                    tokio::time::sleep(IDLE_POLL * 5).await;
+                        let _ = tokio::time::timeout(IDLE_POLL, state.dndbeyond.woken()).await;
+                    }
+                    Err(e) => {
+                        drop(permit);
+                        tracing::warn!(error = %e, "D&D Beyond import worker could not claim");
+                        tokio::time::sleep(IDLE_POLL * 5).await;
+                    }
                 }
             }
         }
-    })
+    });
 }
 
 /// Claim the next job, if the feature is on. `only_user` is for tests.

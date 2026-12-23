@@ -194,7 +194,7 @@ pub async fn purge(state: &AppState, submission_id: Uuid) -> Result<(), String> 
 /// every hot path.
 pub fn spawn_feedback_delivery_task(state: AppState) {
     crate::background::spawn_periodic(
-        "feedback",
+        crate::resilience::supervisor::LoopName::FeedbackSchedule,
         std::time::Duration::from_secs(TICK_SECONDS),
         move || {
             let state = state.clone();
