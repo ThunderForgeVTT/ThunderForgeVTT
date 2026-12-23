@@ -654,3 +654,47 @@ fn the_sharers_assistant_lists_and_approves_and_no_one_elses_can() {
         );
     });
 }
+
+// ── Spec 107 T021 for spec 125: the lists keep to the grant ────────────
+
+/// The sharer's own lists name no world, so reach checks nothing: an
+/// assistant granted another of their worlds must still not read W's share,
+/// its asker or the asker's description.
+#[test]
+fn the_sharers_lists_keep_to_the_worlds_the_assistant_was_granted() {
+    with(&crate::sharing::tests::sharing_on(), || async {
+        use crate::sharing::tests as s;
+        let c = s::cast().await;
+        let share = s::shared_with(&c, "WAITS_FOR_APPROVAL", None, "OWN_CHARACTERS", true).await;
+        let job = s::ask(&c, share, "a knight of the north").await;
+        let request = s::request_of(&c.t.state, job).await;
+        let elsewhere = {
+            let mut db = crate::test_support::pg::test_db();
+            let world = crate::test_support::pg::insert_test_world(&mut db, c.sharer);
+            insert_test_world_member(&mut db, world, c.sharer, "Owner");
+            world
+        };
+        let lists = "world:read images:share";
+        let (granted_elsewhere, granted_w) = {
+            let mut conn = crate::db::acquire(&c.t.state.pg).await.unwrap();
+            let gm = Perspective::GameMaster;
+            (
+                connect(&mut conn, c.sharer, elsewhere, lists, gm, None).await,
+                connect(&mut conn, c.sharer, c.t.world, lists, gm, None).await,
+            )
+        };
+        for (name, id) in [
+            ("pendingSharedRequests", request),
+            ("myConnectionShares", share),
+        ] {
+            let seen = tool(&c.t.state, &granted_elsewhere, name, json!({}))
+                .await
+                .unwrap();
+            assert_eq!(seen[name], json!([]), "{name}: {seen}");
+            let seen = tool(&c.t.state, &granted_w, name, json!({})).await.unwrap();
+            let listed = seen[name].as_array().expect("a list");
+            assert_eq!(listed.len(), 1, "{name}: {seen}");
+            assert_eq!(listed[0]["id"], json!(id), "{name}: {seen}");
+        }
+    });
+}

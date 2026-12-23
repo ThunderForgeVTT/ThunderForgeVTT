@@ -116,4 +116,9 @@ pub const BRANCH_SITES: &[(&str, usize, &str)] = &[
         1,
         "Spec 123: `source_of` labels a roll made through an assistant as from the assistant, so a Discord channel can say where it came from. Attribution only.",
     ),
+    (
+        "crates/thunderforge-server/src/sharing/graphql.rs",
+        1,
+        "Spec 125: `myConnectionShares` and `pendingSharedRequests` name no world for reach to check, so through an assistant each keeps to its connection's granted worlds. Narrows only.",
+    ),
 ];

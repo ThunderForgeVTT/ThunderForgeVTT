@@ -342,9 +342,12 @@ impl SharingQuery {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
         let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-        let rows = super::shares_of(&mut conn, user.user_id, include_ended)
+        let mut rows = super::shares_of(&mut conn, user.user_id, include_ended)
             .await
             .map_err(db)?;
+        if let Some(granted) = assistant_worlds(ctx, &mut conn).await? {
+            rows.retain(|row| granted.contains(&row.world_id));
+        }
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             out.push(connection_share(&mut conn, row).await.map_err(db)?);
@@ -382,9 +385,12 @@ impl SharingQuery {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
         let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-        let rows = crate::image_generation::shared::pending_for(&mut conn, user.user_id)
+        let mut rows = crate::image_generation::shared::pending_for(&mut conn, user.user_id)
             .await
             .map_err(db)?;
+        if let Some(granted) = assistant_worlds(ctx, &mut conn).await? {
+            rows.retain(|row| granted.contains(&row.world_id));
+        }
         Ok(rows
             .into_iter()
             .map(|p| PendingSharedRequest {
@@ -408,6 +414,24 @@ impl SharingQuery {
             })
             .collect())
     }
+}
+
+/// Through an assistant, the worlds its connection was granted; `None` in
+/// the app. `myConnectionShares` and `pendingSharedRequests` name no world,
+/// so reach has nothing to check: each keeps to these itself, or an
+/// assistant granted one world would read another's shares, members and
+/// descriptions (spec 107 T021, spec 124).
+async fn assistant_worlds(
+    ctx: &Context<'_>,
+    conn: &mut sqlx::PgConnection,
+) -> GraphQLResult<Option<std::collections::BTreeSet<Uuid>>> {
+    let Some(call) = ctx.data_opt::<crate::mcp::grant::McpCall>() else {
+        return Ok(None);
+    };
+    let worlds = crate::graphql::assistants::connection_worlds(conn, call.connection_id)
+        .await
+        .map_err(db)?;
+    Ok(Some(worlds.into_iter().map(|w| w.world_id).collect()))
 }
 
 /// A world's sharing, as `user` (a member) sees it.
