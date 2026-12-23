@@ -1,0 +1,8 @@
+# T030 green (one combined run, T030's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::body_limit_tests::a_chunked_body_without_a_length_is_refused_too ... ok
+test resilience::body_limit_tests::an_ordinary_route_refuses_two_mib ... ok
+test resilience::body_limit_tests::graphql_json_over_one_mib_is_refused_on_both_endpoints ... ok
+test resilience::body_limit_tests::an_upload_route_takes_forty_mib ... ok
+test resilience::body_limit_tests::graphql_multipart_takes_uploads_up_to_fifty_mib_and_eight_files ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

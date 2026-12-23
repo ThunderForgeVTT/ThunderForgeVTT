@@ -1,0 +1,24 @@
+$ CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 cargo test -p thunderforge-discord-companion
+# T069 red: the tests name exit_code, RelayEnd, Probe and health_router, none written yet
+error[E0405]: cannot find trait `Probe` in this scope
+   --> apps/thunderforge-discord/src/main.rs:274:10
+error[E0425]: cannot find type `StatusCode` in this scope
+   --> apps/thunderforge-discord/src/main.rs:284:57
+error[E0433]: cannot find type `RelayEnd` in this scope
+   --> apps/thunderforge-discord/src/main.rs:248:30
+error[E0433]: cannot find type `RelayEnd` in this scope
+   --> apps/thunderforge-discord/src/main.rs:249:30
+error[E0433]: cannot find type `StatusCode` in this scope
+   --> apps/thunderforge-discord/src/main.rs:306:17
+error[E0433]: cannot find type `StatusCode` in this scope
+   --> apps/thunderforge-discord/src/main.rs:313:17
+error[E0433]: cannot find type `StatusCode` in this scope
+   --> apps/thunderforge-discord/src/main.rs:320:17
+error[E0425]: cannot find function `exit_code` in this scope
+   --> apps/thunderforge-discord/src/main.rs:248:20
+error[E0425]: cannot find function `exit_code` in this scope
+   --> apps/thunderforge-discord/src/main.rs:249:20
+error[E0425]: cannot find function `health_router` in this scope
+   --> apps/thunderforge-discord/src/main.rs:286:24
+error: could not compile `thunderforge-discord-companion` (bin "thunderforge-discord" test) due to 10 previous errors
+exit status 101 (compile failure: red)

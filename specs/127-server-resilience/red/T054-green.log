@@ -1,0 +1,11 @@
+# T054 green (one combined run, T054's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::supervisor_tests::a_loop_restarting_inside_its_backoff_passes_liveness_until_the_window ... ok
+test resilience::supervisor_tests::a_finite_job_that_is_done_never_fails_liveness ... ok
+test resilience::supervisor_tests::a_loop_without_a_heartbeat_past_its_stall_window_fails_liveness ... ok
+test resilience::supervisor_tests::after_shutdown_nothing_restarts ... ok
+test resilience::supervisor_tests::every_loop_has_a_label ... ok
+test resilience::supervisor_tests::the_backoff_is_capped_at_a_minute ... ok
+test resilience::supervisor_tests::a_loop_that_ends_is_restarted_with_backoff_and_logged_once ... ok
+test resilience::supervisor_tests::a_pass_that_panics_is_counted_and_the_next_runs_on_time ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

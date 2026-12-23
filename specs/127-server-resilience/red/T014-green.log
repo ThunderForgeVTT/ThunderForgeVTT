@@ -1,0 +1,17 @@
+✔ an abort release profile fails, naming the key (1.189109ms)
+✔ double-quoted abort fails too (0.266674ms)
+✔ unwind passes (0.540768ms)
+✔ no panic key passes (unwind is the default) (0.244034ms)
+✔ another profile's abort is not the release profile's (0.239294ms)
+✔ Dockerfile naming panic-probe fails (0.318116ms)
+✔ Makefile naming panic-probe fails (0.271314ms)
+✔ scripts/ci.sh naming panic-probe fails (0.253025ms)
+✔ those files without the feature pass (0.367246ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 51.865293

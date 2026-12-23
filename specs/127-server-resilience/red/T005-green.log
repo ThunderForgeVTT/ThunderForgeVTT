@@ -1,0 +1,8 @@
+# T005 green (one combined run, T005's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::refusal_tests::a_graphql_budget_rendered_over_http_is_a_graphql_error ... ok
+test resilience::refusal_tests::graphql_refusals_carry_the_code_budget_and_limit ... ok
+test resilience::refusal_tests::http_refusals_render_their_status_retry_after_and_body ... ok
+test resilience::refusal_tests::the_reasons_are_exactly_the_contracts_fixed_list ... ok
+test resilience::refusal_tests::rendering_a_refusal_counts_it_by_reason ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

@@ -1,0 +1,5 @@
+# T031 red: run against a snapshot of this tree with the implementation stubbed (budgets extension a no-op, body caps off, session budgets unset, poison expects back), so the tests are the real ones. Source: one combined run, lines for T031's tests below, failure output follows.
+$ cargo test -p thunderforge-server --lib -- <spec 127 modules>
+test graphql::websocket_tests::an_oversized_frame_closes_only_its_own_socket_with_1009 ... FAILED
+test graphql::websocket_tests::the_sixty_fifth_subscription_is_refused_and_the_socket_stays_open ... FAILED
+---- failures ----

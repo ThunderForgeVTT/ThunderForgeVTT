@@ -1,0 +1,24 @@
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: play_field:: peer_signaling::registry graphql::websocket_tests"
+# red: compile failure against the not-yet-written API (expected)
+error[E0432]: unresolved imports `super::panic::Surface`, `super::panic::install_hook`, `super::panic::panic_count`
+  --> crates/thunderforge-server/src/resilience/router_tests.rs:11:20
+11 | use super::panic::{Surface, install_hook, panic_count};
+error[E0425]: cannot find function `layers` in module `super`
+  --> crates/thunderforge-server/src/resilience/router_tests.rs:36:22
+36 |     let app = super::layers(
+error[E0425]: cannot find function `layers` in module `super`
+  --> crates/thunderforge-server/src/resilience/router_tests.rs:76:22
+76 |     let app = super::layers(
+error[E0425]: cannot find function `graphql_layer` in module `super`
+  --> crates/thunderforge-server/src/resilience/router_tests.rs:79:33
+79 |             .route_layer(super::graphql_layer())
+error[E0425]: cannot find function `mcp_layer` in module `super`
+   --> crates/thunderforge-server/src/resilience/router_tests.rs:101:68
+101 |     let mcp = Router::new().route("/mcp", post(boom)).layer(super::mcp_layer());
+error[E0425]: cannot find function `layers` in module `super`
+   --> crates/thunderforge-server/src/resilience/router_tests.rs:102:22
+102 |     let app = super::layers(Router::new().route("/ok", get(slow_ok)).merge(mcp));
+  --> crates/thunderforge-server/src/resilience/test_schema.rs:28:1
+error: could not compile `thunderforge-server` (lib test) due to 11 previous errors; 1 warning emitted
+make: *** [Makefile:391: test-rust] Error 101
+exit 2

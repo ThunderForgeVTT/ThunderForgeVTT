@@ -1,0 +1,4 @@
+# T047-fragments green (one combined run, T047-fragments's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test telemetry::graphql_extension::tests::fragments_spreading_the_next_twice_are_walked_in_linear_time ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

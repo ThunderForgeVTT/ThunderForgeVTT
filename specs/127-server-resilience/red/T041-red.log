@@ -1,0 +1,37 @@
+# T041 red, 2026-12-22T21:25:30Z, base b2010e75 + T041 tests, before T046
+# make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- storage::transcode_limits_tests"
+gc: freed 1039 MiB in target/debug/build
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 29s
+     Running unittests src/lib.rs (target/debug/build/thunderforge-server/4e5d7599a7ea8a15/out/thunderforge_server-4e5d7599a7ea8a15)
+
+running 3 tests
+test storage::transcode_limits_tests::a_tiny_png_claiming_ten_gigapixels_is_refused_before_decoding ... FAILED
+test storage::transcode_limits_tests::a_side_over_16384_px_is_refused_by_dimension ... FAILED
+test storage::transcode_limits_tests::the_largest_example_map_is_accepted ... ok
+
+failures:
+
+---- storage::transcode_limits_tests::a_tiny_png_claiming_ten_gigapixels_is_refused_before_decoding stdout ----
+
+thread 'storage::transcode_limits_tests::a_tiny_png_claiming_ten_gigapixels_is_refused_before_decoding' (1398365) panicked at crates/thunderforge-server/src/storage/transcode_limits_tests.rs:82:9:
+assertion `left == right` failed: canvas decode
+  left: Err("failed to decode image: Memory limit exceeded")
+ right: Err("This image is too large to process (max 16384 px per side, 256 MiB decoded).")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- storage::transcode_limits_tests::a_side_over_16384_px_is_refused_by_dimension stdout ----
+
+thread 'storage::transcode_limits_tests::a_side_over_16384_px_is_refused_by_dimension' (1398364) panicked at crates/thunderforge-server/src/storage/transcode_limits_tests.rs:82:9:
+assertion `left == right` failed: canvas decode
+  left: Ok(())
+ right: Err("This image is too large to process (max 16384 px per side, 256 MiB decoded).")
+
+
+failures:
+    storage::transcode_limits_tests::a_side_over_16384_px_is_refused_by_dimension
+    storage::transcode_limits_tests::a_tiny_png_claiming_ten_gigapixels_is_refused_before_decoding
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 2981 filtered out; finished in 7.20s
+
+error: test failed, to rerun pass `-p thunderforge-server --lib`
+make: *** [Makefile:391: test-rust] Error 101

@@ -1,0 +1,8 @@
+# T030 red: run against a snapshot of this tree with the implementation stubbed (budgets extension a no-op, body caps off, session budgets unset, poison expects back), so the tests are the real ones. Source: one combined run, lines for T030's tests below, failure output follows.
+$ cargo test -p thunderforge-server --lib -- <spec 127 modules>
+test resilience::body_limit_tests::an_ordinary_route_refuses_two_mib ... FAILED
+test resilience::body_limit_tests::a_chunked_body_without_a_length_is_refused_too ... FAILED
+test resilience::body_limit_tests::graphql_json_over_one_mib_is_refused_on_both_endpoints ... FAILED
+test resilience::body_limit_tests::an_upload_route_takes_forty_mib ... ok
+test resilience::body_limit_tests::graphql_multipart_takes_uploads_up_to_fifty_mib_and_eight_files ... FAILED
+---- failures ----

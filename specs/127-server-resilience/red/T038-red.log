@@ -1,0 +1,50 @@
+# T038 red: cargo test -p thunderforge-pdf --lib, one test per run under timeout 30
+# API stubs only (TooDeeplyNested, MAX_NESTING, nesting_exceeds -> false); no behaviour.
+# The two passing tests are no-false-refusal guards, green by construction.
+
+=== nesting_tests::ten_thousand_nested_arrays_are_refused_before_parsing_and_fast
+thread 'nesting_tests::ten_thousand_nested_arrays_are_refused_before_parsing_and_fast' (114995) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101
+=== nesting_tests::ten_thousand_nested_dictionaries_are_refused
+thread 'nesting_tests::ten_thousand_nested_dictionaries_are_refused' (115175) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101
+=== nesting_tests::the_cap_is_sixty_four_levels_counting_the_catalog
+thread 'nesting_tests::the_cap_is_sixty_four_levels_counting_the_catalog' (115202) panicked at crates/thunderforge-pdf/src/nesting_tests.rs:102:5:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.00s
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101
+=== nesting_tests::brackets_in_strings_comments_and_stream_bodies_do_not_count
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.00s
+exit: 0
+=== nesting_tests::every_real_sheet_fixture_passes_the_scan
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 106 filtered out; finished in 0.49s
+exit: 0
+=== nesting_tests::a_form_value_that_refers_to_itself_terminates
+thread 'nesting_tests::a_form_value_that_refers_to_itself_terminates' (115400) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101
+=== nesting_tests::a_form_value_chained_through_ten_thousand_references_is_bounded
+thread 'nesting_tests::a_form_value_chained_through_ten_thousand_references_is_bounded' (115554) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101
+=== nesting_tests::form_text_of_caps_its_depth
+thread 'nesting_tests::form_text_of_caps_its_depth' (115600) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101
+=== nesting_tests::a_content_operand_nested_ten_thousand_deep_is_bounded
+thread 'nesting_tests::a_content_operand_nested_ten_thousand_deep_is_bounded' (115775) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101
+=== nesting_tests::a_page_whose_content_nests_ten_thousand_arrays_reads_as_nothing
+thread 'nesting_tests::a_page_whose_content_nests_ten_thousand_arrays_reads_as_nothing' (116031) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-pdf --lib`
+exit: 101

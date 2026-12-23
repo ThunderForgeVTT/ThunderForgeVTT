@@ -1,0 +1,9 @@
+$ rustc --print cfg --target wasm32-unknown-unknown | grep panic
+panic="abort"
+$ rustc --print cfg (host) | grep panic
+panic="unwind"
+$ cargo check --release -v --target wasm32-unknown-unknown -p thunderforge-engine  (exit 0)
+rustc invocations passing -C panic=unwind: 0
+rustc invocations passing -C panic=abort:  0
+the engine crate's own rustc line, panic flags only:
+(none: cargo passes no -C panic flag for the engine, so wasm32-unknown-unknown's default, abort, applies; the release profile's unwind does not reach it)

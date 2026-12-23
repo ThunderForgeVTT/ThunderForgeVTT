@@ -1650,7 +1650,9 @@ by our endpoint, from the same crate:
 
 - **Errors**: the error's type and its message and stack, with emails,
   tokens and other personal details removed by the same rules as feedback
-  reports (`config/feedback-redaction.json`), and cut to a fixed length.
+  reports (`config/feedback-redaction.json`), and cut to a fixed length A
+  panic the server contained is an error like any other: its message is
+  passed through the same rules, with the file and line it happened at.
 - **Timings**: how long requests, GraphQL operations, database waits,
   page loads and the board's engine take; frame rates.
 - **Counts**: requests, GraphQL operations by their field name, world
@@ -1678,10 +1680,17 @@ by our endpoint, from the same crate:
   unregistered; never a Discord id, name, server, channel, world or message),
   saving throws called and rolled (by outcome, such as success, failure,
   automatic failure or awaiting a modifier), damage and condition offers (by
-  kind and whether they were made, taken, declined or applied), and how much
-  of a world's rules the engine runs (the share of its spells, monster
+  kind and whether they were made, taken, declined or applied), how much of
+  a world's rules the engine runs (the share of its spells, monster
   abilities, items and conditions that run, run partly or need a ruling;
-  never an entry's name, its text, the world or a roll).
+  never an entry's name, its text, the world or a roll), and the server's
+  own resilience: panics it contained, by where they were contained (a
+  request, a GraphQL operation, a socket, an assistant's call, a background
+  loop, off-thread work, or elsewhere); requests it refused, by a fixed
+  reason (too large, too busy, too slow, the database unavailable, or the
+  query budget it exceeded, such as depth or aliases); and background loops
+  restarted, by the loop's fixed name; never a message, path, query or
+  input.
 - **Versions and coarse environment**: the ThunderForge version, the
   operating system family and CPU architecture, the browser family and
   major version, a mobile flag, and bucketed screen width, memory and core

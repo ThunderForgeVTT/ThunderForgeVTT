@@ -1,0 +1,24 @@
+✔ fixture simple: depth, fields, aliases and literal nesting (1.475149ms)
+✔ fixture aliases: depth, fields, aliases and literal nesting (0.211703ms)
+✔ fixture fragment_spread_three_times: depth, fields, aliases and literal nesting (0.333595ms)
+✔ fixture nested_fragments: depth, fields, aliases and literal nesting (0.160232ms)
+✔ fixture inline_fragments: depth, fields, aliases and literal nesting (0.294164ms)
+✔ fixture deep_literal: depth, fields, aliases and literal nesting (0.294464ms)
+✔ fixture brackets_in_string: depth, fields, aliases and literal nesting (0.151632ms)
+✔ fixture block_string_and_comment: depth, fields, aliases and literal nesting (0.287924ms)
+✔ fixture escaped_quote: depth, fields, aliases and literal nesting (0.238353ms)
+✔ fixture introspection_shape: depth, fields, aliases and literal nesting (0.181402ms)
+✔ fixture typename: depth, fields, aliases and literal nesting (0.096501ms)
+✔ the budgets file has both endpoints with every budget (0.130292ms)
+✔ a fragment spread many times counts each time, in linear time (1.764013ms)
+✔ fragments spreading fragments do not blow up the walk (0.366054ms)
+✔ a fragment cycle terminates (0.485046ms)
+✔ over budget names every budget it exceeds (0.592648ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 88.875551

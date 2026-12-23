@@ -1,0 +1,8 @@
+# T048 red: cargo check --tests on a snapshot of this tree with the tests registered and the API they call not yet written (a compile failure against a missing API, which tasks.md accepts as red).
+$ cargo check -p thunderforge-server --tests --message-format short
+crates/thunderforge-server/src/resilience/blocking_load_tests.rs:67:36: error[E0425]: cannot find function `hash_password_off_thread` in module `crate::auth::sessions`: not found in `crate::auth::sessions`
+crates/thunderforge-server/src/resilience/load_tests.rs:115:21: error[E0599]: no associated function or constant named `from_lookup` found for struct `resilience::Limits` in the current scope: associated function or constant not found in `resilience::Limits`
+crates/thunderforge-server/src/resilience/load_tests.rs:19:9: error[E0560]: struct `resilience::Limits` has no field named `request_timeout`: `resilience::Limits` does not have this field
+crates/thunderforge-server/src/resilience/load_tests.rs:20:9: error[E0560]: struct `resilience::Limits` has no field named `upload_timeout`: `resilience::Limits` does not have this field
+crates/thunderforge-server/src/resilience/load_tests.rs:21:9: error[E0560]: struct `resilience::Limits` has no field named `max_in_flight`: `resilience::Limits` does not have this field
+(exit 101)

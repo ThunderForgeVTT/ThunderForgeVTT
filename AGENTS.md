@@ -157,35 +157,48 @@ let app = Router::new()
         ServiceBuilder::new()
             .layer(TraceLayer::new_for_http())
             .layer(CorsLayer::permissive())
-            .layer(TimeoutLayer::new(Duration::from_secs(30)))
-            .layer(LoadSheddingMiddleware::new(MAX_QUEUE_DEPTH))
             .into_inner(),
     );
 ```
 
-#### Load Shedding Middleware
+Time budgets, load shedding and body caps are not added this way: they are
+per route class, below.
 
-Axum does not play nicely with backpressure. If GraphQL mutations pile up, requests will exhaust memory and crash:
+#### Load Shedding and Budgets (spec 127, installed)
 
-```rust
-pub struct LoadSheddingMiddleware {
-    max_queue_depth: usize,
-    current_depth: Arc<AtomicUsize>,
-}
+`thunderforge_server::resilience` holds all of it; `main.rs` only composes
+it. The API routes are grouped into classes by `resilience::assemble`, each
+class under its own caps, side by side and never nested (a 1 MiB layer
+outside a 50 MiB one would cap uploads at 1 MiB):
 
-#[async_trait]
-impl Middleware<BoxFuture<'static, Response>> for LoadSheddingMiddleware {
-    async fn process(&self, req: Request) -> Result<Response, Error> {
-        let depth = self.current_depth.load(Ordering::Acquire);
-        if depth > self.max_queue_depth {
-            // Drop request immediately instead of queuing
-            return Err(StatusCode::SERVICE_UNAVAILABLE.into());
-        }
-        // Process request normally
-        Ok(next.run(req).await)
-    }
-}
-```
+| Class | Routes | Body | Time | In flight |
+|-------|--------|------|------|-----------|
+| probe | `/api/healthz`, `/api/readyz` | none | none | never shed |
+| ordinary | everything else | 1 MiB | 30 s | shared limit |
+| upload | `/graphql`, map import, asset routes, sheet files, upload tickets, the image worker | 50 MiB | 300 s | shared limit |
+| long-lived | `/api/ws`, `/mcp` | 1 MiB | none (the socket idle timeout governs) | shared limit |
+
+- **In flight**: one `GlobalConcurrencyLimitLayer` (256,
+  `THUNDERFORGE_MAX_IN_FLIGHT`) shared by the classes, behind
+  `LoadShedLayer`: a request over it is answered 503 `{"error":"busy"}`
+  with `Retry-After: 1` at once, never queued.
+- **GraphQL**: `resilience::graphql_request` reads the body (JSON at 1 MiB
+  even inside the upload class, multipart at 50 MiB and 8 files), and the
+  `Budgets` extension refuses over-deep, over-wide, alias-heavy and
+  deeply nested literal queries before they execute, per endpoint
+  (`config/graphql-budgets.json`, shared with
+  `scripts/check-graphql-contract.mjs`).
+- **Sockets**: messages over 1 MiB close that socket with 1009; 64
+  subscriptions per socket.
+- **CPU-heavy work**: image decodes and Argon2 run through
+  `resilience::blocking` (off the async workers, behind semaphores).
+- **Panics**: contained per request, socket and loop pass (`panic =
+  "unwind"` in the release profile); background loops run under
+  `resilience::supervisor`, whose heartbeats feed `/api/healthz`.
+
+Every refusal has a fixed reason and shape
+(`specs/127-server-resilience/contracts/refusals.md`) and is counted as
+`thunderforge.refusals{reason}`.
 
 **Key Rule**: Drop overloaded requests fast, don't queue them. Better a client sees a 503 and retries than the entire server becomes unresponsive.
 
@@ -517,7 +530,7 @@ Locally, build for iteration speed, not for size:
 - [ ] Shared core models (no sqlx/network deps) in `crates/thunderforge-core/src/models/`
 - [ ] Adapter layer (database row ↔ Core conversion) in `crates/thunderforge-server/src/adapters.rs`
 - [ ] PostgreSQL pub/sub backplane in `crates/thunderforge-server/src/pubsub/`
-- [ ] Axum load shedding middleware in `crates/thunderforge-server/src/middleware/`
+- [x] Axum load shedding, time and body budgets in `crates/thunderforge-server/src/resilience/` (spec 127)
 - [ ] GraphQL mutations for all game actions
 - [ ] GraphQL subscriptions for real-time sync
 - [ ] Bevy GraphQL client abstraction
@@ -551,7 +564,7 @@ send_backlog_to_client(backlog).await?;
 
 **Solution**:
 
-1. Check load shedding middleware is active
+1. Check `/api/healthz` and the `thunderforge.refusals{reason="busy"}` count (load shedding, spec 127)
 2. Verify single LISTEN connection (not one per client)
 3. Profile sqlx queries for missing indexes (`EXPLAIN ANALYZE` the query text)
 4. Add query tracing to identify bottlenecks

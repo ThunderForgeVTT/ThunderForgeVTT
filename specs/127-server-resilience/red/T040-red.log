@@ -1,0 +1,41 @@
+# T040 red, 2026-12-22T21:28:45Z, base b2010e75 + T040 tests, before T045
+# test binary from the T041-red build (same tree), run as make test-rust does: RUST_MIN_STACK=16777216 <bin> markdown::nesting_tests
+# (two make test-rust attempts were killed by the shared memory watchdog while compiling; see note)
+
+running 6 tests
+test markdown::nesting_tests::thirty_two_levels_are_kept ... ok
+test markdown::nesting_tests::fifty_thousand_nested_list_items_are_flattened ... FAILED
+test markdown::nesting_tests::a_document_at_the_budget_still_renders ... ok
+test markdown::nesting_tests::a_document_over_256_kib_is_refused ... FAILED
+test markdown::nesting_tests::a_hundred_thousand_open_brackets_render_in_time ... ok
+test markdown::nesting_tests::fifty_thousand_nested_block_quotes_are_flattened ... FAILED
+
+failures:
+
+---- markdown::nesting_tests::fifty_thousand_nested_list_items_are_flattened stdout ----
+
+thread 'markdown::nesting_tests::fifty_thousand_nested_list_items_are_flattened' (1443734) panicked at crates/thunderforge-server/src/markdown/nesting_tests.rs:85:5:
+lists past 32 are flattened, got 99
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- markdown::nesting_tests::a_document_over_256_kib_is_refused stdout ----
+
+thread 'markdown::nesting_tests::a_document_over_256_kib_is_refused' (1443729) panicked at crates/thunderforge-server/src/markdown/nesting_tests.rs:100:5:
+the reader is told why: <h1 id="h-big">Big<a href="#h-big" class="anchor" rel="noopener noreferrer"></a></h1>
+<p>A line of ordinary lore that goes on for a while.
+A line of ordinary lore that goes on for a while.
+A line of o
+
+---- markdown::nesting_tests::fifty_thousand_nested_block_quotes_are_flattened stdout ----
+
+thread 'markdown::nesting_tests::fifty_thousand_nested_block_quotes_are_flattened' (1443731) panicked at crates/thunderforge-server/src/markdown/nesting_tests.rs:33:19:
+quotes: not done within 2s (waited 2.000177261s)
+
+
+failures:
+    markdown::nesting_tests::a_document_over_256_kib_is_refused
+    markdown::nesting_tests::fifty_thousand_nested_block_quotes_are_flattened
+    markdown::nesting_tests::fifty_thousand_nested_list_items_are_flattened
+
+test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 2978 filtered out; finished in 2.00s
+

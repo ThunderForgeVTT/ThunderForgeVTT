@@ -1,0 +1,8 @@
+# T062 green (one combined run, T062's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::shutdown_tests::a_cancelled_token_is_seen_by_every_clone ... ok
+test resilience::shutdown_tests::a_database_that_answers_on_the_fourth_try_is_waited_for_with_backoff ... ok
+test resilience::shutdown_tests::a_database_that_never_answers_ends_the_wait_with_the_last_error ... ok
+test resilience::shutdown_tests::a_signal_during_the_wait_ends_it_at_once ... ok
+test resilience::shutdown_tests::the_window_reads_the_environment ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

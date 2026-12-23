@@ -1,0 +1,30 @@
+# T029 red: run against a snapshot of this tree with the implementation stubbed (budgets extension a no-op, body caps off, session budgets unset, poison expects back), so the tests are the real ones. Source: one combined run, lines for T029's tests below, failure output follows.
+$ cargo test -p thunderforge-server --lib -- <spec 127 modules>
+test resilience::budgets_tests::the_budgets_are_the_config_files ... ok
+test resilience::budgets_tests::the_shared_fixtures_count_the_same_here_as_in_the_js_check ... ok
+test resilience::budgets_tests::the_standard_introspection_query_passes_signed_in ... ok
+test resilience::budgets_tests::fragments_spreading_fragments_are_counted_in_linear_time ... FAILED
+test resilience::budgets_tests::a_request_without_a_budget_gets_the_anonymous_one ... FAILED
+test resilience::budgets_tests::depth_over_budget_is_refused_per_endpoint ... FAILED
+test resilience::budgets_tests::aliases_over_budget_are_refused_per_endpoint ... FAILED
+test resilience::budgets_tests::complexity_and_fields_count_fragments_at_every_spread ... FAILED
+---- failures ----
+# T029 red, the 5000-deep literal alone: without the pre-scan the parser recurses until the stack overflows and the process aborts.
+== pass 2: the deep literal alone
+30 |     Extension, ExtensionContext, ExtensionFactory, NextParseQuery, NextSubscribe,
+33 | use async_graphql::{Name, Response, ServerResult, Variables};
+34 | use futures_util::stream::BoxStream;
+117 | fn declared_length(headers: &axum::http::HeaderMap) -> Option<u64> {
+210 | fn first_over(budget: &Budget, m: &Measure) -> Option<Refusal> {
+237 | struct Slot(Arc<AtomicUsize>);
+256 | fn budget_of(ctx: &ExtensionContext<'_>) -> Budget {
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.21s
+     Running unittests src/lib.rs (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/target/debug/build/thunderforge-server/6ca0902aba49ad9f/out/thunderforge_server-6ca0902aba49ad9f)
+running 1 test
+thread '<unknown>' (1212498) has overflowed its stack
+fatal runtime error: stack overflow, aborting
+error: test failed, to rerun pass `-p thunderforge-server --lib`
+Caused by:
+  process didn't exit successfully: `/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/target/debug/build/thunderforge-server/6ca0902aba49ad9f/out/thunderforge_server-6ca0902aba49ad9f 'resilience::budgets_tests::a_literal_nested_5000_deep'` (signal: 6, SIGABRT: process abort signal)
+pass 2 exit 101
+exit 0

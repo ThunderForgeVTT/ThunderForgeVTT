@@ -1,0 +1,12 @@
+# T029 green (one combined run, T029's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::budgets_tests::a_literal_nested_5000_deep_is_refused_quickly_without_recursing ... ok
+test resilience::budgets_tests::a_request_without_a_budget_gets_the_anonymous_one ... ok
+test resilience::budgets_tests::depth_over_budget_is_refused_per_endpoint ... ok
+test resilience::budgets_tests::the_budgets_are_the_config_files ... ok
+test resilience::budgets_tests::fragments_spreading_fragments_are_counted_in_linear_time ... ok
+test resilience::budgets_tests::aliases_over_budget_are_refused_per_endpoint ... ok
+test resilience::budgets_tests::the_shared_fixtures_count_the_same_here_as_in_the_js_check ... ok
+test resilience::budgets_tests::the_standard_introspection_query_passes_signed_in ... ok
+test resilience::budgets_tests::complexity_and_fields_count_fragments_at_every_spread ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

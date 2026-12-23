@@ -1,0 +1,8 @@
+# T023 green (one combined run, T023's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test db::session_budget_tests::the_budgets_default_to_the_contract_and_read_the_environment ... ok
+test db::session_budget_tests::a_statement_over_budget_is_cancelled_and_the_pool_serves_the_next ... ok
+test db::session_budget_tests::waiting_on_a_held_row_lock_fails_after_the_lock_budget ... ok
+test db::session_budget_tests::a_transaction_left_idle_is_ended_and_its_lock_released ... ok
+test db::session_budget_tests::a_long_job_raises_its_own_statement_budget ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

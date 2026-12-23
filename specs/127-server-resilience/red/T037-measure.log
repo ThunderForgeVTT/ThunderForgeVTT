@@ -1,0 +1,4 @@
+574 operations across 965 files are valid against apps/thunderforge/schema.graphql.
+budgets, signed-in maxima: depth 5/16, complexity 127/1000, fields 127/1500, aliases 0/50, literal_nesting 5/32
+budgets, anonymous maxima (5 public operations): depth 3/8, complexity 17/200, fields 17/300, aliases 0/10, literal_nesting 3/16
+(1164 ms)

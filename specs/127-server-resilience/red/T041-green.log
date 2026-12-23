@@ -1,0 +1,20 @@
+# T041 green, 2026-12-22T21:44:41Z, after T046
+# make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- markdown:: storage::transcode graphql::lore_assistant_text"
+test storage::transcode::tests::lore_renditions_reject_oversized_upload_before_decoding ... ok
+test storage::transcode::tests::rejects_oversized_upload_before_decoding ... ok
+test storage::transcode::tests::transcodes_png_to_webp ... ok
+test storage::transcode::tests::lore_renditions_do_not_upscale_a_small_image ... ok
+test storage::transcode::texture_cap_tests::report_import_rendition_sizes ... ignored, reporting benchmark; run with --ignored --nocapture
+test storage::transcode_limits_tests::a_tiny_png_claiming_ten_gigapixels_is_refused_before_decoding ... ok
+test storage::transcode_limits_tests::a_side_over_16384_px_is_refused_by_dimension ... ok
+test storage::transcode::texture_cap_tests::a_very_tall_narrow_image_is_capped_on_its_long_axis ... ok
+test storage::transcode::texture_cap_tests::an_image_already_within_the_ceiling_is_untouched ... ok
+test storage::transcode::tests::lore_renditions_downscale_a_large_image_to_max_dimensions ... ok
+test storage::transcode::texture_cap_tests::a_background_under_the_cap_keeps_the_files_own_grid_untouched ... ok
+test storage::transcode::texture_cap_tests::a_capped_map_background_keeps_its_grid_in_step_with_its_pixels ... ok
+test storage::transcode::texture_cap_tests::an_oversized_background_is_capped_to_a_uploadable_texture ... ok
+test storage::transcode_limits_tests::the_largest_example_map_is_accepted ... ok
+test storage::transcode::texture_cap_tests::a_stored_background_is_the_same_number_of_cells_across_as_its_source ... ok
+test storage::transcode::texture_cap_tests::a_degenerate_pixels_per_grid_falls_back_rather_than_failing ... ok
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4m 37s
+test result: ok. 74 passed; 0 failed; 1 ignored; 0 measured; 2909 filtered out; finished in 16.54s

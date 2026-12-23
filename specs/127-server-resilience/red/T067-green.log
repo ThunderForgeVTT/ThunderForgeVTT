@@ -1,0 +1,15 @@
+# T067: the client already retried 1012 (no red for it). The red this task found is the 1011 case:
+# graphql-ws treats 1011 as fatal, so the server's panic close moved to 1013 (websocket.rs).
+$ pnpm exec vitest run src/engine/world/sync/__tests__/socketRestartRetry.test.ts --reporter=verbose
+
+ RUN  v4.1.11 /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/apps/web
+
+ ✓ src/engine/world/sync/__tests__/socketRestartRetry.test.ts > the web client after a server-initiated close > reconnects after 1012 (the server restarting) 8ms
+ ✓ src/engine/world/sync/__tests__/socketRestartRetry.test.ts > the web client after a server-initiated close > reconnects after 1013 (one socket's work panicked) 6ms
+ ✓ src/engine/world/sync/__tests__/socketRestartRetry.test.ts > the web client after a server-initiated close > would give up after 1011, which is why the server never sends it 5ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  12:24:32
+   Duration  198ms (transform 19ms, setup 0ms, import 65ms, tests 20ms, environment 0ms)
+

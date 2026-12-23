@@ -1,0 +1,7 @@
+# T063 red: cargo check --tests on a snapshot of this tree with the tests registered and the API they call not yet written (a compile failure against a missing API, which tasks.md accepts as red).
+$ cargo check -p thunderforge-server --tests --message-format short
+crates/thunderforge-server/src/graphql/websocket_tests.rs:102:55: error[E0433]: cannot find `ShutdownToken` in `shutdown`: could not find `ShutdownToken` in `shutdown`
+crates/thunderforge-server/src/graphql/websocket_tests.rs:108:44: error[E0425]: cannot find type `ShutdownToken` in module `crate::resilience::shutdown`: not found in `crate::resilience::shutdown`
+crates/thunderforge-server/src/graphql/websocket_tests.rs:117:31: error[E0061]: this function takes 6 arguments but 7 arguments were supplied
+crates/thunderforge-server/src/graphql/websocket_tests.rs:223:46: error[E0433]: cannot find `ShutdownToken` in `shutdown`: could not find `ShutdownToken` in `shutdown`
+(exit 101)

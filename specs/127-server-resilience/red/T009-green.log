@@ -1,0 +1,6 @@
+# T009 green (one combined run, T009's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::blocking_tests::run_with_stack_survives_recursion_that_overflows_a_blocking_thread ... ok
+test resilience::blocking_tests::the_semaphore_bounds_how_many_run_at_once ... ok
+test resilience::blocking_tests::a_panicking_job_is_an_error_counted_as_blocking ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

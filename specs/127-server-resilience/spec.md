@@ -48,6 +48,8 @@ Decided by the project owner (recorded as decisions, not open questions):
 
 ## Context
 
+Decision record: [ADR-128](../../docs/adrs/20261222-128-server_resilience.md).
+
 ### What the audit found
 
 Findings are grouped by what they do to a running instance. File references

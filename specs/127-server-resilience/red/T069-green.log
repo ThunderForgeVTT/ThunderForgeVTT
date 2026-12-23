@@ -1,0 +1,10 @@
+$ CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 cargo test -p thunderforge-discord-companion
+test tests::a_closed_gateway_exits_with_failure_and_a_stop_with_success ... ok
+test tests::telemetry_can_be_switched_off ... ok
+test tests::telemetry_is_on_by_default_and_goes_to_the_project ... ok
+test tests::telemetry_goes_where_the_operator_says ... ok
+test tests::the_resource_says_only_the_service ... ok
+test tests::the_health_port_is_8081_unless_told ... ok
+test tests::healthy_is_200_and_anything_down_is_503_with_the_same_shape ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+exit status 0

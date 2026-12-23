@@ -1,0 +1,8 @@
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: play_field:: peer_signaling::registry graphql::websocket_tests"
+# red: compile failure against the not-yet-written API (expected)
+error[E0432]: unresolved imports `super::refusal::Refusal`, `super::refusal::RefusalReason`, `super::refusal::refusal_count`
+  --> crates/thunderforge-server/src/resilience/refusal_tests.rs:7:22
+ 7 | use super::refusal::{Refusal, RefusalReason, refusal_count};
+error: could not compile `thunderforge-server` (lib test) due to 11 previous errors; 1 warning emitted
+make: *** [Makefile:391: test-rust] Error 101
+exit 2

@@ -1,0 +1,6 @@
+# T048 green (one combined run, T048's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::load_tests::the_defaults_are_the_contract ... ok
+test resilience::load_tests::the_fifth_request_in_flight_is_shed_and_probes_still_answer ... ok
+test resilience::load_tests::a_slow_ordinary_request_times_out_and_an_upload_does_not ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

@@ -1,0 +1,5 @@
+# T031 green (one combined run, T031's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test graphql::websocket_tests::the_sixty_fifth_subscription_is_refused_and_the_socket_stays_open ... ok
+test graphql::websocket_tests::an_oversized_frame_closes_only_its_own_socket_with_1009 ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

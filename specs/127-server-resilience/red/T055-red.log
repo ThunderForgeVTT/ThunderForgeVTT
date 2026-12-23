@@ -1,0 +1,5 @@
+# T055 red: cargo check --tests on a snapshot of this tree with the tests registered and the API they call not yet written (a compile failure against a missing API, which tasks.md accepts as red).
+$ cargo check -p thunderforge-server --tests --message-format short
+crates/thunderforge-server/src/resilience/probe_route_tests.rs:10:25: error[E0432]: unresolved imports `super::supervisor::LoopName`, `super::supervisor::Supervisor`: no `LoopName` in `resilience::supervisor`, no `Supervisor` in `resilience::supervisor`
+crates/thunderforge-server/src/resilience/probe_route_tests.rs:9:12: error[E0432]: unresolved import `super::probes`: could not find `probes` in `super`
+(exit 101)

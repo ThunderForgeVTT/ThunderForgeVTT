@@ -1,0 +1,21 @@
+# T038 green: cargo test -p thunderforge-pdf -p thunderforge-sheet-import (after T043), plus clippy -D warnings and cargo check -p thunderforge-server
+test nesting_tests::ten_thousand_nested_arrays_are_refused_before_parsing_and_fast ... ok
+test nesting_tests::a_page_whose_content_nests_ten_thousand_arrays_reads_as_nothing ... ok
+test nesting_tests::ten_thousand_nested_dictionaries_are_refused ... ok
+test nesting_tests::a_form_value_that_refers_to_itself_terminates ... ok
+test nesting_tests::brackets_in_strings_comments_and_stream_bodies_do_not_count ... ok
+test nesting_tests::the_cap_is_sixty_four_levels_counting_the_catalog ... ok
+test nesting_tests::a_content_operand_nested_ten_thousand_deep_is_bounded ... ok
+test nesting_tests::form_text_of_caps_its_depth ... ok
+test nesting_tests::a_form_value_chained_through_ten_thousand_references_is_bounded ... ok
+test nesting_tests::every_real_sheet_fixture_passes_the_scan ... ok
+test result: ok. 107 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test exit: 0
+clippy exit: 0
+check exit: 0

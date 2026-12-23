@@ -19,6 +19,15 @@ Environment overrides exist only where an operator could need them.
 The schema's own `limit_depth`/`limit_complexity` are set to the
 signed-in values as a backstop.
 
+**Measured (T037, 2026-12-22, `red/T037-measure.log`)**: the 574
+operations the web client ships, measured by
+`scripts/check-graphql-contract.mjs` with the server's counting rules.
+Signed-in maxima: depth 5, complexity and fields 127, aliases 0, literal
+nesting 5. The 5 operations sent to `/graphql/public`: depth 3,
+complexity and fields 17, aliases 0, literal nesting 3. Every one fits
+with room to spare, so no budget was raised. Every MCP tool's operation
+fits the signed-in set (T033, `mcp/budget_tests.rs`).
+
 ## Bodies and sockets
 
 | Budget | Value | Env |

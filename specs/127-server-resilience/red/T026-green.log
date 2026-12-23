@@ -1,0 +1,5 @@
+$ cargo clippy -p thunderforge-server -p thunderforge -p thunderforge-pg --all-targets --message-format short -- -D warnings
+# with auth/mod.rs denying clippy::expect_used and clippy::unwrap_used outside tests (T026)
+    Checking thunderforge-server v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-server)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 24s
+exit 0

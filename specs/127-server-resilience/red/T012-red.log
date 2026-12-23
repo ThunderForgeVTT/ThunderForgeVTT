@@ -1,0 +1,8 @@
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: play_field:: peer_signaling::registry graphql::websocket_tests"
+# red: compile failure against the not-yet-written API (expected)
+error[E0432]: unresolved imports `crate::resilience::panic::Surface`, `crate::resilience::panic::install_hook`, `crate::resilience::panic::panic_count`
+  --> crates/thunderforge-server/src/graphql/websocket_tests.rs:16:32
+16 | use crate::resilience::panic::{Surface, install_hook, panic_count};
+error: could not compile `thunderforge-server` (lib test) due to 11 previous errors; 1 warning emitted
+make: *** [Makefile:391: test-rust] Error 101
+exit 2

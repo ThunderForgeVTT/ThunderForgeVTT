@@ -1,0 +1,10 @@
+# T007 green (one combined run, T007's tests below)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: auth::pool_exhaustion_tests db::session_budget_tests telemetry::graphql_extension graphql::websocket_tests mcp::budget_tests play_field:: peer_signaling::registry discord::requests background::"
+test resilience::panic_tests::a_future_that_does_not_panic_passes_its_output_through ... ok
+test resilience::panic_tests::surfaces_have_their_fixed_labels ... ok
+test resilience::panic_tests::a_panic_inside_contained_is_an_error_logged_once_with_surface_and_location ... ok
+test resilience::panic_tests::a_panic_whose_payload_is_not_a_string_logs_a_fixed_message ... ok
+test resilience::panic_tests::the_hook_never_panics_on_a_payload_whose_display_panics ... ok
+test resilience::panic_tests::the_message_passes_through_redaction ... ok
+test resilience::panic_tests::with_no_wrapper_the_surface_is_other ... ok
+test result: ok. 99 passed; 0 failed; 0 ignored; 0 measured; 2943 filtered out; finished in 49.15s

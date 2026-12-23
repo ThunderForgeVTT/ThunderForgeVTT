@@ -865,6 +865,44 @@ in the tests.
 3. Declare `sheetImport` in `system.json`.
 4. Add `sheet-import-` e2e coverage; the `sheet-import` slice runs it.
 
+## Resilience
+
+Spec 127 ([ADR-128](./adrs/20261222-128-server_resilience.md)): one bad
+request costs that request, never the server. The code is
+`crates/thunderforge-server/src/resilience/`; the rules for working beside
+it:
+
+- **GraphQL budgets.** Depth, complexity, fields, aliases, literal nesting
+  and subscriptions per socket live in `config/graphql-budgets.json`, one
+  set for signed-in callers and one for the anonymous endpoint
+  (`specs/127-server-resilience/contracts/budgets.md`).
+  `scripts/check-graphql-contract.mjs` measures every operation the web
+  app sends against them, so an operation over budget fails `verify`. A
+  real operation that needs more raises the budget, with its measurement;
+  it is never refused.
+- **Route classes.** A new route goes in one of the classes in
+  `apps/thunderforge/src/main.rs` (`resilience::assemble`): ordinary
+  (1 MiB, 30 s), upload (50 MiB, 300 s), long-lived (sockets and MCP) or
+  probe. A route that takes files is an upload route; nothing else is.
+- **Background loops.** A loop that runs for the life of the process is
+  started through `resilience::supervisor` (`background::spawn_periodic`
+  for a timer, `Supervisor::spawn_loop` for a woken loop, `spawn_finite`
+  for a job that ends) with a new `LoopName` variant. A bare
+  `tokio::spawn` loop dies silently on a panic and `/api/healthz` never
+  hears of it.
+- **No `expect` on I/O in a request path.** A database error, a full pool
+  or an unreachable service is an answer (`db_unavailable`, 503), never a
+  panic. `auth/` denies `expect` and `unwrap` outside tests for this
+  reason. `expect` stays fine for an invariant the code itself
+  guarantees.
+- **CPU-heavy work** (image decodes, password hashing) goes through
+  `resilience::blocking`, never inline on an async worker.
+- **The proof.** The release profile unwinds (`panic = "unwind"`;
+  `scripts/check-panic-profile.mjs` keeps it so). The `panic-probe` Cargo
+  feature adds routes that panic on purpose and is never in a shipped
+  build; `pnpm resilience:probe` builds the `release-probe` profile with
+  it, attacks it on every surface, and checks the process lives.
+
 ## Feature flags
 
 A feature can be merged before it is switched on. A flag is how: a boolean

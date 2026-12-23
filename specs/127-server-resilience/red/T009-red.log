@@ -1,0 +1,11 @@
+$ make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- resilience:: play_field:: peer_signaling::registry graphql::websocket_tests"
+# red: compile failure against the not-yet-written API (expected)
+error[E0432]: unresolved imports `super::blocking::run`, `super::blocking::run_with_stack`
+  --> crates/thunderforge-server/src/resilience/blocking_tests.rs:10:23
+10 | use super::blocking::{run, run_with_stack};
+error[E0432]: unresolved imports `super::panic::Surface`, `super::panic::install_hook`, `super::panic::panic_count`
+  --> crates/thunderforge-server/src/resilience/blocking_tests.rs:11:20
+11 | use super::panic::{Surface, install_hook, panic_count};
+error: could not compile `thunderforge-server` (lib test) due to 11 previous errors; 1 warning emitted
+make: *** [Makefile:391: test-rust] Error 101
+exit 2

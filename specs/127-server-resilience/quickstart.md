@@ -26,7 +26,7 @@ cargo test -p thunderforge-discord                                    # US8
 ```
 
 Each test named in tasks.md was first run red and its log kept under
-`specs/127-server-resilience/logs/` (`<task>-red.log`), then green.
+`specs/127-server-resilience/red/` (`<task>-red.log`), then green.
 
 ## 2. The release-profile proof (US1)
 

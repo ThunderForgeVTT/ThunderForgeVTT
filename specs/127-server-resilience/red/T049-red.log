@@ -1,0 +1,4 @@
+# T049 red: cargo check --tests on a snapshot of this tree with the tests registered and the API they call not yet written (a compile failure against a missing API, which tasks.md accepts as red).
+$ cargo check -p thunderforge-server --tests --message-format short
+crates/thunderforge-server/src/resilience/blocking_load_tests.rs:67:36: error[E0425]: cannot find function `hash_password_off_thread` in module `crate::auth::sessions`: not found in `crate::auth::sessions`
+(exit 101)

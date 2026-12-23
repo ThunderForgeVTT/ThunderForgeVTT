@@ -1,0 +1,6 @@
+$ CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 cargo test -p thunderforge-discord --lib bounded
+test relay_tests::bounded::at_most_32_run_at_once_and_one_waiting_past_2s_is_told_busy ... ok
+test relay_tests::bounded::a_gateway_that_ends_is_gateway_closed ... ok
+test relay_tests::bounded::a_stop_is_stopped ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.21s
+exit status 0

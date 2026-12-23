@@ -274,6 +274,14 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
 - **Rationale**: startup parameters cost no round trip, unlike an
   `after_connect` `SET`. A task runs the server crate's test suite with the
   budgets on to surface any legitimate query over 30 s.
+- **As built (T027)**: `db::session_budgets::long_job` raises the
+  statement budget to 300 s inside account deletion
+  (`users/deletion_pg.rs`) and world deletion (now one transaction,
+  `graphql/mutations_worlds.rs`). The user export and the content-hash
+  backfill do not take it: neither runs inside a transaction (`SET LOCAL`
+  would not outlive its statement), and each is a series of short
+  statements, one per row or asset, each well inside 30 s; the export's
+  long part is assembling the archive in memory, not a query.
 
 ## R10. Supervision and probes
 

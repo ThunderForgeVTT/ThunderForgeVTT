@@ -1,0 +1,20 @@
+# T056 green: thunderforge-pg's tests (delivery.rs error log)
+$ make test-rust STACK=checkout ARGS="-p thunderforge-pg"
+test delivery::tests::a_minute_later_one_summary_line_carries_the_suppressed_count ... ok
+test pool::tests::a_tiny_pool_does_not_ask_to_keep_more_connections_warm_than_it_holds ... ok
+test pool::tests::a_zero_max_size_is_refused_rather_than_producing_a_dead_server ... ok
+test pool::tests::the_default_is_a_deliberate_number_not_the_librarys ... ok
+test pool::tests::the_default_leaves_room_for_more_than_one_instance ... ok
+test delivery::tests::a_wake_polls_before_the_timer_would ... ok
+test delivery::tests::the_cursor_ages_rows_by_the_sources_clock_not_the_hosts ... ok
+test delivery::tests::without_wakes_the_timer_still_delivers ... ok
+test delivery::tests::rows_are_published_once_each ... ok
+test delivery::tests::a_panicking_poll_does_not_stop_delivery ... ok
+test delivery::tests::polls_that_error_are_counted_and_retried ... ok
+test delivery::tests::a_burst_larger_than_one_batch_drains_over_successive_polls ... ok
+test delivery::tests::polls_advance_even_when_there_is_nothing_to_deliver ... ok
+test delivery::tests::a_hanging_poll_is_abandoned_and_the_loop_continues ... ok
+test delivery::tests::repeated_poll_errors_are_logged_once_and_all_counted ... ok
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.22s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+pg exit 0

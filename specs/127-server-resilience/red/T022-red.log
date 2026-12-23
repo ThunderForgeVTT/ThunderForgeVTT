@@ -1,0 +1,5 @@
+# T022 red: run against a snapshot of this tree with the implementation stubbed (budgets extension a no-op, body caps off, session budgets unset, poison expects back), so the tests are the real ones. Source: one combined run, lines for T022's tests below, failure output follows.
+$ cargo test -p thunderforge-server --lib -- <spec 127 modules>
+test auth::pool_exhaustion_tests::a_db_unavailable_answer_says_when_to_retry ... FAILED
+test auth::pool_exhaustion_tests::every_sign_in_path_answers_db_unavailable_while_the_pool_is_exhausted ... FAILED
+---- failures ----

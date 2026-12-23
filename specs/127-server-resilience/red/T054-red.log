@@ -1,0 +1,4 @@
+# T054 red: cargo check --tests on a snapshot of this tree with the tests registered and the API they call not yet written (a compile failure against a missing API, which tasks.md accepts as red).
+$ cargo check -p thunderforge-server --tests --message-format short
+crates/thunderforge-server/src/resilience/supervisor_tests.rs:10:25: error[E0432]: unresolved imports `super::supervisor::LoopName`, `super::supervisor::Supervisor`, `super::supervisor::restart_count`: no `LoopName` in `resilience::supervisor`, no `Supervisor` in `resilience::supervisor`, no `restart_count` in `resilience::supervisor`
+(exit 101)

@@ -1,0 +1,4 @@
+error[E0433]: cannot find type `ErrorLog` in this scope
+For more information about this error, try `rustc --explain E0433`.
+error: could not compile `thunderforge-pg` (lib test) due to 1 previous error
+exit 101

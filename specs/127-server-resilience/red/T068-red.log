@@ -1,0 +1,16 @@
+$ CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=4 cargo test -p thunderforge-discord --lib bounded
+# T068 red: the tests name an API relay.rs does not have yet
+error[E0432]: unresolved imports `crate::relay::BUSY`, `crate::relay::RelayEnd`
+   --> crates/thunderforge-discord/src/relay_tests.rs:510:24
+error[E0599]: no method named `bounded` found for struct `Arc<Relay<FakeGateway>>` in the current scope
+   --> crates/thunderforge-discord/src/relay_tests.rs:607:22
+error[E0599]: no method named `gateway_connected` found for struct `Arc<Relay<FakeGateway>>` in the current scope
+   --> crates/thunderforge-discord/src/relay_tests.rs:539:31
+error[E0599]: no method named `gateway_connected` found for struct `Arc<Relay<FakeGateway>>` in the current scope
+   --> crates/thunderforge-discord/src/relay_tests.rs:577:31
+error[E0609]: no field `interaction_permits` on type `RelayConfig`
+   --> crates/thunderforge-discord/src/relay_tests.rs:650:24
+error[E0609]: no field `permit_wait` on type `RelayConfig`
+   --> crates/thunderforge-discord/src/relay_tests.rs:651:24
+error: could not compile `thunderforge-discord` (lib test) due to 6 previous errors
+exit status 101 (compile failure: red)
