@@ -704,6 +704,19 @@ pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
         "setDiscordRoleLossChoice",
         "A world's Discord setting, not content: nothing to mark as AI-assisted.",
     ),
+    // Spec 125: ending a connection share and a world's sharing switch.
+    (
+        "stopConnectionShare",
+        "Ends the owner's share of their connection: a sharing setting, not content.",
+    ),
+    (
+        "stopWorldConnectionShare",
+        "A Game Master ends a share into their world: a sharing setting, not content.",
+    ),
+    (
+        "setWorldConnectionSharing",
+        "A world setting, not content: nothing to mark as AI-assisted.",
+    ),
 ];
 
 /// Spec 121 (G6): every `JSON` argument or input field of a tool, by dotted

@@ -1,0 +1,14 @@
+# Spec 125 follow-up: three sharing tools unclassified for the MCP write check (red, before the fix)
+# make test-rust STACK=checkout ARGS="-p thunderforge-server --lib -- graphql::mcp_surface_tests::tagged_arguments_are_ones_reach_can_check"
+test graphql::mcp_surface_tests::tagged_arguments_are_ones_reach_can_check ... FAILED
+thread 'graphql::mcp_surface_tests::tagged_arguments_are_ones_reach_can_check' (640717) panicked at crates/thunderforge-server/src/graphql/mcp_surface_tests.rs:234:5:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2987 filtered out; finished in 0.43s
+error: test failed, to rerun pass `-p thunderforge-server --lib`
+thread 'graphql::mcp_surface_tests::tagged_arguments_are_ones_reach_can_check' (640717) panicked at crates/thunderforge-server/src/graphql/mcp_surface_tests.rs:234:5:
+[
+    "stopConnectionShare: says neither what it writes nor returns an id",
+    "stopWorldConnectionShare: says neither what it writes nor returns an id",
+    "setWorldConnectionSharing: says neither what it writes nor returns an id",
+]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
