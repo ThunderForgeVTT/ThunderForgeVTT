@@ -309,6 +309,75 @@ test("the fifteen 5e conditions act at the table", async ({
   }
 });
 
-// Petrified's resistance to all damage acts on a damage offer once damage
-// traits land (US3).
-test.fixme("Petrified: resistance to all damage on a damage offer (US3)", () => {});
+// Petrified's resistance to all damage, on the offer a hit makes (US3): the
+// damage is untyped, so only the condition can have halved it.
+test("Petrified: resistance to all damage on a damage offer (US3)", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(4 * 60_000);
+  const table = await openTable({
+    browser,
+    gm: page,
+    testInfo,
+    system: "dnd5e",
+    players: [],
+    sceneName: "The Statue",
+  });
+  try {
+    const square = await gridSizeOf(table);
+    const hero = await placeCast(table, {
+      label: "Hero",
+      at: { x: 0, y: 0 },
+      tokenType: "npc",
+      sheet: {
+        scores: { ...SCORES, armor_class: 12 },
+        hitPoints: { current: 30, max: 30 },
+      },
+    });
+    const goblin = await placeCast(table, {
+      label: "Statue",
+      at: { x: square, y: 0 },
+      tokenType: "npc",
+      sheet: {
+        scores: { ...SCORES, armor_class: 13 },
+        hitPoints: { current: 30, max: 30 },
+      },
+    });
+    const sword = await grantAbility(table, hero.actorId, {
+      name: "Sure Sword",
+      classification: "feat",
+      effects: [
+        { effectType: "ATTACK_ROLL", formula: "1d20+100" },
+        { effectType: "DAMAGE", formula: "6" },
+      ],
+    });
+    await apply(table, goblin.actorId, "petrified");
+    await attack(table.gm, hero.tokenId, sword, goblin.tokenId);
+
+    const { pendingOffers } = await must<{
+      pendingOffers: {
+        amount: number;
+        rolledAmount: number | null;
+        parts: { reasons: string[] }[];
+        target: { tokenId: string | null };
+      }[];
+    }>(
+      table.gm,
+      `query ($worldId: UUID!) {
+        pendingOffers(worldId: $worldId) {
+          amount rolledAmount parts { reasons } target { tokenId }
+        }
+      }`,
+      { worldId: table.worldId },
+    );
+    const [offer] = pendingOffers.filter(
+      (o) => o.target.tokenId === goblin.tokenId,
+    );
+    expect(offer?.rolledAmount).toBe(6);
+    expect(offer?.amount).toBe(3);
+    expect(offer?.parts[0]?.reasons).toEqual(["resistant_all:petrified"]);
+  } finally {
+    await closeTable(table);
+  }
+});
