@@ -4,6 +4,14 @@ import {
   registerAndCreateWorld,
   uniqueSuffix,
 } from "./fixtures/helpers";
+import {
+  createToken,
+  createWorldAndPlay,
+  register,
+  tokenPosition,
+  waitForEngineReady,
+  waitForTokenTrafficToSettle,
+} from "./fixtures/offline";
 
 /**
  * specs/127-server-resilience (quickstart §4): hostile requests are refused
@@ -181,5 +189,54 @@ test.describe("spec 127: hostile requests are refused, the server stays up", () 
       {},
     );
     expect(ordinary.data?.__typename).toBeTruthy();
+  });
+  test("a second page keeps receiving a token move through the hostile requests", async ({
+    page,
+  }) => {
+    test.setTimeout(4 * 60_000);
+    await register(page, "resil");
+    await createWorldAndPlay(page, `E2E Resilience Sync ${uniqueSuffix()}`);
+    await waitForEngineReady(page);
+    const tokenId = await createToken(page);
+    await waitForTokenTrafficToSettle(page);
+
+    const second = await page.context().newPage();
+    await second.goto(page.url());
+    await waitForEngineReady(second);
+    await expect
+      .poll(() => tokenPosition(second, tokenId), { timeout: 20_000 })
+      .not.toBeNull();
+
+    // The hostile requests, from the first page, while the second watches.
+    const path = "/api/graphql";
+    await expectBudget(page, path, deepQuery(17), "depth", 16);
+    await expectBudget(page, path, aliasQuery(51), "aliases", 50);
+    await expectBudget(
+      page,
+      path,
+      deepLiteralQuery(5000),
+      "literal_nesting",
+      32,
+    );
+    await expectBodyRefused(page, path);
+
+    // A move after them still reaches the second page over its socket.
+    const before = await tokenPosition(second, tokenId);
+    const to = { x: (before?.x ?? 0) + 210, y: (before?.y ?? 0) + 140 };
+    await graphql(
+      page,
+      `
+        mutation ($tokenId: UUID!, $input: GraphQLUpdateTokenInput!) {
+          updateToken(tokenId: $tokenId, input: $input) {
+            tokenId
+          }
+        }
+      `,
+      { tokenId, input: to },
+    );
+    await expect
+      .poll(() => tokenPosition(second, tokenId), { timeout: 20_000 })
+      .toMatchObject(to);
+    await second.close();
   });
 });

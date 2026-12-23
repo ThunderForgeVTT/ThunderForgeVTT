@@ -249,6 +249,16 @@
     "measuredAt": "2026-09-22",
     "commit": "cc96588"
   },
+  "resilience": {
+    "wallSeconds": 779,
+    "specs": 5,
+    "passed": 17,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "measuredAt": "2026-12-22",
+    "commit": "8d0e1ebf-dirty"
+  },
   "scenes": {
     "wallSeconds": 258,
     "specs": 9,

@@ -1,0 +1,1424 @@
+
+> thunderforge-vtt@1.0.0 e2e:resilience /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734
+> pnpm run e2e:resilience:integration -- --record-durations
+
+
+> thunderforge-vtt@1.0.0 e2e:resilience:integration /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734
+> node ./scripts/e2e-parallel.mjs --shards=1 --slice=resilience -- --record-durations
+
+[e2e] e2e slice resilience: 5 specs (1 shard)
+[e2e] Load at start: 4.3 (5 min 8.74) on 32 CPUs, 16.5 GiB free.
+[e2e] Preparing 1 shard.
+[e2e] This run includes specs that measure the engine, so it is built release.
+[pdf] Building the WebAssembly PDF reader...
+[pdf] [INFO]: 🎯  Checking for the Wasm target...
+[pdf] [INFO]: 🌀  Compiling to Wasm...
+[pdf]    Compiling proc-macro2 v1.0.107
+[pdf]    Compiling serde_core v1.0.230
+[pdf]    Compiling memchr v2.8.3
+[pdf]    Compiling generic-array v0.14.9
+[pdf]    Compiling itoa v1.0.18
+[pdf]    Compiling serde_json v1.0.151
+[pdf]    Compiling zmij v1.0.23
+[pdf]    Compiling typenum v1.20.1
+[pdf]    Compiling quote v1.0.47
+[pdf]    Compiling cfg-if v1.0.4
+[pdf]    Compiling ref-cast v1.0.27
+[pdf]    Compiling syn v3.0.10
+[pdf]    Compiling syn v2.0.119
+[pdf]    Compiling rand_core v0.10.1
+[pdf]    Compiling block-buffer v0.10.4
+[pdf]    Compiling serde_derive_internals v0.30.0
+[pdf]    Compiling serde_derive v1.0.230
+[pdf]    Compiling thiserror-impl v2.0.21
+[pdf]    Compiling ref-cast-impl v1.0.27
+[pdf]    Compiling thiserror v2.0.21
+[pdf]    Compiling schemars_derive v1.2.2
+[pdf]    Compiling crypto-common v0.1.6
+[pdf]    Compiling dyn-clone v1.0.20
+[pdf]    Compiling simd-adler32 v0.3.10
+[pdf]    Compiling adler2 v2.0.1
+[pdf]    Compiling miniz_oxide v0.8.9
+[pdf]    Compiling ts-rs-macros v12.0.1
+[pdf]    Compiling wasm-bindgen-macro-support v0.2.127
+[pdf]    Compiling serde v1.0.230
+[pdf]    Compiling digest v0.10.7
+[pdf]    Compiling crc32fast v1.5.1
+[pdf]    Compiling inventory v0.3.24
+[pdf]    Compiling equivalent v1.0.2
+[pdf]    Compiling mbr-dice v0.6.1 (https://github.com/mbround18/mbround18-shared?tag=v0.6.1#48d769ea)
+[pdf]    Compiling schemars v1.2.2
+[pdf]    Compiling ts-rs v12.0.1
+[pdf]    Compiling hashbrown v0.17.1
+[pdf]    Compiling num-conv v0.2.2
+[pdf]    Compiling time-core v0.1.9
+[pdf]    Compiling minimal-lexical v0.2.1
+[pdf]    Compiling thunderforge-dice v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-dice)
+[pdf]    Compiling glam v0.33.12
+[pdf]    Compiling deranged v0.5.8
+[pdf]    Compiling unicode-ident v1.0.24
+[pdf]    Compiling powerfmt v0.2.0
+[pdf]    Compiling wasm-bindgen-shared v0.2.127
+[pdf]    Compiling thunderforge-rules v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-rules)
+[pdf]    Compiling time v0.3.55
+[pdf]    Compiling wasm-bindgen-macro v0.2.127
+[pdf]    Compiling nom v7.1.3
+[pdf]    Compiling indexmap v2.14.0
+[pdf]    Compiling flate2 v1.1.9
+[pdf]    Compiling md-5 v0.10.6
+[pdf]    Compiling encoding_rs v0.8.35
+[pdf]    Compiling weezl v0.1.12
+[pdf]    Compiling once_cell v1.21.4
+[pdf]    Compiling rangemap v1.8.0
+[pdf]    Compiling log v0.4.34
+[pdf]    Compiling lopdf v0.34.0
+[pdf]    Compiling thunderforge-canvas-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-canvas-core)
+[pdf]   | 
+[pdf]   | transparent 
+[pdf]   | 
+[pdf]    Compiling wasm-bindgen v0.2.127
+[pdf]    Compiling thunderforge-content v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-content)
+[pdf]    Compiling thunderforge-pdf v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-pdf)
+[pdf]     Finished `release` profile [optimized] target(s) in 24.40s
+[pdf] [INFO]: ⬇️  Installing wasm-bindgen...
+[pdf] [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[pdf] [INFO]: Optional fields missing from Cargo.toml: 'description', 'repository'. These are not necessary, but recommended
+[pdf] [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[pdf] [INFO]: ✨   Done in 25.47s
+[pdf] [INFO]: 📦   Your wasm pkg is ready to publish at ../../dist/pdf.
+[pdf] Build complete and pkg.sum updated.
+[sheet] Building the dnd5e sheet reader...
+[sheet] [INFO]: 🎯  Checking for the Wasm target...
+[sheet] [INFO]: 🌀  Compiling to Wasm...
+[sheet]    Compiling typenum v1.20.1
+[sheet]   | 
+[sheet]   | transparent 
+[sheet]   | 
+[sheet]    Compiling const-oid v0.10.2
+[sheet]    Compiling generic-array v0.14.9
+[sheet]    Compiling hybrid-array v0.4.14
+[sheet]    Compiling block-buffer v0.12.1
+[sheet]    Compiling crypto-common v0.2.2
+[sheet]    Compiling crypto-common v0.1.6
+[sheet]    Compiling block-buffer v0.10.4
+[sheet]    Compiling digest v0.10.7
+[sheet]    Compiling md-5 v0.10.6
+[sheet]    Compiling lopdf v0.34.0
+[sheet]    Compiling digest v0.11.3
+[sheet]    Compiling sha2 v0.11.0
+[sheet]    Compiling thunderforge-pdf v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-pdf)
+[sheet]    Compiling thunderforge-sheet-import v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-sheet-import)
+[sheet]    Compiling thunderforge-system-dnd5e-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/packs/systems/dnd5e/sheet)
+[sheet]     Finished `release` profile [optimized] target(s) in 19.57s
+[sheet] [INFO]: ⬇️  Installing wasm-bindgen...
+[sheet] [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[sheet] [INFO]: Optional fields missing from Cargo.toml: 'description', 'repository'. These are not necessary, but recommended
+[sheet] [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[sheet] [INFO]: ✨   Done in 24.71s
+[sheet] [INFO]: 📦   Your wasm pkg is ready to publish at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/dist/sheet-dnd5e.
+[sheet] The dnd5e sheet reader is built and pkg.sum updated.
+[sheet] Building the roll_for_shoes sheet reader...
+[sheet] [INFO]: 🎯  Checking for the Wasm target...
+[sheet] [INFO]: 🌀  Compiling to Wasm...
+[sheet]   | 
+[sheet]   | transparent 
+[sheet]   | 
+[sheet]    Compiling thunderforge-system-roll-for-shoes-sheet v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/packs/systems/roll_for_shoes/sheet)
+[sheet]     Finished `release` profile [optimized] target(s) in 4.90s
+[sheet] [INFO]: ⬇️  Installing wasm-bindgen...
+[sheet] [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[sheet] [INFO]: Optional fields missing from Cargo.toml: 'description', 'repository'. These are not necessary, but recommended
+[sheet] [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[sheet] [INFO]: ✨   Done in 8.23s
+[sheet] [INFO]: 📦   Your wasm pkg is ready to publish at /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/dist/sheet-roll_for_shoes.
+[sheet] The roll_for_shoes sheet reader is built and pkg.sum updated.
+[engine] No pkg directory found, building engine...
+[engine] Building WebAssembly engine (release)...
+[engine] [INFO]: 🎯  Checking for the Wasm target...
+[engine] [INFO]: 🌀  Compiling to Wasm...
+[engine]    Compiling once_cell v1.21.4
+[engine]    Compiling pin-project-lite v0.2.17
+[engine]    Compiling futures-core v0.3.34
+[engine]    Compiling bytemuck v1.25.2
+[engine]    Compiling serde v1.0.230
+[engine]    Compiling slab v0.4.12
+[engine]    Compiling wasm-bindgen v0.2.127
+[engine]    Compiling futures-task v0.3.34
+[engine]    Compiling libm v0.2.16
+[engine]    Compiling futures-util v0.3.34
+[engine]    Compiling thiserror v2.0.21
+[engine]    Compiling foldhash v0.2.0
+[engine]    Compiling bitflags v2.13.1
+[engine]    Compiling smallvec v1.15.2
+[engine]    Compiling num-traits v0.2.19
+[engine]    Compiling hashbrown v0.17.1
+[engine]    Compiling log v0.4.34
+[engine]    Compiling crossbeam-utils v0.8.22
+[engine]    Compiling rustc-hash v1.1.0
+[engine]    Compiling futures-io v0.3.34
+[engine]    Compiling js-sys v0.3.104
+[engine]    Compiling indexmap v2.14.0
+[engine]    Compiling raw-window-handle v0.6.2
+[engine]    Compiling fastrand v2.5.0
+[engine]    Compiling event-listener v5.4.2
+[engine]    Compiling parking v2.2.1
+[engine]    Compiling futures-lite v2.6.1
+[engine]    Compiling event-listener-strategy v0.5.4
+[engine]    Compiling concurrent-queue v2.5.0
+[engine]    Compiling typewit v1.15.2
+[engine]    Compiling naga-types v30.0.1
+[engine]    Compiling static_assertions v1.1.0
+[engine]    Compiling const_panic v0.2.17
+[engine]    Compiling uuid v1.26.0
+[engine]    Compiling rand v0.10.2
+[engine]    Compiling hashbrown v0.16.1
+[engine]    Compiling futures-channel v0.3.34
+[engine]    Compiling arrayvec v0.7.8
+[engine]    Compiling encase v0.12.1
+[engine]    Compiling derive_more v2.1.1
+[engine]    Compiling async-channel v2.5.0
+[engine]    Compiling approx v0.5.1
+[engine]    Compiling thread_local v1.1.10
+[engine]    Compiling spin v0.12.3
+[engine]    Compiling glam v0.33.12
+[engine]    Compiling typeid v1.0.3
+[engine]    Compiling smol_str v0.2.2
+[engine]    Compiling slotmap v1.1.1
+[engine]    Compiling disqualified v1.0.0
+[engine]    Compiling erased-serde v0.4.10
+[engine]    Compiling downcast-rs v2.0.2
+[engine]    Compiling bevy_ptr v0.20.0
+[engine]    Compiling async-task v4.7.1
+[engine]    Compiling atomic-waker v1.1.2
+[engine]    Compiling async-executor v1.14.0
+[engine]    Compiling crossbeam-queue v0.3.13
+[engine]    Compiling nonmax v0.5.5
+[engine]    Compiling fixedbitset v0.5.7
+[engine]    Compiling bumpalo v3.20.3
+[engine]    Compiling console_error_panic_hook v0.1.7
+[engine]    Compiling zerocopy v0.8.56
+[engine]    Compiling tracing-core v0.1.36
+[engine]    Compiling either v1.18.0
+[engine]    Compiling tracing v0.1.45
+[engine]    Compiling aho-corasick v1.1.5
+[engine]    Compiling regex-syntax v0.8.11
+[engine]    Compiling half v2.7.1
+[engine]    Compiling piper v0.2.5
+[engine]    Compiling crossbeam-channel v0.5.16
+[engine]    Compiling blocking v1.7.0
+[engine]    Compiling regex-automata v0.4.18
+[engine]    Compiling web-sys v0.3.104
+[engine]    Compiling wasm-bindgen-futures v0.4.77
+[engine]    Compiling web-time v1.1.0
+[engine]    Compiling bevy_platform v0.20.0
+[engine]    Compiling bevy_utils v0.20.0
+[engine]    Compiling web-task v1.1.3
+[engine]    Compiling bevy_tasks v0.20.0
+[engine]    Compiling zerofrom v0.1.8
+[engine]    Compiling async-lock v3.4.2
+[engine]    Compiling stable_deref_trait v1.2.1
+[engine]    Compiling simd-adler32 v0.3.10
+[engine]    Compiling constant_time_eq v0.4.2
+[engine]    Compiling const-fnv1a-hash v1.1.0
+[engine]    Compiling blake3 v1.8.7
+[engine]    Compiling yoke v0.8.3
+[engine]    Compiling async-fs v2.2.0
+[engine]    Compiling ron v0.12.2
+[engine]    Compiling stackfuture v0.3.1
+[engine]    Compiling async-broadcast v0.7.2
+[engine]    Compiling atomicow v1.2.0
+[engine]    Compiling miniz_oxide v0.8.9
+[engine]    Compiling zerovec v0.11.8
+[engine]    Compiling flate2 v1.1.9
+[engine]    Compiling fdeflate v0.3.7
+[engine]    Compiling itertools v0.14.0
+[engine]    Compiling byteorder-lite v0.1.0
+[engine]    Compiling pxfm v0.1.30
+[engine]    Compiling const_soft_float v0.1.4
+[engine]    Compiling unicode-width v0.2.2
+[engine]    Compiling quick-error v2.0.1
+[engine]    Compiling lazy_static v1.5.0
+[engine]    Compiling sharded-slab v0.1.7
+[engine]    Compiling image-webp v0.2.4
+[engine]    Compiling constgebra v0.1.4
+[engine]    Compiling png v0.18.1
+[engine]    Compiling moxcms v0.8.1
+[engine]    Compiling matchers v0.2.0
+[engine]    Compiling tracing-log v0.2.0
+[engine]    Compiling rand_distr v0.6.0
+[engine]    Compiling euclid v0.22.14
+[engine]    Compiling nu-ansi-term v0.50.3
+[engine]    Compiling writeable v0.6.4
+[engine]    Compiling tracing-subscriber v0.3.23
+[engine]    Compiling image v0.25.10
+[engine]    Compiling guillotiere v0.7.0
+[engine]    Compiling hexasphere v19.0.0
+[engine]    Compiling rectangle-pack v0.4.2
+[engine]    Compiling lexical-util v1.0.7
+[engine]    Compiling tracing-wasm v0.2.1
+[engine]    Compiling tinystr v0.8.4
+[engine]    Compiling litemap v0.8.3
+[engine]    Compiling potential_utf v0.1.6
+[engine]    Compiling zerotrie v0.2.5
+[engine]    Compiling icu_locale_core v2.3.0
+[engine]    Compiling icu_provider v2.3.1
+[engine]    Compiling lexical-parse-integer v1.0.6
+[engine]    Compiling lexical-write-integer v1.0.6
+[engine]    Compiling font-types v0.12.4
+[engine]    Compiling bit-vec v0.9.1
+[engine]    Compiling utf8_iter v1.0.4
+[engine]    Compiling icu_collections v2.3.0
+[engine]    Compiling bit-set v0.10.0
+[engine]    Compiling read-fonts v0.41.0
+[engine]    Compiling lexical-write-float v1.0.6
+[engine]    Compiling lexical-parse-float v1.0.6
+[engine]    Compiling wgpu-types v30.0.1
+[engine]    Compiling codespan-reporting v0.13.1
+[engine]    Compiling anstyle v1.0.14
+[engine]    Compiling scopeguard v1.2.0
+[engine]    Compiling lock_api v0.4.14
+[engine]    Compiling naga v30.0.1
+[engine]    Compiling bevy_reflect v0.20.0
+[engine]    Compiling lexical-core v1.0.6
+[engine]    Compiling parking_lot_core v0.9.12
+[engine]    Compiling itertools v0.15.0
+[engine]    Compiling utf8parse v0.2.2
+[engine]    Compiling winnow v1.0.4
+[engine]    Compiling toml_parser v1.1.4+spec-1.1.0
+[engine]    Compiling anstyle-parse v1.0.0
+[engine]    Compiling wgsl-types v0.6.0
+[engine]    Compiling bevy_ecs v0.20.0
+[engine]    Compiling bevy_math v0.20.0
+[engine]    Compiling bevy_curve v0.20.0
+[engine]    Compiling bevy_color v0.20.0
+[engine]    Compiling bevy_shape v0.20.0
+[engine]    Compiling wgpu-naga-bridge v30.0.1
+[engine]    Compiling logos v0.16.1
+[engine]    Compiling parking_lot v0.12.5
+[engine]    Compiling lexical v7.0.5
+[engine]    Compiling lalrpop-util v0.23.1
+[engine]    Compiling icu_properties_data v2.3.0
+[engine]    Compiling icu_locale_fallback_data v2.3.0
+[engine]    Compiling annotate-snippets v0.12.16
+[engine]    Compiling glow v0.17.0
+[engine]    Compiling serde_spanned v1.1.2
+[engine]    Compiling toml_datetime v1.1.2+spec-1.1.0
+[engine]    Compiling profiling v1.0.18
+[engine]    Compiling toml_writer v1.1.3+spec-1.1.0
+[engine]    Compiling is_terminal_polyfill v1.70.2
+[engine]    Compiling anstyle-query v1.1.5
+[engine]    Compiling colorchoice v1.0.5
+[engine]    Compiling anstream v1.0.0
+[engine]    Compiling toml v1.1.7+spec-1.1.0
+[engine]    Compiling bevy_app v0.20.0
+[engine]    Compiling wgpu-hal v30.0.1
+[engine]    Compiling bevy_time v0.20.0
+[engine]    Compiling bevy_diagnostic v0.20.0
+[engine]    Compiling bevy_asset v0.20.0
+[engine]    Compiling bevy_transform v0.20.0
+[engine]    Compiling bevy_input v0.20.0
+[engine]    Compiling bevy_image v0.20.0
+[engine]    Compiling bevy_mesh v0.20.0
+[engine]    Compiling bevy_window v0.20.0
+[engine]    Compiling bevy_log v0.20.0
+[engine]    Compiling wgsl-parse v0.6.0
+[engine]    Compiling icu_locale_fallback v2.3.0
+[engine]    Compiling bevy_camera v0.20.0
+[engine]    Compiling icu_properties v2.3.0
+[engine]    Compiling icu_segmenter_data v2.3.0
+[engine]    Compiling icu_normalizer_data v2.3.0
+[engine]    Compiling skrifa v0.44.0
+[engine]    Compiling parlance v0.1.0
+[engine]    Compiling wesl-core v0.1.0
+[engine]    Compiling linebender_resource_handle v0.1.1
+[engine]    Compiling memmap2 v0.9.11
+[engine]    Compiling glob v0.3.4
+[engine]    Compiling wesl v0.6.0
+[engine]    Compiling fontique v0.11.1
+[engine]    Compiling icu_normalizer v2.3.0
+[engine]    Compiling icu_segmenter v2.3.0
+[engine]    Compiling parley_data v0.11.1
+[engine]    Compiling wgpu-core-deps-wasm v30.0.1
+[engine]    Compiling harfrust v0.12.0
+[engine]    Compiling yazi v0.2.1
+[engine]    Compiling zeno v0.3.3
+[engine]    Compiling swash v0.2.10
+[engine]    Compiling parley v0.11.1
+[engine]    Compiling bevy_shader v0.20.0
+[engine]    Compiling wgpu-core v30.0.1
+[engine]    Compiling bevy_clipboard v0.20.0
+[engine]    Compiling sys-locale v0.3.2
+[engine]    Compiling bevy_text v0.20.0
+[engine]    Compiling wgpu v30.0.1
+[engine]    Compiling bevy_material v0.20.0
+[engine]    Compiling bevy_extract v0.20.0
+[engine]    Compiling offset-allocator v0.2.0
+[engine]    Compiling weak-table v0.4.0
+[engine]    Compiling accesskit v0.24.1
+[engine]    Compiling radsort v0.1.1
+[engine]    Compiling bevy_sprite v0.20.0
+[engine]    Compiling pin-project v1.1.13
+[engine]    Compiling bevy_render v0.20.0
+[engine]    Compiling bevy_light v0.20.0
+[engine]    Compiling serde_json v1.0.151
+[engine]    Compiling bevy_a11y v0.20.0
+[engine]    Compiling bevy_input_focus v0.20.0
+[engine]    Compiling cursor-icon v1.2.0
+[engine]    Compiling dpi v0.1.2
+[engine]    Compiling winit v0.30.13
+[engine]    Compiling bevy_core_pipeline v0.20.0
+[engine]    Compiling taffy v0.14.0
+[engine]    Compiling bevy_gizmos v0.20.0
+[engine]    Compiling bevy_sprite_render v0.20.0
+[engine]    Compiling bevy_ui v0.20.0
+[engine]    Compiling accesskit_winit v0.33.2
+[engine]    Compiling bevy_state v0.20.0
+[engine]    Compiling bevy_winit v0.20.0
+[engine]    Compiling thunderforge-cache-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-cache-core)
+[engine]    Compiling bevy_ui_render v0.20.0
+[engine]    Compiling bevy_gizmos_render v0.20.0
+[engine]    Compiling mbr-dice v0.6.1 (https://github.com/mbround18/mbround18-shared?tag=v0.6.1#48d769ea)
+[engine]    Compiling bytes v1.12.1
+[engine]    Compiling http v1.5.0
+[engine]    Compiling thunderforge-dice v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-dice)
+[engine]    Compiling bevy_internal v0.20.0
+[engine]    Compiling thunderforge-opfs v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-opfs)
+[engine]    Compiling ts-rs v12.0.1
+[engine]    Compiling gloo-utils v0.3.0
+[engine]    Compiling futures-sink v0.3.34
+[engine]    Compiling thunderforge-canvas-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-canvas-core)
+[engine]    Compiling gloo-net v0.7.0
+[engine]   | 
+[engine]   | transparent 
+[engine]   | 
+[engine]    Compiling thunderforge-cache-browser v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-cache-browser)
+[engine]    Compiling bevy v0.20.0
+[engine]    Compiling thunderforge-engine v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-engine)
+[engine]     Finished `release` profile [optimized] target(s) in 3m 42s
+[engine] [INFO]: ⬇️  Installing wasm-bindgen...
+[engine] [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[engine] [INFO]: Optional field missing from Cargo.toml: 'description'. This is not necessary, but recommended
+[engine] [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[engine] [INFO]: ✨   Done in 4m 09s
+[engine] [INFO]: 📦   Your wasm pkg is ready to publish at ../../dist/engine.
+[engine] Build complete and pkg.sum updated.
+[e2e]    Compiling tokio v1.54.2
+[e2e]    Compiling rustls v0.23.43
+[e2e]   | 
+[e2e]   | transparent 
+[e2e]   | 
+[e2e]    Compiling rand v0.9.5
+[e2e]    Compiling ahash v0.8.12
+[e2e]    Compiling aws-types v1.5.0
+[e2e]    Compiling sqlx-core v0.9.1
+[e2e]    Compiling tungstenite v0.29.0
+[e2e]    Compiling jsonschema-value v0.52.0
+[e2e]    Compiling referencing v0.52.0
+[e2e]    Compiling sqlx-postgres v0.9.1
+[e2e]    Compiling rustls-platform-verifier v0.7.0
+[e2e]    Compiling tracing-bunyan-formatter v0.3.10
+[e2e]    Compiling tokio-util v0.7.19
+[e2e]    Compiling h2 v0.4.19
+[e2e]    Compiling aws-smithy-types v1.6.2
+[e2e]    Compiling tower v0.5.3
+[e2e]    Compiling aws-smithy-async v1.3.0
+[e2e]    Compiling aws-smithy-runtime-api v1.15.0
+[e2e]    Compiling tokio-rustls v0.26.4
+[e2e]    Compiling tokio-stream v0.1.19
+[e2e]    Compiling tower-http v0.6.11
+[e2e]    Compiling aws-smithy-schema v0.2.0
+[e2e]    Compiling aws-smithy-eventstream v0.61.2
+[e2e]    Compiling hyper v1.11.0
+[e2e]    Compiling h2 v0.3.27
+[e2e]    Compiling aws-smithy-http v0.64.0
+[e2e]    Compiling tokio-rustls v0.24.1
+[e2e]    Compiling aws-credential-types v1.3.0
+[e2e]    Compiling aws-smithy-observability v0.3.0
+[e2e]    Compiling hyper-util v0.1.20
+[e2e]    Compiling tokio-tungstenite v0.29.0
+[e2e]    Compiling aws-sigv4 v1.5.1
+[e2e]    Compiling aws-smithy-xml v0.62.0
+[e2e]    Compiling hyper-rustls v0.27.9
+[e2e]    Compiling reqwest v0.13.4
+[e2e]    Compiling axum v0.8.9
+[e2e]    Compiling rmcp v3.14.0
+[e2e]    Compiling hyper v0.14.32
+[e2e]    Compiling aws-smithy-json v0.63.0
+[e2e]    Compiling hyper-rustls v0.24.2
+[e2e]    Compiling aws-smithy-http-client v1.4.0
+[e2e]    Compiling sqlx-macros-core v0.9.1
+[e2e]    Compiling aws-smithy-runtime v1.14.0
+[e2e]    Compiling sqlx-macros v0.9.1
+[e2e]    Compiling aws-runtime v1.9.1
+[e2e]    Compiling mbr-mcp-core v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+[e2e]    Compiling jsonschema v0.52.0
+[e2e]    Compiling aws-smithy-query v0.62.0
+[e2e]    Compiling aws-smithy-checksums v0.65.0
+[e2e]    Compiling thunderforge-pg-sockets v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-pg-sockets)
+[e2e]    Compiling async-compression v0.4.43
+[e2e]    Compiling tower-http v0.7.0
+[e2e]    Compiling thunderforge-pg v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-pg)
+[e2e]    Compiling aws-sdk-s3 v1.144.0
+[e2e]    Compiling aws-sdk-sts v1.113.0
+[e2e]    Compiling sqlx v0.9.1
+[e2e]    Compiling thunderforge-mcp v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-mcp)
+[e2e]    Compiling mbr-mcp-http v0.1.0 (https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b)
+[e2e]    Compiling thunderforge-pack-system-spec v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-pack-system-spec)
+[e2e]    Compiling thunderforge-crucible v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-crucible)
+[e2e]    Compiling async-graphql-axum v7.2.1
+[e2e]    Compiling thunderforge-imagegen v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-imagegen)
+[e2e]    Compiling lettre v0.11.23
+[e2e]    Compiling tokio-postgres v0.7.18
+[e2e]    Compiling opentelemetry_sdk v0.33.0
+[e2e]    Compiling opentelemetry-http v0.33.0
+[e2e]    Compiling tracing-opentelemetry v0.34.0
+[e2e]    Compiling opentelemetry-appender-tracing v0.33.0
+[e2e]    Compiling opentelemetry-proto v0.33.0
+[e2e]    Compiling opentelemetry-otlp v0.33.0
+[e2e]    Compiling thunderforge-server v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-server)
+[e2e]    Compiling thunderforge-system-genie v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/packs/systems/genie/server)
+[e2e]    Compiling thunderforge-system-roll-for-shoes v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/packs/systems/roll_for_shoes/server)
+[e2e]    Compiling thunderforge v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/apps/thunderforge)
+[e2e]     Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 31s
+[e2e]   | 
+[e2e]   | transparent 
+[e2e]   | 
+[e2e] [demo-maps] azheim-meeting: 2048x2048 at 256px, 4 walls, 0 lights
+[e2e] [demo-maps] camp-sample: 1024x1024 at 128px, 4 walls, 0 lights
+[e2e] [demo-maps] chamber-of-echoing-grief: 1280x1280 at 128px, 4 walls, 0 lights
+[e2e] [demo-maps] demo: 4095x2340 at 117px, 33 walls, 12 lights
+[e2e] [demo-maps] dungeon-sample: 1408x1024 at 128px, 24 walls, 0 lights
+[e2e] [demo-maps] dwarven-forge: 2712x4068 at 113px, 1008 walls, 0 lights
+[e2e] [demo-maps] grassy-path-ambush: 4080x2295 at 85px, 4 walls, 0 lights
+[e2e] [demo-maps] little-fish-academy: 4080x2295 at 85px, 81 walls, 0 lights
+[e2e] [demo-maps] road-side-in: 4080x2295 at 85px, 49 walls, 4 lights
+[e2e] [demo-maps] tavern-sample: 1408x1024 at 128px, 12 walls, 0 lights
+[e2e] [demo-maps] 10 maps in target/base-maps
+[e2e]   | 
+[e2e]   | transparent 
+[e2e]   | 
+[e2e] [demo-maps] azheim-meeting: 2048x2048 at 256px, 4 walls, 0 lights
+[e2e] [demo-maps] camp-sample: 1024x1024 at 128px, 4 walls, 0 lights
+[e2e] [demo-maps] chamber-of-echoing-grief: 1280x1280 at 128px, 4 walls, 0 lights
+[e2e] [demo-maps] demo: 4095x2340 at 117px, 33 walls, 12 lights
+[e2e] [demo-maps] dungeon-sample: 1408x1024 at 128px, 24 walls, 0 lights
+[e2e] [demo-maps] dwarven-forge: 2712x4068 at 113px, 1008 walls, 0 lights
+[e2e] [demo-maps] grassy-path-ambush: 4080x2295 at 85px, 4 walls, 0 lights
+[e2e] [demo-maps] little-fish-academy: 4080x2295 at 85px, 81 walls, 0 lights
+[e2e] [demo-maps] road-side-in: 4080x2295 at 85px, 49 walls, 4 lights
+[e2e] [demo-maps] tavern-sample: 1408x1024 at 128px, 12 walls, 0 lights
+[e2e] [demo-maps] 10 maps in apps/demo/public/maps
+
+[e2e] > @thunderforge/demo@1.0.0 build /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/apps/demo
+[e2e] > pnpm run static && vite build
+
+
+[e2e] > @thunderforge/demo@1.0.0 static /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/apps/demo
+[e2e] > node ./scripts/prepare-static.mjs
+
+[e2e] [dice] Building the WebAssembly dice...
+[e2e] [dice] [INFO]: 🎯  Checking for the Wasm target...
+[e2e] [dice] [INFO]: 🌀  Compiling to Wasm...
+[e2e] [dice]    Compiling serde_core v1.0.230
+[e2e] [dice]    Compiling serde v1.0.230
+[e2e] [dice]    Compiling serde_json v1.0.151
+[e2e] [dice]    Compiling mbr-dice v0.6.1 (https://github.com/mbround18/mbround18-shared?tag=v0.6.1#48d769ea)
+[e2e] [dice]    Compiling thunderforge-dice v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-dice)
+[e2e] [dice]     Finished `release` profile [optimized] target(s) in 4.43s
+[e2e] [dice] [INFO]: ⬇️  Installing wasm-bindgen...
+[e2e] [dice] [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[e2e] [dice] [INFO]: Optional field missing from Cargo.toml: 'description'. This is not necessary, but recommended
+[e2e] [dice] [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[e2e] [dice] [INFO]: ✨   Done in 4.78s
+[e2e] [dice] [INFO]: 📦   Your wasm pkg is ready to publish at ../../dist/dice.
+[e2e] [dice] Build complete and pkg.sum updated.
+[e2e] [demo] 9 systems, 4 interface packs, notice written
+[e2e] [combat] Building the WebAssembly fight rules...
+[e2e] [combat] [INFO]: 🎯  Checking for the Wasm target...
+[e2e] [combat] [INFO]: 🌀  Compiling to Wasm...
+[e2e] [combat]    Compiling thunderforge-canvas-core v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-canvas-core)
+[e2e] [combat]    Compiling thunderforge-rules v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-rules)
+[e2e] [combat]   | 
+[e2e] [combat]   | transparent 
+[e2e] [combat]   | 
+[e2e] [combat]    Compiling thunderforge-combat v0.1.0 (/home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/crates/thunderforge-combat)
+[e2e] [combat]     Finished `release` profile [optimized] target(s) in 10.46s
+[e2e] [combat] [INFO]: ⬇️  Installing wasm-bindgen...
+[e2e] [combat] [INFO]: Optimizing wasm binaries with `wasm-opt`...
+[e2e] [combat] [INFO]: Optional field missing from Cargo.toml: 'description'. This is not necessary, but recommended
+[e2e] [combat] [INFO]: License key is set in Cargo.toml but no LICENSE file(s) were found; Please add the LICENSE file(s) to your project directory
+[e2e] [combat] [INFO]: ✨   Done in 10.92s
+[e2e] [combat] [INFO]: 📦   Your wasm pkg is ready to publish at ../../dist/combat.
+[e2e] [combat] Build complete and pkg.sum updated.
+[e2e] vite v8.0.10 building client environment for production...
+[e2e] (node:1645279) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+[e2e] (Use `node --trace-deprecation ...` to show where the warning was created)
+[e2e] [2K
+[e2e] transforming...✓ 3177 modules transformed.
+[e2e] [lightningcss minify] Unknown at rule: @reference
+[e2e] 1  |  @reference "../../styles/globals.css";
+[e2e]    |            ^
+[e2e] 2  |  .sheet-markdown {
+[e2e] 3  |    @apply text-sm;
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 1  |  @reference "../../styles/globals.css";
+[e2e] 2  |  .sheet-markdown {
+[e2e] 3  |    @apply text-sm;
+[e2e]    |          ^
+[e2e] 4  |  }
+[e2e] 5  |  .sheet-markdown h3,
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 7  |  .sheet-markdown h5,
+[e2e] 8  |  .sheet-markdown h6 {
+[e2e] 9  |    @apply text-sm font-semibold text-foreground;
+[e2e]    |          ^
+[e2e] 10 |  }
+[e2e] 11 |  .sheet-markdown h3 {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 10 |  }
+[e2e] 11 |  .sheet-markdown h3 {
+[e2e] 12 |    @apply text-base;
+[e2e]    |          ^
+[e2e] 13 |  }
+[e2e] 14 |  .sheet-markdown a {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 13 |  }
+[e2e] 14 |  .sheet-markdown a {
+[e2e] 15 |    @apply underline underline-offset-2;
+[e2e]    |          ^
+[e2e] 16 |  }
+[e2e] 17 |  .sheet-markdown table {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 16 |  }
+[e2e] 17 |  .sheet-markdown table {
+[e2e] 18 |    @apply block max-w-full overflow-x-auto;
+[e2e]    |          ^
+[e2e] 19 |  }
+[e2e] 20 |  .sheet-markdown ul:has(.sheet-md-task) {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 19 |  }
+[e2e] 20 |  .sheet-markdown ul:has(.sheet-md-task) {
+[e2e] 21 |    @apply list-none pl-1;
+[e2e]    |          ^
+[e2e] 22 |  }
+[e2e] 23 |  .sheet-markdown .sheet-md-task {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 22 |  }
+[e2e] 23 |  .sheet-markdown .sheet-md-task {
+[e2e] 24 |    @apply mr-1.5 inline-block size-3.5 rounded-sm border border-muted-foreground align-[-0.15em];
+[e2e]    |          ^
+[e2e] 25 |  }
+[e2e] 26 |  .sheet-markdown .sheet-md-task[data-checked=true] {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 25 |  }
+[e2e] 26 |  .sheet-markdown .sheet-md-task[data-checked=true] {
+[e2e] 27 |    @apply border-primary bg-primary;
+[e2e]    |          ^
+[e2e] 28 |  }
+[e2e] [lightningcss minify] Unknown at rule: @reference
+[e2e] 1  |  @reference "../../../styles/globals.css";
+[e2e]    |            ^
+[e2e] 2  |  .lore-markdown {
+[e2e] 3  |    @apply leading-relaxed;
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 1  |  @reference "../../../styles/globals.css";
+[e2e] 2  |  .lore-markdown {
+[e2e] 3  |    @apply leading-relaxed;
+[e2e]    |          ^
+[e2e] 4  |  }
+[e2e] 5  |  .lore-markdown > p,
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 14 |  }
+[e2e] 15 |  .lore-markdown > * + * {
+[e2e] 16 |    @apply mt-3;
+[e2e]    |          ^
+[e2e] 17 |  }
+[e2e] 18 |  .lore-markdown h1,
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 20 |  .lore-markdown h3,
+[e2e] 21 |  .lore-markdown h4 {
+[e2e] 22 |    @apply font-semibold leading-tight;
+[e2e]    |          ^
+[e2e] 23 |  }
+[e2e] 24 |  .lore-markdown h1 {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 23 |  }
+[e2e] 24 |  .lore-markdown h1 {
+[e2e] 25 |    @apply text-2xl;
+[e2e]    |          ^
+[e2e] 26 |  }
+[e2e] 27 |  .lore-markdown h2 {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 26 |  }
+[e2e] 27 |  .lore-markdown h2 {
+[e2e] 28 |    @apply text-xl;
+[e2e]    |          ^
+[e2e] 29 |  }
+[e2e] 30 |  .lore-markdown h3 {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 29 |  }
+[e2e] 30 |  .lore-markdown h3 {
+[e2e] 31 |    @apply text-lg;
+[e2e]    |          ^
+[e2e] 32 |  }
+[e2e] 33 |  .lore-markdown a {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 32 |  }
+[e2e] 33 |  .lore-markdown a {
+[e2e] 34 |    @apply text-primary no-underline hover:underline;
+[e2e]    |          ^
+[e2e] 35 |  }
+[e2e] 36 |  .lore-markdown ul,
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 36 |  .lore-markdown ul,
+[e2e] 37 |  .lore-markdown ol {
+[e2e] 38 |    @apply pl-6;
+[e2e]    |          ^
+[e2e] 39 |  }
+[e2e] 40 |  .lore-markdown ul > li + li,
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 40 |  .lore-markdown ul > li + li,
+[e2e] 41 |  .lore-markdown ol > li + li {
+[e2e] 42 |    @apply mt-1;
+[e2e]    |          ^
+[e2e] 43 |  }
+[e2e] 44 |  .lore-markdown ul:has(input[type=checkbox]) {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 43 |  }
+[e2e] 44 |  .lore-markdown ul:has(input[type=checkbox]) {
+[e2e] 45 |    @apply list-none pl-1;
+[e2e]    |          ^
+[e2e] 46 |  }
+[e2e] 47 |  .lore-markdown li input[type=checkbox] {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 46 |  }
+[e2e] 47 |  .lore-markdown li input[type=checkbox] {
+[e2e] 48 |    @apply mr-2;
+[e2e]    |          ^
+[e2e] 49 |  }
+[e2e] 50 |  .lore-markdown blockquote {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 49 |  }
+[e2e] 50 |  .lore-markdown blockquote {
+[e2e] 51 |    @apply border-l-2 border-border pl-4 text-muted-foreground italic;
+[e2e]    |          ^
+[e2e] 52 |  }
+[e2e] 53 |  .lore-markdown code {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 52 |  }
+[e2e] 53 |  .lore-markdown code {
+[e2e] 54 |    @apply rounded bg-muted px-1.5 py-0.5 font-mono text-xs;
+[e2e]    |          ^
+[e2e] 55 |  }
+[e2e] 56 |  .lore-markdown pre {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 55 |  }
+[e2e] 56 |  .lore-markdown pre {
+[e2e] 57 |    @apply overflow-x-auto rounded-lg bg-muted p-3;
+[e2e]    |          ^
+[e2e] 58 |  }
+[e2e] 59 |  .lore-markdown pre code {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 58 |  }
+[e2e] 59 |  .lore-markdown pre code {
+[e2e] 60 |    @apply bg-transparent p-0;
+[e2e]    |          ^
+[e2e] 61 |  }
+[e2e] 62 |  .lore-markdown table {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 61 |  }
+[e2e] 62 |  .lore-markdown table {
+[e2e] 63 |    @apply w-full border-collapse text-sm;
+[e2e]    |          ^
+[e2e] 64 |  }
+[e2e] 65 |  .lore-markdown th,
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 65 |  .lore-markdown th,
+[e2e] 66 |  .lore-markdown td {
+[e2e] 67 |    @apply border border-border px-2.5 py-1.5 text-left;
+[e2e]    |          ^
+[e2e] 68 |  }
+[e2e] 69 |  .lore-markdown th {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 68 |  }
+[e2e] 69 |  .lore-markdown th {
+[e2e] 70 |    @apply bg-muted font-semibold;
+[e2e]    |          ^
+[e2e] 71 |  }
+[e2e] 72 |  .lore-markdown hr {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 71 |  }
+[e2e] 72 |  .lore-markdown hr {
+[e2e] 73 |    @apply border-0 border-t border-border;
+[e2e]    |          ^
+[e2e] 74 |  }
+[e2e] 75 |  .lore-markdown img {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 74 |  }
+[e2e] 75 |  .lore-markdown img {
+[e2e] 76 |    @apply max-w-full rounded-lg;
+[e2e]    |          ^
+[e2e] 77 |  }
+[e2e] 78 |  .lore-markdown .lore-link-broken {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 77 |  }
+[e2e] 78 |  .lore-markdown .lore-link-broken {
+[e2e] 79 |    @apply cursor-help rounded border border-dashed border-destructive/50 px-1 text-destructive no-underline;
+[e2e]    |          ^
+[e2e] 80 |  }
+[e2e] 81 |  
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 81 |  
+[e2e] 82 |  .lore-book .lore-lead {
+[e2e] 83 |    @apply mb-4;
+[e2e]    |          ^
+[e2e] 84 |  }
+[e2e] 85 |  .lore-book .lore-lead img {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 84 |  }
+[e2e] 85 |  .lore-book .lore-lead img {
+[e2e] 86 |    @apply w-full rounded-lg object-cover shadow-md;
+[e2e]    |          ^
+[e2e] 87 |  }
+[e2e] 88 |  .lore-book .lore-lead figcaption {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 87 |  }
+[e2e] 88 |  .lore-book .lore-lead figcaption {
+[e2e] 89 |    @apply mt-1.5 text-xs text-muted-foreground italic;
+[e2e]    |          ^
+[e2e] 90 |  }
+[e2e] 91 |  @media (min-width: 40rem) {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 91 |  @media (min-width: 40rem) {
+[e2e] 92 |    .lore-book .lore-lead {
+[e2e] 93 |      @apply float-left mr-6 mb-3 w-[min(40%,18rem)];
+[e2e]    |            ^
+[e2e] 94 |    }
+[e2e] 95 |  }
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 104 |    line-height: 0.82;
+[e2e] 105 |    font-weight: 600;
+[e2e] 106 |    @apply mt-1.5 mr-2 text-primary;
+[e2e]     |          ^
+[e2e] 107 |  }
+[e2e] 108 |  
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 109 |  .lore-markdown .lore-doc {
+[e2e] 110 |    max-width: 62ch;
+[e2e] 111 |    @apply relative my-5 rounded-md border px-5 py-4 shadow-sm;
+[e2e]     |          ^
+[e2e] 112 |  }
+[e2e] 113 |  .lore-markdown .lore-doc > * + * {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 112 |  }
+[e2e] 113 |  .lore-markdown .lore-doc > * + * {
+[e2e] 114 |    @apply mt-2;
+[e2e]     |          ^
+[e2e] 115 |  }
+[e2e] 116 |  .lore-markdown .lore-doc-letter {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 116 |  .lore-markdown .lore-doc-letter {
+[e2e] 117 |    font-family: ui-serif, Georgia, "Times New Roman", serif;
+[e2e] 118 |    @apply border-amber-900/20 bg-amber-50 text-stone-800 italic dark:border-amber-200/15 dark:bg-amber-950/30 dark:tex...
+[e2e]     |          ^
+[e2e] 119 |  }
+[e2e] 120 |  .lore-markdown .lore-doc-notice {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 119 |  }
+[e2e] 120 |  .lore-markdown .lore-doc-notice {
+[e2e] 121 |    @apply border-2 border-stone-400/60 bg-stone-100 text-stone-900 dark:border-stone-500/50 dark:bg-stone-800/60 dark:...
+[e2e]     |          ^
+[e2e] 122 |  }
+[e2e] 123 |  .lore-markdown .lore-doc-notice::before {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 123 |  .lore-markdown .lore-doc-notice::before {
+[e2e] 124 |    content: "";
+[e2e] 125 |    @apply absolute -top-2 left-1/2 size-3.5 -translate-x-1/2 rounded-full bg-destructive shadow;
+[e2e]     |          ^
+[e2e] 126 |  }
+[e2e] 127 |  .lore-markdown .lore-doc-notice > :first-child {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 126 |  }
+[e2e] 127 |  .lore-markdown .lore-doc-notice > :first-child {
+[e2e] 128 |    @apply font-semibold tracking-wide uppercase;
+[e2e]     |          ^
+[e2e] 129 |  }
+[e2e] 130 |  .lore-markdown .lore-doc-handout {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 129 |  }
+[e2e] 130 |  .lore-markdown .lore-doc-handout {
+[e2e] 131 |    @apply border-2 border-dashed border-primary/50 bg-primary/5;
+[e2e]     |          ^
+[e2e] 132 |  }
+[e2e] 133 |  .lore-markdown .lore-doc-handout::before {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 133 |  .lore-markdown .lore-doc-handout::before {
+[e2e] 134 |    content: "Handout";
+[e2e] 135 |    @apply absolute -top-2.5 left-3 bg-card px-1.5 text-[0.65rem] font-semibold tracking-widest text-primary uppercase;
+[e2e]     |          ^
+[e2e] 136 |  }
+[e2e] 137 |  .lore-markdown .lore-secret {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 136 |  }
+[e2e] 137 |  .lore-markdown .lore-secret {
+[e2e] 138 |    @apply my-4 rounded-md border border-dashed border-destructive/50 bg-destructive/5 px-4 py-3;
+[e2e]     |          ^
+[e2e] 139 |  }
+[e2e] 140 |  .lore-markdown .lore-secret::before {
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 140 |  .lore-markdown .lore-secret::before {
+[e2e] 141 |    content: "Secret";
+[e2e] 142 |    @apply mb-1 block text-[0.65rem] font-semibold tracking-widest text-destructive uppercase;
+[e2e]     |          ^
+[e2e] 143 |  }
+[e2e] 144 |  
+[e2e] [lightningcss minify] Unknown at rule: @apply
+[e2e] 147 |  }
+[e2e] 148 |  .lore-markdown .lore-doc:hover {
+[e2e] 149 |    @apply ring-2 ring-primary/30;
+[e2e]     |          ^
+[e2e] 150 |  }
+[e2e] rendering chunks...
+[e2e] computing gzip size...
+[e2e] ../../data/demo/engine.json                                                0.15 kB │ gzip:     0.13 kB
+[e2e] ../../data/demo/index.html                                                 2.23 kB │ gzip:     0.90 kB
+[e2e] ../../data/demo/assets/geist-cyrillic-ext-wght-normal-DjL33-gN.woff2       7.42 kB
+[e2e] ../../data/demo/assets/geist-vietnamese-wght-normal-6IgcOCM7.woff2         8.00 kB
+[e2e] ../../data/demo/assets/geist-cyrillic-wght-normal-BEAKL7Jp.woff2          15.08 kB
+[e2e] ../../data/demo/assets/geist-latin-ext-wght-normal-DC-KSUi6.woff2         16.51 kB
+[e2e] ../../data/demo/assets/geist-latin-wght-normal-BgDaEnEv.woff2             29.40 kB
+[e2e] ../../data/demo/assets/dice_bg-NXn4yKsx.wasm                             243.02 kB │ gzip:   101.93 kB
+[e2e] ../../data/demo/assets/combat_bg-C72n69G3.wasm                           459.88 kB │ gzip:   181.62 kB
+[e2e] ../../data/demo/assets/sheet_bg-BwCycSqi.wasm                            697.25 kB │ gzip:   341.41 kB
+[e2e] ../../data/demo/assets/sheet_bg-0BhEZlrJ.wasm                            829.76 kB │ gzip:   394.08 kB
+[e2e] ../../data/demo/assets/pdf_bg-_6UPmwp-.wasm                              963.75 kB │ gzip:   448.95 kB
+[e2e] ../../data/demo/assets/engine_bg-qKfWP4OQ.wasm                        32,015.58 kB │ gzip: 8,707.16 kB
+[e2e] ../../data/demo/assets/SheetMarkdownBody-DZRnDANT.css                      0.34 kB │ gzip:     0.21 kB
+[e2e] ../../data/demo/assets/LoreMarkdownRenderer-DGy_tGU2.css                   2.53 kB │ gzip:     0.95 kB
+[e2e] ../../data/demo/assets/WorldPage-BKVslljW.css                              8.48 kB │ gzip:     2.20 kB
+[e2e] ../../data/demo/assets/index--yiaQZrE.css                                129.92 kB │ gzip:    21.27 kB
+[e2e] ../../data/demo/assets/AdminTable-C_4qvKUj.js                              0.03 kB │ gzip:     0.05 kB
+[e2e] ../../data/demo/assets/engine_bg-DIo41FdV.js                               0.11 kB │ gzip:     0.12 kB │ map:     0.21 kB
+[e2e] ../../data/demo/assets/actorEditRight-Cwd-2roB.js                          0.11 kB │ gzip:     0.13 kB │ map:     1.24 kB
+[e2e] ../../data/demo/assets/dock-Bj34zt0K.js                                    0.13 kB │ gzip:     0.14 kB │ map:     0.96 kB
+[e2e] ../../data/demo/assets/__vite-browser-external-BYwKBZvn.js                 0.14 kB │ gzip:     0.15 kB │ map:     0.20 kB
+[e2e] ../../data/demo/assets/chevron-up-DGFa2S23.js                              0.16 kB │ gzip:     0.17 kB │ map:     0.80 kB
+[e2e] ../../data/demo/assets/chevron-down-C6cJsijv.js                            0.16 kB │ gzip:     0.16 kB │ map:     0.81 kB
+[e2e] ../../data/demo/assets/effectLabels-C4vC6XOy.js                            0.17 kB │ gzip:     0.17 kB │ map:     1.22 kB
+[e2e] ../../data/demo/assets/bytes-WUVHEv8U.js                                   0.17 kB │ gzip:     0.15 kB │ map:     0.55 kB
+[e2e] ../../data/demo/assets/x-CrrFRGKp.js                                       0.18 kB │ gzip:     0.17 kB │ map:     0.85 kB
+[e2e] ../../data/demo/assets/objectives-Bxbug_tS.js                              0.18 kB │ gzip:     0.17 kB │ map:     2.79 kB
+[e2e] ../../data/demo/assets/aiAssisted-3ni9iJxh.js                              0.19 kB │ gzip:     0.15 kB │ map:     0.52 kB
+[e2e] ../../data/demo/assets/world-staging-Bl-srImJ.js                           0.21 kB │ gzip:     0.19 kB │ map:     0.85 kB
+[e2e] ../../data/demo/assets/gridType-6Gw0w7op.js                                0.22 kB │ gzip:     0.19 kB │ map:     2.11 kB
+[e2e] ../../data/demo/assets/sessionExpiry-6SV46sjI.js                           0.22 kB │ gzip:     0.19 kB │ map:     4.31 kB
+[e2e] ../../data/demo/assets/src-C1IZgq6Y.js                                     0.22 kB │ gzip:     0.19 kB │ map:     1.03 kB
+[e2e] ../../data/demo/assets/WorldStagingRoutePage-B69QbKtv.js                   0.22 kB │ gzip:     0.21 kB │ map:     0.71 kB
+[e2e] ../../data/demo/assets/compendiumOverview-BWcW8rct.js                      0.22 kB │ gzip:     0.18 kB │ map:     0.91 kB
+[e2e] ../../data/demo/assets/actorImagery-Elp9S7YC.js                            0.23 kB │ gzip:     0.19 kB │ map:     1.88 kB
+[e2e] ../../data/demo/assets/dock-BpJ1IX2a.js                                    0.23 kB │ gzip:     0.20 kB │ map:     0.94 kB
+[e2e] ../../data/demo/assets/shareable-DKKqTI_d.js                               0.23 kB │ gzip:     0.20 kB │ map:     0.91 kB
+[e2e] ../../data/demo/assets/useResetOnChange-DtithRAC.js                        0.23 kB │ gzip:     0.20 kB │ map:     1.79 kB
+[e2e] ../../data/demo/assets/lazyNamed-Dhuvgswf.js                               0.23 kB │ gzip:     0.21 kB │ map:     0.98 kB
+[e2e] ../../data/demo/assets/viewedLevel-CNk2ljhh.js                             0.25 kB │ gzip:     0.20 kB │ map:     3.09 kB
+[e2e] ../../data/demo/assets/notAdopted-MZ4p7mpr.js                              0.30 kB │ gzip:     0.25 kB │ map:     1.19 kB
+[e2e] ../../data/demo/assets/OtherSection-CFJAbUpX.js                            0.30 kB │ gzip:     0.24 kB │ map:     0.58 kB
+[e2e] ../../data/demo/assets/AllSettingsSection-87SwGcix.js                      0.30 kB │ gzip:     0.24 kB │ map:     0.60 kB
+[e2e] ../../data/demo/assets/IdentitySection-DqFfKCDX.js                         0.31 kB │ gzip:     0.25 kB │ map:     0.59 kB
+[e2e] ../../data/demo/assets/discrepancies-D-bBOG3X.js                           0.33 kB │ gzip:     0.23 kB │ map:     3.48 kB
+[e2e] ../../data/demo/assets/itemPrice-u0mR8I2M.js                               0.33 kB │ gzip:     0.24 kB │ map:     2.22 kB
+[e2e] ../../data/demo/assets/useReportConnection-DiNWMz6v.js                     0.34 kB │ gzip:     0.26 kB │ map:     1.98 kB
+[e2e] ../../data/demo/assets/Panel-BlcZ5V-M.js                                   0.36 kB │ gzip:     0.27 kB │ map:     1.11 kB
+[e2e] ../../data/demo/assets/rewardFields-1xp5tnuh.js                            0.40 kB │ gzip:     0.25 kB │ map:     0.74 kB
+[e2e] ../../data/demo/assets/AdminData-DOFfGfeM.js                               0.40 kB │ gzip:     0.29 kB │ map:     1.19 kB
+[e2e] ../../data/demo/assets/EditorLoading-DRT6hE_H.js                           0.40 kB │ gzip:     0.31 kB │ map:     0.98 kB
+[e2e] ../../data/demo/assets/sceneLighting-CrotTH95.js                           0.41 kB │ gzip:     0.28 kB │ map:     2.93 kB
+[e2e] ../../data/demo/assets/ItemsPage-girsc9Tw.js                               0.41 kB │ gzip:     0.29 kB │ map:     0.84 kB
+[e2e] ../../data/demo/assets/MarkdownCodeEditor-CIkX5Wte.js                      0.42 kB │ gzip:     0.31 kB │ map:     2.54 kB
+[e2e] ../../data/demo/assets/WorldFrameContext-CUnGxfSY.js                       0.42 kB │ gzip:     0.29 kB │ map:     2.72 kB
+[e2e] ../../data/demo/assets/promptGuidance-D0JV05Bi.js                          0.42 kB │ gzip:     0.29 kB │ map:     1.87 kB
+[e2e] ../../data/demo/assets/http-BqZ9LwCS.js                                    0.43 kB │ gzip:     0.31 kB │ map:     1.73 kB
+[e2e] ../../data/demo/assets/NpcsPage-sr_UhB6_.js                                0.43 kB │ gzip:     0.30 kB │ map:     0.92 kB
+[e2e] ../../data/demo/assets/world-CMH3LlPV.js                                   0.45 kB │ gzip:     0.25 kB │ map:     6.09 kB
+[e2e] ../../data/demo/assets/BooksPage-DP0ORHx7.js                               0.45 kB │ gzip:     0.31 kB │ map:     0.96 kB
+[e2e] ../../data/demo/assets/sharingTerms-BhIYhi8q.js                            0.47 kB │ gzip:     0.28 kB │ map:     2.34 kB
+[e2e] ../../data/demo/assets/AbilitiesPage-0hcm6-iY.js                           0.48 kB │ gzip:     0.31 kB │ map:     1.04 kB
+[e2e] ../../data/demo/assets/OperatorResponsibilitiesPage-COpLkYdN.js            0.49 kB │ gzip:     0.32 kB │ map:     1.30 kB
+[e2e] ../../data/demo/assets/interfacePacks-CkJP4vGu.js                          0.53 kB │ gzip:     0.32 kB │ map:     3.34 kB
+[e2e] ../../data/demo/assets/interface-pack-label-BNYRLtKn.js                    0.53 kB │ gzip:     0.37 kB │ map:     4.43 kB
+[e2e] ../../data/demo/assets/useWorldRole-B8yihFUD.js                            0.54 kB │ gzip:     0.37 kB │ map:     3.18 kB
+[e2e] ../../data/demo/assets/appHref-DIJANw6r.js                                 0.54 kB │ gzip:     0.33 kB │ map:     3.51 kB
+[e2e] ../../data/demo/assets/Dialog-DugFbXyO.js                                  0.61 kB │ gzip:     0.35 kB │ map:     1.78 kB
+[e2e] ../../data/demo/assets/systemAbilityCatalogue-CN1yTJry.js                  0.61 kB │ gzip:     0.41 kB │ map:     2.58 kB
+[e2e] ../../data/demo/assets/SceneSummaryEditor-DrNvFqx_.js                      0.61 kB │ gzip:     0.44 kB │ map:     2.02 kB
+[e2e] ../../data/demo/assets/appearance-context-BoZru5By.js                      0.62 kB │ gzip:     0.40 kB │ map:     4.35 kB
+[e2e] ../../data/demo/assets/exploration-DBrVjGlA.js                             0.63 kB │ gzip:     0.28 kB │ map:     1.68 kB
+[e2e] ../../data/demo/assets/sheetImport-B1KlXxug.js                             0.65 kB │ gzip:     0.41 kB │ map:     3.70 kB
+[e2e] ../../data/demo/assets/src-DDu6IpCg.js                                     0.65 kB │ gzip:     0.42 kB │ map:     1.53 kB
+[e2e] ../../data/demo/assets/InstanceGroupRedirect-DXTACiuQ.js                   0.66 kB │ gzip:     0.41 kB │ map:     2.04 kB
+[e2e] ../../data/demo/assets/ImageGenerationSection-rZAZMizh.js                  0.67 kB │ gzip:     0.36 kB │ map:     1.32 kB
+[e2e] ../../data/demo/assets/peerTransfer-CDH7c8yf.js                            0.67 kB │ gzip:     0.38 kB │ map:     5.75 kB
+[e2e] ../../data/demo/assets/stats-CeGaRTem.js                                   0.68 kB │ gzip:     0.41 kB │ map:     3.93 kB
+[e2e] ../../data/demo/assets/chunk-CilyBKbf.js                                   0.69 kB │ gzip:     0.42 kB
+[e2e] ../../data/demo/assets/Field-BEpBM8tZ.js                                   0.70 kB │ gzip:     0.41 kB │ map:     1.69 kB
+[e2e] ../../data/demo/assets/PrivacyPolicyPage-Dgz2MpQ2.js                       0.72 kB │ gzip:     0.46 kB │ map:     1.38 kB
+[e2e] ../../data/demo/assets/gameSystems-1v3tJnL2.js                             0.73 kB │ gzip:     0.37 kB │ map:     5.55 kB
+[e2e] ../../data/demo/assets/CompendiumDestination-f6D6jCYL.js                   0.75 kB │ gzip:     0.48 kB │ map:     2.30 kB
+[e2e] ../../data/demo/assets/shareWords-l2q_Cq2o.js                              0.77 kB │ gzip:     0.56 kB │ map:     2.03 kB
+[e2e] ../../data/demo/assets/assets-B2RJAjMD.js                                  0.79 kB │ gzip:     0.40 kB │ map:     3.09 kB
+[e2e] ../../data/demo/assets/sizeCategory-C-LeF75d.js                            0.80 kB │ gzip:     0.44 kB │ map:     4.87 kB
+[e2e] ../../data/demo/assets/label-CfUWKDCN.js                                   0.80 kB │ gzip:     0.51 kB │ map:     2.37 kB
+[e2e] ../../data/demo/assets/vocabulary-C2z3myZi.js                              0.81 kB │ gzip:     0.44 kB │ map:     7.13 kB
+[e2e] ../../data/demo/assets/StatusBadge-CdJn7xyQ.js                             0.81 kB │ gzip:     0.50 kB │ map:     3.04 kB
+[e2e] ../../data/demo/assets/importLink-BK8Kq6Mb.js                              0.83 kB │ gzip:     0.40 kB │ map:     2.93 kB
+[e2e] ../../data/demo/assets/textarea-0lxj8xVN.js                                0.83 kB │ gzip:     0.46 kB │ map:     1.13 kB
+[e2e] ../../data/demo/assets/heartbeat-BUpd9jw-.js                               0.84 kB │ gzip:     0.49 kB │ map:     7.57 kB
+[e2e] ../../data/demo/assets/LazyBoundary-DiSh-bWR.js                            0.88 kB │ gzip:     0.56 kB │ map:     2.80 kB
+[e2e] ../../data/demo/assets/actorSystemData-CTMdtiWr.js                         0.88 kB │ gzip:     0.35 kB │ map:     3.30 kB
+[e2e] ../../data/demo/assets/playPauseStatus-iUrKnqkt.js                         0.88 kB │ gzip:     0.52 kB │ map:     4.76 kB
+[e2e] ../../data/demo/assets/actorAbilities-B9J1ltjJ.js                          0.90 kB │ gzip:     0.40 kB │ map:     2.66 kB
+[e2e] ../../data/demo/assets/useAssistantWrites-Cz8rbM5w.js                      0.91 kB │ gzip:     0.56 kB │ map:     3.70 kB
+[e2e] ../../data/demo/assets/GameMastersSideOfTheTable-CZcS1qsu.js               0.91 kB │ gzip:     0.56 kB │ map:     3.17 kB
+[e2e] ../../data/demo/assets/MetricsCard-DbV4oTjp.js                             0.91 kB │ gzip:     0.50 kB │ map:     2.08 kB
+[e2e] ../../data/demo/assets/input-CEtDqDD8.js                                   0.95 kB │ gzip:     0.50 kB │ map:     1.26 kB
+[e2e] ../../data/demo/assets/DndBeyondExportSteps-DPL8n-PP.js                    0.96 kB │ gzip:     0.56 kB │ map:     2.41 kB
+[e2e] ../../data/demo/assets/feedbackContext-BG3ChHNf.js                         0.97 kB │ gzip:     0.55 kB │ map:     6.37 kB
+[e2e] ../../data/demo/assets/dist-RnNnA046.js                                    0.98 kB │ gzip:     0.53 kB │ map:     3.25 kB
+[e2e] ../../data/demo/assets/BringInSheetButton-D2jfBUKu.js                      0.98 kB │ gzip:     0.61 kB │ map:     3.86 kB
+[e2e] ../../data/demo/assets/SetupCallbackPage-DwzlevlY.js                       0.98 kB │ gzip:     0.57 kB │ map:     2.87 kB
+[e2e] ../../data/demo/assets/AuthLayout-DnF1MCN2.js                              1.02 kB │ gzip:     0.52 kB │ map:     2.30 kB
+[e2e] ../../data/demo/assets/statRolls-DbHypNO1.js                               1.03 kB │ gzip:     0.57 kB │ map:     5.05 kB
+[e2e] ../../data/demo/assets/TablePanel-B_Mh7ZUl.js                              1.04 kB │ gzip:     0.61 kB │ map:     3.53 kB
+[e2e] ../../data/demo/assets/NotFoundPage-uRtNBTdI.js                            1.06 kB │ gzip:     0.60 kB │ map:     2.36 kB
+[e2e] ../../data/demo/assets/useActorClaimGate-D-E6DwDG.js                       1.07 kB │ gzip:     0.63 kB │ map:     7.07 kB
+[e2e] ../../data/demo/assets/useAdminPageData-BfIJiu1m.js                        1.07 kB │ gzip:     0.59 kB │ map:     4.65 kB
+[e2e] ../../data/demo/assets/useWorldMembers-BSVVacHD.js                         1.09 kB │ gzip:     0.63 kB │ map:     8.82 kB
+[e2e] ../../data/demo/assets/mail-D0tT991L.js                                    1.12 kB │ gzip:     0.53 kB │ map:     4.28 kB
+[e2e] ../../data/demo/assets/worldMembers-DOE5Hibf.js                            1.14 kB │ gzip:     0.38 kB │ map:     3.50 kB
+[e2e] ../../data/demo/assets/LazyLoreMarkdownEditor-ByeyQ9GV.js                  1.17 kB │ gzip:     0.65 kB │ map:     1.37 kB
+[e2e] ../../data/demo/assets/LoreCover-CcLArOmd.js                               1.17 kB │ gzip:     0.60 kB │ map:     3.51 kB
+[e2e] ../../data/demo/assets/DataTable-7X6-rjca.js                               1.19 kB │ gzip:     0.61 kB │ map:     5.46 kB
+[e2e] ../../data/demo/assets/AssetPasteTool-DaTmDke6.js                          1.19 kB │ gzip:     0.74 kB │ map:     4.41 kB
+[e2e] ../../data/demo/assets/preload-helper-Dyd2na3K.js                          1.19 kB │ gzip:     0.68 kB
+[e2e] ../../data/demo/assets/ObjectiveLogPage-CjGp_LvX.js                        1.20 kB │ gzip:     0.69 kB │ map:     2.85 kB
+[e2e] ../../data/demo/assets/firstSession-BgFiNTS1.js                            1.22 kB │ gzip:     0.68 kB │ map:     6.42 kB
+[e2e] ../../data/demo/assets/library-CIWEwKX_.js                                 1.24 kB │ gzip:     0.55 kB │ map:     4.91 kB
+[e2e] ../../data/demo/assets/RuneDivider-9yv4dk1J.js                             1.28 kB │ gzip:     0.71 kB │ map:     4.08 kB
+[e2e] ../../data/demo/assets/DescriptionEditor-BORpv_PQ.js                       1.28 kB │ gzip:     0.70 kB │ map:     1.84 kB
+[e2e] ../../data/demo/assets/StatusPage-oxF_tdIm.js                              1.30 kB │ gzip:     0.71 kB │ map:    11.29 kB
+[e2e] ../../data/demo/assets/legalEnquiries-B7x3GEz3.js                          1.30 kB │ gzip:     0.50 kB │ map:     4.35 kB
+[e2e] ../../data/demo/assets/Previews-8Gf2xjTE.js                                1.31 kB │ gzip:     0.65 kB │ map:     3.52 kB
+[e2e] ../../data/demo/assets/useActorSystemData-B3-QZkW-.js                      1.31 kB │ gzip:     0.66 kB │ map:     9.74 kB
+[e2e] ../../data/demo/assets/ObjectivesSection-rSe2F8Gj.js                       1.32 kB │ gzip:     0.64 kB │ map:     3.19 kB
+[e2e] ../../data/demo/assets/LegalDocumentPage-BuydbYSz.js                       1.32 kB │ gzip:     0.64 kB │ map:     5.05 kB
+[e2e] ../../data/demo/assets/styles-i_KizdF-.js                                  1.33 kB │ gzip:     0.50 kB │ map:     3.26 kB
+[e2e] ../../data/demo/assets/ModeratedContentBanner-neav5i5b.js                  1.33 kB │ gzip:     0.68 kB │ map:     3.29 kB
+[e2e] ../../data/demo/assets/authoringTools-CvOZUrbp.js                          1.35 kB │ gzip:     0.63 kB │ map:     6.54 kB
+[e2e] ../../data/demo/assets/inventory-iJ2i3MWP.js                               1.43 kB │ gzip:     0.49 kB │ map:     5.14 kB
+[e2e] ../../data/demo/assets/SectionSettings-BX5u7RI8.js                         1.48 kB │ gzip:     0.78 kB │ map:     4.50 kB
+[e2e] ../../data/demo/assets/operatorTokens-xFxW_gQ2.js                          1.48 kB │ gzip:     0.66 kB │ map:    10.29 kB
+[e2e] ../../data/demo/assets/AccountSettingsPage-BBlHASUl.js                     1.52 kB │ gzip:     0.75 kB │ map:    10.78 kB
+[e2e] ../../data/demo/assets/badge-Yz-eW-34.js                                   1.53 kB │ gzip:     0.74 kB │ map:     2.60 kB
+[e2e] ../../data/demo/assets/useWorldSystemConditions-B_QqlcyN.js                1.55 kB │ gzip:     0.65 kB │ map:     5.07 kB
+[e2e] ../../data/demo/assets/MapCredit-CO7U8zbg.js                               1.58 kB │ gzip:     0.77 kB │ map:     4.76 kB
+[e2e] ../../data/demo/assets/actorShares-ZcMSin-l.js                             1.58 kB │ gzip:     0.55 kB │ map:     4.81 kB
+[e2e] ../../data/demo/assets/SheetMarkdownBody-DBW5HQ28.js                       1.59 kB │ gzip:     0.95 kB │ map:     5.80 kB
+[e2e] ../../data/demo/assets/LegalProse-DzqdyFMK.js                              1.59 kB │ gzip:     0.85 kB │ map:    15.02 kB
+[e2e] ../../data/demo/assets/instanceAccess-B5UtIVg_.js                          1.63 kB │ gzip:     0.58 kB │ map:     5.27 kB
+[e2e] ../../data/demo/assets/shapes-Crsy0wy2.js                                  1.64 kB │ gzip:     0.59 kB │ map:     4.74 kB
+[e2e] ../../data/demo/assets/world-settings-BF3uLHn9.js                          1.65 kB │ gzip:     0.85 kB │ map:     4.84 kB
+[e2e] ../../data/demo/assets/InstanceInvitePage-BCab62Ua.js                      1.65 kB │ gzip:     0.87 kB │ map:     5.37 kB
+[e2e] ../../data/demo/assets/heroBuilderLazy-BYTPA0ad.js                         1.65 kB │ gzip:     0.76 kB │ map:     1.05 kB
+[e2e] ../../data/demo/assets/abilityShares-DpZ52JYw.js                           1.66 kB │ gzip:     0.60 kB │ map:     5.01 kB
+[e2e] ../../data/demo/assets/standing-DJ__cQVw.js                                1.67 kB │ gzip:     0.66 kB │ map:     5.53 kB
+[e2e] ../../data/demo/assets/moderation-CEJ-riVb.js                              1.70 kB │ gzip:     0.57 kB │ map:     4.97 kB
+[e2e] ../../data/demo/assets/feedback-CuQOYSzz.js                                1.71 kB │ gzip:     0.70 kB │ map:     8.96 kB
+[e2e] ../../data/demo/assets/DescriptionText-IL1ydJEL.js                         1.78 kB │ gzip:     0.90 kB │ map:     5.35 kB
+[e2e] ../../data/demo/assets/facets-Dmn_3oZG.js                                  1.79 kB │ gzip:     0.96 kB │ map:    25.94 kB
+[e2e] ../../data/demo/assets/generatorChoice-lrhDHfzk.js                         1.79 kB │ gzip:     0.82 kB │ map:     8.57 kB
+[e2e] ../../data/demo/assets/ai-assisted-tag-CMVMAepN.js                         1.81 kB │ gzip:     0.93 kB │ map:     5.25 kB
+[e2e] ../../data/demo/assets/RulesStatusBadge-BezoOXVr.js                        1.84 kB │ gzip:     0.90 kB │ map:     5.11 kB
+[e2e] ../../data/demo/assets/itemShares-DwrIug87.js                              1.85 kB │ gzip:     0.58 kB │ map:     5.04 kB
+[e2e] ../../data/demo/assets/TermsOfServicePage-DngmHQXh.js                      1.87 kB │ gzip:     0.97 kB │ map:     5.86 kB
+[e2e] ../../data/demo/assets/exploration-CY9DpTQ9.js                             1.89 kB │ gzip:     0.90 kB │ map:     7.45 kB
+[e2e] ../../data/demo/assets/AttestationDialog-DuGSfY3c.js                       1.89 kB │ gzip:     0.89 kB │ map:     6.68 kB
+[e2e] ../../data/demo/assets/reveals-BhVqWV1O.js                                 1.92 kB │ gzip:     0.67 kB │ map:     4.50 kB
+[e2e] ../../data/demo/assets/actorClaims-B0gQ1eEQ.js                             1.94 kB │ gzip:     0.67 kB │ map:     6.34 kB
+[e2e] ../../data/demo/assets/rulesStatusText-C3uSwLCn.js                         1.94 kB │ gzip:     0.84 kB │ map:     5.55 kB
+[e2e] ../../data/demo/assets/exploredAreas-CkJBNv_4.js                           1.97 kB │ gzip:     0.82 kB │ map:    10.81 kB
+[e2e] ../../data/demo/assets/useWorldSystemSettings-C90Ml81d.js                  2.04 kB │ gzip:     1.05 kB │ map:     9.60 kB
+[e2e] ../../data/demo/assets/LinkedFromPanel-4bSNXKL9.js                         2.10 kB │ gzip:     1.02 kB │ map:     6.76 kB
+[e2e] ../../data/demo/assets/BaseMapPicker-Cs0Yhawv.js                           2.21 kB │ gzip:     0.96 kB │ map:     6.17 kB
+[e2e] ../../data/demo/assets/GenerateImageButton-BZhLe1Dj.js                     2.22 kB │ gzip:     1.17 kB │ map:     6.05 kB
+[e2e] ../../data/demo/assets/AssistantsSection-CiVgGz6D.js                       2.30 kB │ gzip:     0.99 kB │ map:     5.55 kB
+[e2e] ../../data/demo/assets/roll-K2lDyyqW.js                                    2.31 kB │ gzip:     0.75 kB │ map:     7.69 kB
+[e2e] ../../data/demo/assets/LegalEnquiryForm-DXCYiJD_.js                        2.35 kB │ gzip:     1.01 kB │ map:     7.98 kB
+[e2e] ../../data/demo/assets/systemStatBlocks-Bchx-e_Z.js                        2.42 kB │ gzip:     1.21 kB │ map:    12.35 kB
+[e2e] ../../data/demo/assets/tokens-DzyLDPyT.js                                  2.44 kB │ gzip:     0.80 kB │ map:     7.56 kB
+[e2e] ../../data/demo/assets/dialog-mIO3vD_a.js                                  2.47 kB │ gzip:     0.98 kB │ map:     6.07 kB
+[e2e] ../../data/demo/assets/sheetImport-ekCRV2BR.js                             2.47 kB │ gzip:     0.93 kB │ map:     8.66 kB
+[e2e] ../../data/demo/assets/discord-_-clDN8h.js                                 2.48 kB │ gzip:     0.97 kB │ map:     6.92 kB
+[e2e] ../../data/demo/assets/worldCacheStorage-CeMdsHoH.js                       2.49 kB │ gzip:     1.18 kB │ map:    15.40 kB
+[e2e] ../../data/demo/assets/RulesCoveragePage-B9l-rxP8.js                       2.52 kB │ gzip:     1.02 kB │ map:     5.90 kB
+[e2e] ../../data/demo/assets/StorageSection-uBdERQoj.js                          2.55 kB │ gzip:     1.16 kB │ map:     5.45 kB
+[e2e] ../../data/demo/assets/CounterNoticeForm-pGuyzSVA.js                       2.56 kB │ gzip:     1.05 kB │ map:     6.73 kB
+[e2e] ../../data/demo/assets/useImageGeneration-D3xwSB2G.js                      2.61 kB │ gzip:     1.20 kB │ map:    12.70 kB
+[e2e] ../../data/demo/assets/AfterSetupCard-DTfeeNir.js                          2.61 kB │ gzip:     1.24 kB │ map:     7.42 kB
+[e2e] ../../data/demo/assets/sheet-BXCmxFoA.js                                   2.63 kB │ gzip:     1.19 kB │ map:     8.41 kB
+[e2e] ../../data/demo/assets/sheet-DSFn8X3x.js                                   2.63 kB │ gzip:     1.19 kB │ map:     8.40 kB
+[e2e] ../../data/demo/assets/assistants-DEjC_Srp.js                              2.65 kB │ gzip:     0.91 kB │ map:     6.45 kB
+[e2e] ../../data/demo/assets/worldLinks-CSwI57c5.js                              2.67 kB │ gzip:     1.30 kB │ map:    15.17 kB
+[e2e] ../../data/demo/assets/tokenControl-DRMC6Kbw.js                            2.72 kB │ gzip:     1.14 kB │ map:    14.18 kB
+[e2e] ../../data/demo/assets/dndBeyond-Cz4aDq_7.js                               2.72 kB │ gzip:     0.79 kB │ map:     8.57 kB
+[e2e] ../../data/demo/assets/host-ChsR2j9F.js                                    2.73 kB │ gzip:     1.29 kB │ map:    31.29 kB
+[e2e] ../../data/demo/assets/systemPackIndexes-vF-YAkva.js                       2.76 kB │ gzip:     1.32 kB │ map:     3.04 kB
+[e2e] ../../data/demo/assets/scenes-B_qM7a_Z.js                                  2.77 kB │ gzip:     0.91 kB │ map:     9.42 kB
+[e2e] ../../data/demo/assets/GmToolRail-BAlDZLT8.js                              2.80 kB │ gzip:     1.27 kB │ map:    10.06 kB
+[e2e] ../../data/demo/assets/GuidedSetupLauncher-CSrwBDpV.js                     2.81 kB │ gzip:     1.42 kB │ map:     4.30 kB
+[e2e] ../../data/demo/assets/LoreMarkdownEditor-CylEBOkW.js                      2.91 kB │ gzip:     1.59 kB │ map:    13.27 kB
+[e2e] ../../data/demo/assets/CompendiumPreviews-DK5IbjXD.js                      2.91 kB │ gzip:     1.24 kB │ map:     9.11 kB
+[e2e] ../../data/demo/assets/SectionNav-46ZURmMI.js                              2.92 kB │ gzip:     1.48 kB │ map:     9.51 kB
+[e2e] ../../data/demo/assets/WorldAppearance-V4o9o3pn.js                         2.95 kB │ gzip:     1.49 kB │ map:    16.35 kB
+[e2e] ../../data/demo/assets/useInstanceSettings-B0DWC_eU.js                     3.02 kB │ gzip:     1.29 kB │ map:    15.08 kB
+[e2e] ../../data/demo/assets/ObjectiveLogList-BZc80wCD.js                        3.03 kB │ gzip:     1.33 kB │ map:     8.33 kB
+[e2e] ../../data/demo/assets/FeaturesSection-DPyTw7sP.js                         3.03 kB │ gzip:     1.48 kB │ map:     6.69 kB
+[e2e] ../../data/demo/assets/RevealControl-DxQA2joL.js                           3.04 kB │ gzip:     1.30 kB │ map:     8.53 kB
+[e2e] ../../data/demo/assets/DiscordSection-D9nT0AIJ.js                          3.06 kB │ gzip:     1.31 kB │ map:     7.92 kB
+[e2e] ../../data/demo/assets/AbilityCatalogueDialog-L_d8t-_Y.js                  3.10 kB │ gzip:     1.37 kB │ map:     9.60 kB
+[e2e] ../../data/demo/assets/MapImportTool-CnfixO5-.js                           3.13 kB │ gzip:     1.35 kB │ map:    10.18 kB
+[e2e] ../../data/demo/assets/QuickNpcDialog-BNf2pZ4s.js                          3.17 kB │ gzip:     1.44 kB │ map:     9.97 kB
+[e2e] ../../data/demo/assets/connectionSharing-Aro22sfs.js                       3.18 kB │ gzip:     1.03 kB │ map:    10.30 kB
+[e2e] ../../data/demo/assets/worldStatistics-D9xAdOlo.js                         3.18 kB │ gzip:     1.35 kB │ map:     9.22 kB
+[e2e] ../../data/demo/assets/playPause-BHlUp1X-.js                               3.19 kB │ gzip:     1.05 kB │ map:    11.07 kB
+[e2e] ../../data/demo/assets/saves-BIFLl94N.js                                   3.25 kB │ gzip:     0.97 kB │ map:     9.88 kB
+[e2e] ../../data/demo/assets/FeedbackSettingsPage-WPONXFpg.js                    3.28 kB │ gzip:     1.40 kB │ map:     9.31 kB
+[e2e] ../../data/demo/assets/WallTool-DrLh4TLU.js                                3.29 kB │ gzip:     1.32 kB │ map:    10.44 kB
+[e2e] ../../data/demo/assets/DiscordSection-BqKhFR5f.js                          3.35 kB │ gzip:     1.45 kB │ map:     8.36 kB
+[e2e] ../../data/demo/assets/discordInvites-BkbYoHXh.js                          3.37 kB │ gzip:     1.01 kB │ map:     9.33 kB
+[e2e] ../../data/demo/assets/PlayPausedPage-Dn1W5tHU.js                          3.38 kB │ gzip:     1.48 kB │ map:    11.24 kB
+[e2e] ../../data/demo/assets/imageGeneration-Cd3Esjmb.js                         3.38 kB │ gzip:     1.12 kB │ map:    13.51 kB
+[e2e] ../../data/demo/assets/kinds-CfJ9Uvx2.js                                   3.51 kB │ gzip:     1.49 kB │ map:     7.11 kB
+[e2e] ../../data/demo/assets/LoreRevisionHistory-BKmQxS4d.js                     3.53 kB │ gzip:     1.64 kB │ map:    10.84 kB
+[e2e] ../../data/demo/assets/NpcEditorPage-wT3bi9PV.js                           3.57 kB │ gzip:     1.62 kB │ map:    11.34 kB
+[e2e] ../../data/demo/assets/abilities-BjPNtbFu.js                               3.62 kB │ gzip:     0.93 kB │ map:    10.90 kB
+[e2e] ../../data/demo/assets/SharedActorPage-DtJE9ChC.js                         3.73 kB │ gzip:     1.58 kB │ map:    12.46 kB
+[e2e] ../../data/demo/assets/useAdminFeatures-CfxgvpNL.js                        3.79 kB │ gzip:     1.51 kB │ map:    11.05 kB
+[e2e] ../../data/demo/assets/items-Ck_Fqzv7.js                                   3.80 kB │ gzip:     1.00 kB │ map:    11.26 kB
+[e2e] ../../data/demo/assets/RegisterPage-znJkFAVg.js                            3.84 kB │ gzip:     1.63 kB │ map:    11.08 kB
+[e2e] ../../data/demo/assets/offlineQueue-PxHWyKqu.js                            3.88 kB │ gzip:     1.64 kB │ map:    36.10 kB
+[e2e] ../../data/demo/assets/SharedGeneratorsCard-C4PjPAER.js                    3.88 kB │ gzip:     1.59 kB │ map:    11.90 kB
+[e2e] ../../data/demo/assets/worldBooks-XtnJUj4O.js                              3.88 kB │ gzip:     1.12 kB │ map:    14.78 kB
+[e2e] ../../data/demo/assets/WaitingForYouSection-LAHEsBcT.js                    3.88 kB │ gzip:     1.59 kB │ map:    10.19 kB
+[e2e] ../../data/demo/assets/collection-C2aDXajx.js                              3.88 kB │ gzip:     1.01 kB │ map:    15.83 kB
+[e2e] ../../data/demo/assets/SharedItemPage-CbQ4S4HH.js                          3.99 kB │ gzip:     1.66 kB │ map:    13.15 kB
+[e2e] ../../data/demo/assets/LoreAutoLinks-D223NivJ.js                           4.08 kB │ gzip:     1.78 kB │ map:    16.74 kB
+[e2e] ../../data/demo/assets/SettingField-vSYXadze.js                            4.08 kB │ gzip:     1.79 kB │ map:    12.02 kB
+[e2e] ../../data/demo/assets/DiscordJoinPage-j-NPnISY.js                         4.12 kB │ gzip:     1.64 kB │ map:    11.09 kB
+[e2e] ../../data/demo/assets/admin-CNZEebTk.js                                   4.12 kB │ gzip:     1.11 kB │ map:     9.25 kB
+[e2e] ../../data/demo/assets/OAuthCallbackPage-CTFBNEv1.js                       4.13 kB │ gzip:     1.71 kB │ map:    12.46 kB
+[e2e] ../../data/demo/assets/LoreMarkdownRenderer-DP2xyY_D.js                    4.27 kB │ gzip:     1.97 kB │ map:    16.40 kB
+[e2e] ../../data/demo/assets/guidedSetups-DW-Xulk4.js                            4.28 kB │ gzip:     1.63 kB │ map:    10.03 kB
+[e2e] ../../data/demo/assets/useObjectives-CmfR7OpK.js                           4.33 kB │ gzip:     1.45 kB │ map:    11.67 kB
+[e2e] ../../data/demo/assets/attacks-b-S5SQ2_.js                                 4.34 kB │ gzip:     1.20 kB │ map:    11.64 kB
+[e2e] ../../data/demo/assets/SharedAbilityPage-Dm5C5sxj.js                       4.35 kB │ gzip:     1.68 kB │ map:    14.02 kB
+[e2e] ../../data/demo/assets/ShareConnectionDialog-BzbOA_bG.js                   4.38 kB │ gzip:     1.83 kB │ map:    12.65 kB
+[e2e] ../../data/demo/assets/ActorImageryPanel-CRIw9Q36.js                       4.43 kB │ gzip:     1.83 kB │ map:    16.51 kB
+[e2e] ../../data/demo/assets/pdf-CU0mU0mS.js                                     4.44 kB │ gzip:     1.78 kB │ map:    19.05 kB
+[e2e] ../../data/demo/assets/twoFactor-J2mZRirH.js                               4.48 kB │ gzip:     1.71 kB │ map:    22.62 kB
+[e2e] ../../data/demo/assets/interactives-CGIvwUFl.js                            4.52 kB │ gzip:     1.57 kB │ map:    23.12 kB
+[e2e] ../../data/demo/assets/ScenesPage-DwAv18FP.js                              4.53 kB │ gzip:     1.74 kB │ map:    13.62 kB
+[e2e] ../../data/demo/assets/TelemetrySection-CxysLyNr.js                        4.53 kB │ gzip:     1.84 kB │ map:    12.00 kB
+[e2e] ../../data/demo/assets/dist-Bmr-v1XH.js                                    4.81 kB │ gzip:     1.77 kB │ map:    19.01 kB
+[e2e] ../../data/demo/assets/systemPanels-rYPV2J42.js                            4.91 kB │ gzip:     1.81 kB │ map:    12.37 kB
+[e2e] ../../data/demo/assets/JoinWorldPage-CtUFJLxl.js                           5.02 kB │ gzip:     1.84 kB │ map:    15.40 kB
+[e2e] ../../data/demo/assets/subscriptionClient-biFQcO4I.js                      5.02 kB │ gzip:     2.06 kB │ map:    41.65 kB
+[e2e] ../../data/demo/assets/checkbox-DLTKG3aY.js                                5.07 kB │ gzip:     2.10 kB │ map:    16.72 kB
+[e2e] ../../data/demo/assets/switch-DbOECe5O.js                                  5.07 kB │ gzip:     2.04 kB │ map:    15.53 kB
+[e2e] ../../data/demo/assets/npc-detail-DiKBiP2X.js                              5.36 kB │ gzip:     1.92 kB │ map:    16.95 kB
+[e2e] ../../data/demo/assets/actors-CqQUX7CR.js                                  5.39 kB │ gzip:     1.35 kB │ map:    18.49 kB
+[e2e] ../../data/demo/assets/ObjectivesPage-Ck9iYRnv.js                          5.48 kB │ gzip:     2.09 kB │ map:    14.71 kB
+[e2e] ../../data/demo/assets/ItemEditorPage-CmNZqegX.js                          5.56 kB │ gzip:     2.24 kB │ map:    17.59 kB
+[e2e] ../../data/demo/assets/popover-BQSwAfQu.js                                 5.63 kB │ gzip:     2.07 kB │ map:    21.11 kB
+[e2e] ../../data/demo/assets/twoFactorEnrolment-Rbgoo4KK.js                      5.71 kB │ gzip:     2.09 kB │ map:    21.17 kB
+[e2e] ../../data/demo/assets/PlayersRecapPanel-D3pVcbkF.js                       5.71 kB │ gzip:     2.24 kB │ map:    14.74 kB
+[e2e] ../../data/demo/assets/WelcomePage-CFeBYJiw.js                             5.72 kB │ gzip:     1.77 kB │ map:    15.98 kB
+[e2e] ../../data/demo/assets/ImageGenerationPanel-DPoz0J0Z.js                    5.79 kB │ gzip:     2.02 kB │ map:    14.33 kB
+[e2e] ../../data/demo/assets/downloads-DD5XQx38.js                               5.89 kB │ gzip:     2.56 kB │ map:    27.35 kB
+[e2e] ../../data/demo/assets/LoreTimelinePage-lWtTyEdw.js                        5.95 kB │ gzip:     2.04 kB │ map:    15.86 kB
+[e2e] ../../data/demo/assets/CreateWorldPage-DHZDq3F4.js                         5.97 kB │ gzip:     2.44 kB │ map:    22.15 kB
+[e2e] ../../data/demo/assets/TableDifficulty-CwM3kxal.js                         5.98 kB │ gzip:     2.26 kB │ map:    21.08 kB
+[e2e] ../../data/demo/assets/SharedCollectionPage-BAdwrJgg.js                    6.00 kB │ gzip:     2.12 kB │ map:    19.25 kB
+[e2e] ../../data/demo/assets/BestiaryDialog-BNBB-u0h.js                          6.06 kB │ gzip:     2.53 kB │ map:    23.40 kB
+[e2e] ../../data/demo/assets/feedbackRedaction-BprCi1_C.js                       6.10 kB │ gzip:     2.94 kB │ map:    13.53 kB
+[e2e] ../../data/demo/assets/graphqlClient-ysW8pFtS.js                           6.27 kB │ gzip:     2.68 kB │ map:    38.91 kB
+[e2e] ../../data/demo/assets/OAuthProvidersTable-BqXtdzii.js                     6.30 kB │ gzip:     2.21 kB │ map:    19.91 kB
+[e2e] ../../data/demo/assets/useImageProvenance-DKJeB4YN.js                      6.36 kB │ gzip:     2.41 kB │ map:    19.64 kB
+[e2e] ../../data/demo/assets/AdminWelcomePage-iB-fu9CT.js                        6.36 kB │ gzip:     2.30 kB │ map:    16.71 kB
+[e2e] ../../data/demo/assets/ConnectAssistantPage-5JGoVJYu.js                    6.39 kB │ gzip:     2.52 kB │ map:    19.01 kB
+[e2e] ../../data/demo/assets/indexeddb-CCaNvEhz.js                               6.42 kB │ gzip:     2.10 kB │ map:    29.25 kB
+[e2e] ../../data/demo/assets/AssistantsSection-qaF63cLp.js                       6.43 kB │ gzip:     2.38 kB │ map:    18.17 kB
+[e2e] ../../data/demo/assets/DndBeyondSection-BO-j1Daz.js                        6.43 kB │ gzip:     2.28 kB │ map:    17.19 kB
+[e2e] ../../data/demo/assets/LoreTimeAndPlace-Bcp4XVJb.js                        6.52 kB │ gzip:     2.53 kB │ map:    19.01 kB
+[e2e] ../../data/demo/assets/TokenTool-RuHXJby7.js                               6.57 kB │ gzip:     2.28 kB │ map:    21.70 kB
+[e2e] ../../data/demo/assets/settings-5kEVZtXG.js                                6.71 kB │ gzip:     2.51 kB │ map:    44.29 kB
+[e2e] ../../data/demo/assets/loreLinking-BVL92AOR.js                             6.81 kB │ gzip:     1.85 kB │ map:    19.42 kB
+[e2e] ../../data/demo/assets/world-settings-BG6T6kEP.js                          6.98 kB │ gzip:     2.41 kB │ map:    18.60 kB
+[e2e] ../../data/demo/assets/useSheetImport-DLR3SPDU.js                          7.00 kB │ gzip:     2.94 kB │ map:    27.18 kB
+[e2e] ../../data/demo/assets/LoreRecapsPage-NWzvxRUT.js                          7.04 kB │ gzip:     2.54 kB │ map:    19.99 kB
+[e2e] ../../data/demo/assets/PlayerHome-CxA9Pm9a.js                              7.10 kB │ gzip:     2.40 kB │ map:    20.47 kB
+[e2e] ../../data/demo/assets/LoreGraphPage-ByQEpshG.js                           7.11 kB │ gzip:     2.98 kB │ map:    23.09 kB
+[e2e] ../../data/demo/assets/SessionSetupInviteLink-CYmXaPMJ.js                  7.43 kB │ gzip:     2.58 kB │ map:    22.34 kB
+[e2e] ../../data/demo/assets/HeroBuilderDialog-DbssncNC.js                       7.48 kB │ gzip:     2.89 kB │ map:    27.79 kB
+[e2e] ../../data/demo/assets/ActorSelectionPage-CSeLjIyn.js                      7.69 kB │ gzip:     2.88 kB │ map:    20.13 kB
+[e2e] ../../data/demo/assets/ShapeTool-7UHeSaER.js                               7.73 kB │ gzip:     2.81 kB │ map:    30.72 kB
+[e2e] ../../data/demo/assets/DmcaCompliancePage-BUJ8ez5P.js                      7.73 kB │ gzip:     2.74 kB │ map:    23.05 kB
+[e2e] ../../data/demo/assets/SectionStream-BNUYiGpi.js                           7.80 kB │ gzip:     2.98 kB │ map:    34.42 kB
+[e2e] ../../data/demo/assets/ConnectionsPage-FOvn_LUB.js                         7.96 kB │ gzip:     2.93 kB │ map:    20.31 kB
+[e2e] ../../data/demo/assets/InstanceSettingsPanel-C4m98FfX.js                   8.05 kB │ gzip:     2.76 kB │ map:    25.39 kB
+[e2e] ../../data/demo/assets/instanceSetup-BJhG0zF3.js                           8.42 kB │ gzip:     3.70 kB │ map:    38.66 kB
+[e2e] ../../data/demo/assets/GenerateImageDialog-ClLxOA6Y.js                     8.44 kB │ gzip:     3.01 kB │ map:    24.64 kB
+[e2e] ../../data/demo/assets/ActorSheet-geydWe5R.js                              8.50 kB │ gzip:     3.01 kB │ map:    35.48 kB
+[e2e] ../../data/demo/assets/SettingsPage-JN4lOJnf.js                            8.72 kB │ gzip:     3.40 kB │ map:    10.27 kB
+[e2e] ../../data/demo/assets/SceneDetailRoutePage-C74D4KCQ.js                    8.77 kB │ gzip:     3.18 kB │ map:    30.57 kB
+[e2e] ../../data/demo/assets/WorldSectionsPage-KvXTQJFV.js                       8.92 kB │ gzip:     3.69 kB │ map:    12.35 kB
+[e2e] ../../data/demo/assets/LegalSection-D9ZctVrX.js                            9.11 kB │ gzip:     3.05 kB │ map:    26.73 kB
+[e2e] ../../data/demo/assets/LightingTool-5w4oxGu5.js                            9.16 kB │ gzip:     2.99 kB │ map:    34.91 kB
+[e2e] ../../data/demo/assets/ProviderSetup-Br2k8C9c.js                           9.22 kB │ gzip:     3.20 kB │ map:    25.18 kB
+[e2e] ../../data/demo/assets/PhoneBoard-Cc6vpC4L.js                              9.35 kB │ gzip:     3.48 kB │ map:    31.37 kB
+[e2e] ../../data/demo/assets/combat-Ceo-83Su.js                                  9.50 kB │ gzip:     2.77 kB │ map:    40.62 kB
+[e2e] ../../data/demo/assets/ModerationReviewPage-D4ATy5x_.js                    9.69 kB │ gzip:     3.07 kB │ map:    29.73 kB
+[e2e] ../../data/demo/assets/WorldListPage-fRsNYjTG.js                           9.80 kB │ gzip:     3.27 kB │ map:    36.22 kB
+[e2e] ../../data/demo/assets/GuidedSetup-B7OHXpVV.js                             9.83 kB │ gzip:     3.51 kB │ map:    31.11 kB
+[e2e] ../../data/demo/assets/PlayersPage-DYQ2EX3K.js                            10.37 kB │ gzip:     3.56 kB │ map:    54.52 kB
+[e2e] ../../data/demo/assets/StorageSettingsPage-CPXFj8WN.js                    10.41 kB │ gzip:     3.38 kB │ map:    29.24 kB
+[e2e] ../../data/demo/assets/socketClient-BMSquIeh.js                           10.51 kB │ gzip:     3.68 kB │ map:    48.00 kB
+[e2e] ../../data/demo/assets/LocalAiSuitesSection-BiCqF3H8.js                   10.64 kB │ gzip:     3.62 kB │ map:    29.65 kB
+[e2e] ../../data/demo/assets/WorldCollectionsPage-OyKmY-eX.js                   10.65 kB │ gzip:     3.17 kB │ map:    35.06 kB
+[e2e] ../../data/demo/assets/SessionResourceTrade-Dw0S5iSK.js                   10.98 kB │ gzip:     2.74 kB │ map:    29.63 kB
+[e2e] ../../data/demo/assets/OverviewSection-Cu-D5EvU.js                        11.01 kB │ gzip:     3.67 kB │ map:    31.32 kB
+[e2e] ../../data/demo/assets/StandingPage-SO8MXFc4.js                           11.19 kB │ gzip:     3.91 kB │ map:    27.10 kB
+[e2e] ../../data/demo/assets/world-staging-B0c-rNRa.js                          11.64 kB │ gzip:     3.10 kB │ map:    38.41 kB
+[e2e] ../../data/demo/assets/WorldFrame-BBngUjW0.js                             11.94 kB │ gzip:     4.52 kB │ map:    43.07 kB
+[e2e] ../../data/demo/assets/lore-DfAS37JD.js                                   12.05 kB │ gzip:     2.68 kB │ map:    31.03 kB
+[e2e] ../../data/demo/assets/useCharacterRolls-DT3EGOUl.js                      12.10 kB │ gzip:     4.78 kB │ map:    50.50 kB
+[e2e] ../../data/demo/assets/useGenieSession-CR7nlGPi.js                        12.28 kB │ gzip:     3.21 kB │ map:    56.45 kB
+[e2e] ../../data/demo/assets/MailSection-CDvuSkWq.js                            12.51 kB │ gzip:     4.55 kB │ map:    44.86 kB
+[e2e] ../../data/demo/assets/LoginPage-D2ar4aGf.js                              13.20 kB │ gzip:     4.43 kB │ map:    44.71 kB
+[e2e] ../../data/demo/assets/IntegrationsSection-B9ezuxkj.js                    14.16 kB │ gzip:     4.11 kB │ map:    41.24 kB
+[e2e] ../../data/demo/assets/bevy-DyUWHkSq.js                                   14.44 kB │ gzip:     5.12 kB │ map:   117.37 kB
+[e2e] ../../data/demo/assets/saveBuiltHero-DLso3tUt.js                          14.55 kB │ gzip:     4.75 kB │ map:    47.88 kB
+[e2e] ../../data/demo/assets/InteractionTool-Bnx4px6W.js                        14.86 kB │ gzip:     5.25 kB │ map:    74.28 kB
+[e2e] ../../data/demo/assets/AbilityDetailPage-DSZSO8Ip.js                      15.06 kB │ gzip:     4.60 kB │ map:    53.00 kB
+[e2e] ../../data/demo/assets/ItemDetailPage-DpTzdS6o.js                         15.66 kB │ gzip:     4.70 kB │ map:    51.84 kB
+[e2e] ../../data/demo/assets/SecuritySettingsPage-CwMJibNb.js                   15.93 kB │ gzip:     4.72 kB │ map:    55.11 kB
+[e2e] ../../data/demo/assets/telemetryChunk-VTbfbuHs.js                         16.45 kB │ gzip:     6.19 kB │ map:    50.13 kB
+[e2e] ../../data/demo/assets/FeedbackDialog-SWZYaeZQ.js                         16.48 kB │ gzip:     5.79 kB │ map:    72.19 kB
+[e2e] ../../data/demo/assets/SignInSection-2VmX25Uc.js                          16.54 kB │ gzip:     4.82 kB │ map:    44.86 kB
+[e2e] ../../data/demo/assets/WorldDiscordCard-eTQi06Cd.js                       17.49 kB │ gzip:     4.92 kB │ map:    45.91 kB
+[e2e] ../../data/demo/assets/WorldSystemSettingsSection-CtrfZ0Bq.js             18.04 kB │ gzip:     6.01 kB │ map:    75.10 kB
+[e2e] ../../data/demo/assets/RulesEditor-Cn107AK0.js                            18.72 kB │ gzip:     5.36 kB │ map:    58.10 kB
+[e2e] ../../data/demo/assets/WorldOverviewSection-DadYehDv.js                   19.48 kB │ gzip:     5.75 kB │ map:    64.78 kB
+[e2e] ../../data/demo/assets/PlayPausesPage-DacWRSL2.js                         21.53 kB │ gzip:     5.23 kB │ map:    65.79 kB
+[e2e] ../../data/demo/assets/ObjectiveDetailPage-BerrDEHq.js                    21.73 kB │ gzip:     6.21 kB │ map:    67.82 kB
+[e2e] ../../data/demo/assets/sync-C-aNu05w.js                                   21.99 kB │ gzip:     6.50 kB │ map:   137.62 kB
+[e2e] ../../data/demo/assets/ActorSheet-DDTEhfde.js                             22.74 kB │ gzip:     7.18 kB │ map:    87.89 kB
+[e2e] ../../data/demo/assets/WorldConnectionsSection-Bl55Ybjr.js                23.63 kB │ gzip:     6.74 kB │ map:    71.82 kB
+[e2e] ../../data/demo/assets/select-VT7PbJ9R.js                                 23.67 kB │ gzip:     7.90 kB │ map:    89.13 kB
+[e2e] ../../data/demo/assets/SheetImportPage-DyX3n76u.js                        24.84 kB │ gzip:     8.17 kB │ map:    87.05 kB
+[e2e] ../../data/demo/assets/purify.es-DpzPDdkt.js                              26.84 kB │ gzip:    10.69 kB │ map:   157.86 kB
+[e2e] ../../data/demo/assets/utils-BpqWf5Pt.js                                  27.30 kB │ gzip:     8.73 kB │ map:   143.10 kB
+[e2e] ../../data/demo/assets/src-CkleuiUD.js                                    31.48 kB │ gzip:    10.36 kB │ map:   134.45 kB
+[e2e] ../../data/demo/assets/LoreDestinationPage-CmV-22iG.js                    32.03 kB │ gzip:     9.18 kB │ map:    96.96 kB
+[e2e] ../../data/demo/assets/legalDocuments-CmNciOp9.js                         32.72 kB │ gzip:    12.02 kB │ map:     9.24 kB
+[e2e] ../../data/demo/assets/SetupPage-BxX6-gkc.js                              39.79 kB │ gzip:    11.74 kB │ map:   128.60 kB
+[e2e] ../../data/demo/assets/LoreEntryDetailPage-CERUyvBK.js                    41.25 kB │ gzip:    11.02 kB │ map:   130.11 kB
+[e2e] ../../data/demo/assets/LibraryPage-4nxH2ifn.js                            41.50 kB │ gzip:    11.48 kB │ map:   140.79 kB
+[e2e] ../../data/demo/assets/ActorSheet-BFoXFG0V.js                             46.27 kB │ gzip:    12.26 kB │ map:   164.56 kB
+[e2e] ../../data/demo/assets/ActorDetailPage-BoTbPT5q.js                        60.21 kB │ gzip:    16.62 kB │ map:   248.31 kB
+[e2e] ../../data/demo/assets/engine-idioWP0w.js                                 69.59 kB │ gzip:    17.20 kB │ map:   244.19 kB
+[e2e] ../../data/demo/assets/CompendiumSections-Cg4KEDCD.js                    108.76 kB │ gzip:    31.69 kB │ map:   312.47 kB
+[e2e] ../../data/demo/assets/WorldPage-BzETp4DA.js                             227.72 kB │ gzip:    65.79 kB │ map:   990.84 kB
+[e2e] ../../data/demo/assets/srdSpells-BgVtQlaF.js                             662.90 kB │ gzip:   106.00 kB │ map:   920.85 kB
+[e2e] ../../data/demo/assets/esm-CSYxudM8.js                                   767.18 kB │ gzip:   258.97 kB │ map: 2,857.22 kB
+[e2e] ../../data/demo/assets/srdCreatures-D9RBnSFo.js                          960.14 kB │ gzip:   123.62 kB │ map: 1,370.77 kB
+[e2e] ../../data/demo/assets/index-yiI4SrTi.js                               1,225.06 kB │ gzip:   379.74 kB │ map: 3,746.62 kB
+
+[e2e] [plugin builtin:vite-reporter] 
+[e2e] (!) Some chunks are larger than 500 kB after minification. Consider:
+[e2e] - Using dynamic import() to code-split the application
+[e2e] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[e2e] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[e2e] ✓ built in 2.20s
+[e2e] Stack: tf-agent-a5364f3e1ddd38734-2e733f.
+[e2e] Building the template database (thunderforge_e2e_template)...
+[e2e] migrations: applied 201
+[e2e] Template ready.
+[gh0] github stub listening on http://127.0.0.1:36853
+[oa0] oauth stub listening on http://127.0.0.1:34765
+[db0] dndbeyond stub listening on http://127.0.0.1:42761
+[be0] migrations: up to date
+[be0] [Server] 🗄️  Database pool: max_size=8 min_idle=4 connection_timeout=10s
+[be0] {"v":0,"name":"thunderforge","msg":"telemetry: off (TELEMETRY=false). Nothing is sent anywhere. See docs/guides/telemetry.md","level":30,"hostname":"pop-os","pid":1646490,"time":"2026-12-23T04:18:47.576593499Z","target":"thunderforge","line":353,"file":"apps/thunderforge/src/main.rs"}
+[be0] [Server] 🚀 Materializing environment-configured OAuth providers
+[be0] [Server] 🚀 Starting PostgreSQL LISTEN background task
+[be0] [Server] 🚀 Starting world-event delivery loop
+[be0] [Server] ✅ git is available — lore repository sync can run
+[be0] [PubSub] 👂 Waking on world_events_channel, assistant_connection_ended, discord_requests notifications
+[be0] [Server] 🪪 Instance identity cabb91cf-4854-47ac-9c0b-5b7a6e1960cd
+[be0] [Server] 🚀 Starting lore repository sync task
+[be0] [Server] 🚀 Starting mail outbox sender task
+[be0] [Server] 🚀 Starting feedback delivery task
+[be0] [Server] 🚀 Starting account standing task
+[be0] [Server] 🚀 Starting presence listener task
+[be0] [Server] 🚀 Starting session cleanup task
+[be0] [Presence] Presence listener started (polling fallback)
+[be0] {"v":0,"name":"thunderforge","msg":"the database role this server connects as is a superuser or has BYPASSRLS, so row-level security is off for it: people's stored credentials (user_credentials) are guarded only by the server's own queries. Connect as a role that is neither (ADR-125).","level":40,"hostname":"pop-os","pid":1646490,"time":"2026-12-23T04:18:47.620425425Z","target":"thunderforge_server::db_role","line":47,"file":"crates/thunderforge-server/src/db_role.rs","superuser":true,"bypass_rls":true}
+[be0] [Server] 🚀 Starting canvas asset content-hash backfill task
+[be0] [mcp] ⚠️  THUNDERFORGE_E2E_MINT_ASSISTANT is set — /api/test/assistant-connection mints assistant connections without consent. Debug builds only.
+[be0] [Server] 🤖 Assistants: 199 tools at /mcp
+
+[fe0] > @thunderforge/web@1.0.0 dev /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/apps/web
+[fe0] > vite
+
+
+[fe0]  ERROR  (node:1646686) [DEP0205] DeprecationWarning: module.register() is deprecated. Use module.registerHooks() instead.
+[fe0] (Use `node --trace-deprecation ...` to show where the warning was created)
+
+
+[fe0]   VITE v8.0.10  ready in 534 ms
+
+[fe0]   ➜  Local:   http://127.0.0.1:44745/
+
+[fe0]  WARN  [vite-plugin-static-copy] No items found.
+
+[e2e] Shard 0 up on :44745 (db thunderforge_e2e_0).
+[e2e] 4 spec files sharded, 1 measured serially, 0 on the GitHub-applications stack.
+[e2e]   shard 0: 4 files, ~0.1 min estimated.
+[sh0] DELETE 0
+[sh0] DELETE 0
+[sh0] DELETE 0
+[sh0] DELETE 0
+[sh0] INSERT 0 1
+[sh0] INSERT 0 1
+[sh0] DELETE 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 3
+[be0] [auth] ⚠️  THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT is set — login and registration rate limiting is OFF. Debug builds only; never use this for anything reachable from outside this machine.
+
+[sh0] Running 16 tests using 1 worker
+
+[be0] [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=67 (+67), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=0, subs_refused=0, subs_delivered=0, subs_lagged=0
+[sh0]   ✓   1 [chromium] › e2e/auth-providers.spec.ts:182:7 › Env-var-configured OAuth providers render as login buttons (US1, T010-T012) › Discord — configured via OAUTH_DISCORD_* env vars — renders as a login button and its start endpoint redirects toward the real Discord authorize URL with a client-derived redirect_uri (1.2s)
+[sh0]   ✓   2 [chromium] › e2e/auth-providers.spec.ts:193:7 › Env-var-configured OAuth providers render as login buttons (US1, T010-T012) › two named Keycloak instances (default + _WORK_) both render as distinct login buttons and redirect to their own realms (quickstart Scenario 2, FR-012) (1.2s)
+[sh0]   ✓   3 [chromium] › e2e/auth-providers.spec.ts:214:7 › Env-var-configured OAuth providers render as login buttons (US1, T010-T012) › a fully-generic, unlisted OAuth2 provider renders identically to a built-in preset (quickstart Scenario 3, FR-002) (1.2s)
+[sh0]   ✓   4 [chromium] › e2e/auth-providers.spec.ts:227:7 › Username/password stays first-class regardless of OAuth provider count (US2, T015) › username/password sign-up and sign-in remain visible and functional alongside every configured provider, and resolve to one unified account (2.6s)
+[be0] [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=164 (+97), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=0, subs_refused=0, subs_delivered=0, subs_lagged=0
+[sh0]   ✓   5 [chromium] › e2e/auth-providers.spec.ts:470:7 › Admin panel: runtime provider configuration (US3, T017-T018, T021a) › admin adds credentials for a provider with no env vars set, and it goes live with no server restart (quickstart Scenario 5 steps 1-2) (2.7s)
+[sh0]   ✓   6 [chromium] › e2e/auth-providers.spec.ts:511:7 › Admin panel: runtime provider configuration (US3, T017-T018, T021a) › an env-sourced provider renders read-only (except enabled), and disabling it takes its login button away (quickstart Scenario 5 steps 3-4) (4.0s)
+[sh0]   ✓   7 [chromium] › e2e/auth-providers.spec.ts:584:7 › Admin panel: runtime provider configuration (US3, T017-T018, T021a) › no oauthClientSecret value ever appears in any admin panel network response (SC-004) (2.3s)
+[sh0]   ✓   8 [chromium] › e2e/auth-providers.spec.ts:612:7 › Custom login-button branding (US4, T022-T023) › default Keycloak instance shows the preset default label; the named _WORK_ instance shows its OAUTH_KEYCLOAK_WORK_LABEL override (quickstart Scenario 6 steps 1-2) (1.1s)
+[be0] [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=260 (+96), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=0, subs_refused=0, subs_delivered=0, subs_lagged=0
+[sh0]   ✓   9 [chromium] › e2e/auth-providers.spec.ts:635:9 › Custom login-button branding (US4, T022-T023) › with an admin session › admin sets a custom display name on a non-env provider row, with no env var involved (quickstart Scenario 6 step 3) (2.6s)
+[sh0]   ✓  10 [chromium] › e2e/auth-providers.spec.ts:684:7 › Secret never leaks to the browser (SC-004, T027) › no oauthClientSecret value ever appears in any network response on the sign-in screen (1.3s)
+
+[fe0]  WARN  8:19:21 PM [vite] (client) [console.warn] Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+
+[sh0]   ✓  11 [chromium] › e2e/dmca-takedown.spec.ts:77:7 › US1/US2: a claimant files a DMCA takedown notice against an item › a complete, statutorily-sufficient notice disables the item and shows the moderation banner (7.0s)
+[be0] [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=357 (+97), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=3, subs_refused=0, subs_delivered=0, subs_lagged=0
+
+[fe0]  WARN  8:19:28 PM [vite] (client) [console.warn] Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+
+[be0] [PubSub] 🧹 Released 1 idle world channel(s)
+[sh0]   ✓  12 [chromium] › e2e/dmca-takedown.spec.ts:133:7 › US1/US2: a claimant files a DMCA takedown notice against an item › an incomplete notice (missing statutory elements) is rejected, not silently dropped (5.6s)
+
+[fe0]  WARN  8:19:34 PM [vite] (client) [console.warn] Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+
+[be0] [PubSub] 🧹 Released 1 idle world channel(s)
+[be0] [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=454 (+97), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=0, subs_open=0, subs_opened=19, subs_refused=0, subs_delivered=0, subs_lagged=0
+[sh0]   ✓  13 [chromium] › e2e/live-sync.spec.ts:84:7 › Live sync reconnect (US2, T012/T013) › a dropped connection shows a persistent reconnecting indicator, then auto-recovers and re-fetches on restore (6.0s)
+[sh0]   ✓  14 [chromium] › e2e/resilience-refusals.spec.ts:111:7 › spec 127: hostile requests are refused, the server stays up › a signed-out caller meets the anonymous budgets (331ms)
+[be0] [PubSub] 🧹 Released 1 idle world channel(s)
+
+[fe0]  WARN  8:19:40 PM [vite] (client) [console.warn] Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+
+[sh0]   ✓  15 [chromium] › e2e/resilience-refusals.spec.ts:130:7 › spec 127: hostile requests are refused, the server stays up › a signed-in person meets the signed-in budgets, and uploads still fit (2.8s)
+
+[fe0]  WARN  8:19:43 PM [vite] (client) [console.warn] Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+
+[be0] [PubSub] 🧹 Released 1 idle world channel(s)
+[be0] [PubSub] 📊 Metrics [10s]: sent=0 (+0), dropped=0 (+0), polls=551 (+97), cursor=0, errors=0, panics=0, timeouts=0, wakes=1, sockets=2, subs_open=9, subs_opened=43, subs_refused=0, subs_delivered=0, subs_lagged=0
+[be0] [PubSub] 📢 Event id=1 code=14 world=01a2a120-62fc-79a3-8b6b-eaf0613a9eb5 → 9 subscriber(s); 1 world(s) currently routed
+
+[fe0]  WARN  8:19:49 PM [vite] (client) [console.warn] useCanvasEngine: Canvas not found after 5 seconds
+
+[be0] [PubSub] 📊 Metrics [10s]: sent=2 (+2), dropped=0 (+0), polls=649 (+98), cursor=1, errors=0, panics=0, timeouts=0, wakes=4, sockets=4, subs_open=19, subs_opened=57, subs_refused=0, subs_delivered=28, subs_lagged=0
+[sh0]   ✓  16 [chromium] › e2e/resilience-refusals.spec.ts:193:7 › spec 127: hostile requests are refused, the server stays up › a second page keeps receiving a token move through the hostile requests (16.2s)
+
+[sh0]   16 passed (1.1m)
+[e2e] Sharded lane done; running the measured specs alone.
+[sh0] DELETE 0
+[sh0] DELETE 0
+[sh0] DELETE 0
+[sh0] DELETE 0
+[sh0] INSERT 0 1
+[sh0] INSERT 0 1
+[sh0] DELETE 10
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 0
+[sh0] INSERT 0 3
+[be0] [PubSub] 🧹 Released 1 idle world channel(s)
+
+[sh0] Running 1 test using 1 worker
+
+[be0] [PubSub] 📊 Metrics [10s]: sent=2 (+0), dropped=0 (+0), polls=714 (+65), cursor=2, errors=0, panics=0, timeouts=0, wakes=4, sockets=0, subs_open=0, subs_opened=57, subs_refused=0, subs_delivered=28, subs_lagged=0
+
+[fe0]  WARN  8:20:08 PM [vite] (client) [console.warn] Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifetime of the component.
+
+[be0] [PubSub] 📢 Event id=3 code=16 world=01a2a120-c538-7a62-acbf-90495d9e2bec → 1 subscriber(s); 1 world(s) currently routed
+[be0] [PubSub] 📊 Metrics [10s]: sent=3 (+1), dropped=0 (+0), polls=812 (+98), cursor=3, errors=0, panics=0, timeouts=0, wakes=6, sockets=2, subs_open=9, subs_opened=95, subs_refused=0, subs_delivered=29, subs_lagged=0
+
+[fe0]  WARN  8:20:18 PM [vite] (client) [console.warn] useCanvasEngine: Canvas not found after 5 seconds
+
+[be0] [PubSub] 📊 Metrics [10s]: sent=3 (+0), dropped=0 (+0), polls=910 (+98), cursor=3, errors=0, panics=0, timeouts=0, wakes=6, sockets=2, subs_open=9, subs_opened=95, subs_refused=0, subs_delivered=29, subs_lagged=0
+[be0] [PubSub] 📢 Event id=4 code=13 world=01a2a120-c538-7a62-acbf-90495d9e2bec → 9 subscriber(s); 1 world(s) currently routed
+[sh0] SC-007: demo.dd2vtt import took 15473ms
+[sh0]   ✓  1 [chromium] › e2e/canvas-authoring-map-import.spec.ts:32:7 › Native canvas authoring: map import and scene switching › importing a map into one scene, creating a second scene, importing a different map, and switching between them keeps each scene's content isolated (30.2s)
+
+[sh0]   1 passed (38.6s)
+[e2e] Recorded durations to .e2e-shards-durations.json.
+[e2e] Finished in 1.8 minutes.
+[e2e]   parallel lane, shard 0: passed
+[e2e]   serial lane, shard 0: passed
+[e2e] Recorded slice resilience: 779s to scripts/e2e/slice-durations.json.
+[dev] Stopping 5 process(es) with SIGTERM...
+[be0] {"v":0,"name":"thunderforge","msg":"signal received, starting graceful shutdown","level":30,"hostname":"pop-os","pid":1646490,"time":"2026-12-23T04:20:37.029162669Z","target":"thunderforge::lifecycle","line":96,"file":"apps/thunderforge/src/lifecycle.rs"}
+[fe0] /home/mbruno/development/thunderforge/ThunderForgeVTT/.claude/worktrees/agent-a5364f3e1ddd38734/apps/web:
+[fe0]  ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @thunderforge/web@1.0.0 dev: `vite`
+[fe0] Command failed with signal "SIGTERM"
+[be0] {"v":0,"name":"thunderforge","msg":"server stopped; flushing telemetry","level":30,"hostname":"pop-os","pid":1646490,"time":"2026-12-23T04:20:37.033142145Z","target":"thunderforge::lifecycle","line":45,"file":"apps/thunderforge/src/lifecycle.rs","elapsed_ms":108681}
+[e2e] e2e slice resilience: 5 specs (1 shard)
+[e2e] Totals: 17 passed, 0 failed, 0 flaky, 0 skipped.
+[e2e] Summary: e2e-summary.json; history: .e2e-history.jsonl (node scripts/e2e-flakes.mjs).
+e2e exit 0 wall 780s
+exit 0
