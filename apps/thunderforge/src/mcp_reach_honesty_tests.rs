@@ -59,10 +59,51 @@ fn staged_piece(conn: &mut TestDb, world: Uuid, user: Uuid) -> Uuid {
     })
 }
 
+/// A share of `user`'s generator with `world`, and a request through it
+/// awaiting `user`'s decision (spec 125): (share, request). The same rows
+/// as reach's own tests.
+fn share_and_request(conn: &mut TestDb, world: Uuid, user: Uuid) -> (Uuid, Uuid) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            let share = Uuid::now_v7();
+            sqlx::query!(
+                "INSERT INTO connection_shares
+           (id, kind, connection_id, world_id, sharer_id, sharer_name, run_mode, targets,
+            created_by, updated_by)
+         VALUES ($1, 'local_ai', $2, $3, $4, 'A', 'waits_for_approval', 'own_characters', $4, $4)",
+                share,
+                Uuid::now_v7(),
+                world,
+                user,
+            )
+            .execute(&mut *c)
+            .await
+            .expect("a share");
+            let request = Uuid::now_v7();
+            sqlx::query!(
+                "INSERT INTO shared_requests
+           (id, share_id, world_id, asker_id, asker_name, kind, subject_id, approval,
+            created_by, updated_by)
+         VALUES ($1, $2, $3, $4, 'B', 'local_ai', $5, 'awaiting', $4, $4)",
+                request,
+                share,
+                world,
+                user,
+                Uuid::now_v7(),
+            )
+            .execute(&mut *c)
+            .await
+            .expect("a request");
+            (share, request)
+        })
+    })
+}
+
 /// An id of each kind, all in the world the grant leaves out.
 fn ungranted_ids(conn: &mut TestDb, user: Uuid, world: Uuid) -> BTreeMap<IdKind, Uuid> {
     let scene = insert_test_scene(conn, world, user);
     let actor = insert_test_actor(conn, world, scene, user);
+    let (share, request) = share_and_request(conn, world, user);
     BTreeMap::from([
         (IdKind::World, world),
         (IdKind::Scene, scene),
@@ -101,6 +142,11 @@ fn ungranted_ids(conn: &mut TestDb, user: Uuid, world: Uuid) -> BTreeMap<IdKind,
         // an id leading nowhere is refused the same way, and its `actorId`
         // is the other world's actor.
         (IdKind::ActorImport, Uuid::new_v4()),
+        // Spec 125: a real share with the other world, and a real request
+        // through it awaiting the person's own decision, so it is theirs
+        // and only the grant stands in the way.
+        (IdKind::ConnectionShare, share),
+        (IdKind::SharedRequest, request),
     ])
 }
 
@@ -117,7 +163,11 @@ fn fill(
 ) -> (Value, bool) {
     let wrap = |v: Value| if list { json!([v]) } else { v };
     match kind {
-        Some(IdKind::AccountScoped) => return (wrap(json!(Uuid::new_v4().to_string())), false),
+        // Spec 125's own connection is account-scoped too: reach skips it
+        // and the resolver checks it is the caller's.
+        Some(IdKind::AccountScoped | IdKind::OwnConnection) => {
+            return (wrap(json!(Uuid::new_v4().to_string())), false);
+        }
         Some(kind) => return (wrap(json!(ids[&kind].to_string())), true),
         None => {}
     }

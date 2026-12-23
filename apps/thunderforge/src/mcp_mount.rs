@@ -182,6 +182,28 @@ mod tests {
         // sessions started and ended, post choices, a recap posted to
         // Discord (4), and what a lost Discord role does (1), under
         // `connections:read` and `connections:write`.
-        assert_eq!(tools.len(), 185, "{tools:?}");
+        // Spec 125: sharing a generator with a world: a share made, changed
+        // and stopped, requests waiting for the sharer approved or declined
+        // (5), the sharer's shares and waiting requests read (2), under
+        // `images:share`; the world's shares read under `images:generate`
+        // (1); and, the Game Master's, sharing allowed in a world and a
+        // member's share stopped under `connections:write` (2).
+        for share in [
+            "shareConnection",
+            "myConnectionShares",
+            "worldConnectionShares",
+            "pendingSharedRequests",
+            "setWorldConnectionSharing",
+        ] {
+            assert!(tools.iter().any(|t| t == share), "{share} is a tool");
+        }
+        // Spec 126: rules set on an ability or an item and a damage effect's
+        // type (4) and an entry marked "needs a ruling" (1) under
+        // `items:write`, the mark taken away under `content:delete` (1), and
+        // the world's rules coverage read under `world:read` (1).
+        for rules in ["setItemRules", "setRulesMark", "worldRulesCoverage"] {
+            assert!(tools.iter().any(|t| t == rules), "{rules} is a tool");
+        }
+        assert_eq!(tools.len(), 199, "{tools:?}");
     }
 }
