@@ -32,7 +32,7 @@
  * is the red run T021 keeps.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { createWriteStream, existsSync, readFileSync } from "node:fs";
+import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -298,17 +298,26 @@ async function hostileRequests() {
       `a literal nested 5 000 deep is refused by literal_nesting (${JSON.stringify(r3.body?.errors?.[0]?.extensions)}, ${Date.now() - started} ms)`,
     );
 
-    const big = JSON.stringify({ query: "{ __typename }", variables: { pad: "x".repeat(2 * 1024 * 1024) } });
-    const r4 = await fetch(`${base}/api/graphql/public`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: big,
-    });
+    // The server answers 413 as soon as it reads the declared length and
+    // closes without reading the body (RFC 9110 allows it). Node's fetch
+    // fails its write with EPIPE and drops that answer; curl reads it, as
+    // a browser does, so curl sends this one.
+    const bigFile = path.join(ROOT, "target/resilience-probe-2mib.json");
+    writeFileSync(
+      bigFile,
+      JSON.stringify({ query: "{ __typename }", variables: { pad: "x".repeat(2 * 1024 * 1024) } }),
+    );
+    const curl = spawnSync(
+      "curl",
+      ["-s", "-w", "\n%{http_code}", "-H", "content-type: application/json", "--data-binary", `@${bigFile}`, `${base}/api/graphql/public`],
+      { encoding: "utf8" },
+    );
+    const [bodyText, status4] = [curl.stdout.slice(0, curl.stdout.lastIndexOf("\n")), curl.stdout.slice(curl.stdout.lastIndexOf("\n") + 1)];
     let b4 = null;
     try {
-      b4 = await r4.json();
+      b4 = JSON.parse(bodyText);
     } catch {}
-    check(r4.status === 413 && b4?.error === "body_size", `a 2 MiB JSON body is refused 413 body_size (${r4.status})`);
+    check(status4 === "413" && b4?.error === "body_size", `a 2 MiB JSON body is refused 413 body_size (${status4} ${bodyText.slice(0, 80)})`);
 
     check(!server.exited, "the process is alive after the hostile requests");
     const ordinary = await publicQuery(base, "{ __typename }");

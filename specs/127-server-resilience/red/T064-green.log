@@ -1,0 +1,21 @@
+migrations: applied 201
+ok   the watching socket receives ticks
+ok   GET /api/__probe/panic answers 500 internal_error (500)
+ok   { _probePanic } answers 500 (500)
+ok   POST /mcp/__probe/panic answers 500 (500)
+ok   the panicking subscription's socket is closed with 1013, which the web client retries (1013)
+ok   the watching socket still receives ticks after
+ok   the process is alive
+ok   /api/readyz answers 200 (200)
+ok   an ordinary query answers
+ok   one contained-panic line for http (1)
+ok   one contained-panic line for graphql (1)
+ok   one contained-panic line for mcp (1)
+ok   one contained-panic line for websocket (1)
+ok   the server waits for a database that opens after 10 s and serves (13105 ms)
+ok   with no database it exits non-zero naming the cause ({"code":1,"signal":null,"at":1797998057273})
+ok   SIGTERM exits in < 20 s (101 ms)
+ok   every socket was closed with 1012 (1012, 1012, 1012)
+
+resilience probe: 4 panics contained, server still serving
+exit 0
