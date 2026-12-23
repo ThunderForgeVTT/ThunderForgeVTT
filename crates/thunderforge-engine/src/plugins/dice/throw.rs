@@ -177,7 +177,7 @@ fn record_landed(throw: &Throw) {
         .iter()
         .zip(&view.dice)
         .map(|(die, die_view)| {
-            let sides = throw.spec.resolution.dice[die.outcome].sides;
+            let sides = &throw.spec.resolution.dice[die.outcome].sides;
             LandedDie::of(die, sides, die_view.path.rest)
         })
         .collect();

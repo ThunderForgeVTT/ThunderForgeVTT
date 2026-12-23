@@ -81,13 +81,14 @@ pub enum ShapeKind {
     Coin,
     /// A disc with `1` and `2`.
     D2,
-    /// Any other size: a disc showing the landed value.
+    /// Any other size, or a die of listed faces (by how many it lists): a
+    /// disc showing the landed value.
     Disc(u32),
 }
 
 impl ShapeKind {
-    pub fn of(sides: DieSides) -> Self {
-        match sides {
+    pub fn of(sides: &DieSides) -> Self {
+        match *sides {
             DieSides::Fate => Self::Fate,
             DieSides::Coin => Self::Coin,
             DieSides::Numeric(4) => Self::D4,
@@ -100,6 +101,7 @@ impl ShapeKind {
             DieSides::Numeric(3) => Self::D3,
             DieSides::Numeric(2) => Self::D2,
             DieSides::Numeric(n) => Self::Disc(n),
+            DieSides::Faces(ref faces) => Self::Disc(faces.len() as u32),
         }
     }
 }
@@ -182,7 +184,7 @@ pub fn expand(spec: &ThrowSpec) -> (Vec<ThrowDie>, usize) {
     let mut total = 0usize;
 
     for (outcome, die) in spec.resolution.dice.iter().enumerate() {
-        let shape = ShapeKind::of(die.sides);
+        let shape = ShapeKind::of(&die.sides);
         let succeeded = marks.as_ref().and_then(|m| m.get(outcome).copied());
         let Some(&first) = die.rolls.first() else {
             continue;
@@ -215,14 +217,18 @@ pub fn expand(spec: &ThrowSpec) -> (Vec<ThrowDie>, usize) {
                     }
                     current.segments.push(segment);
                 }
-                ChainStep::Explode => chain.push(ThrowDie {
-                    shape,
-                    outcome,
-                    segments: vec![segment],
-                    explosion_of: Some(head),
-                    kept: die.kept,
-                    succeeded,
-                }),
+                // A roll added (less 1 when it penetrates) or taken off is
+                // one more die on the board.
+                ChainStep::Explode | ChainStep::Penetrate | ChainStep::Implode => {
+                    chain.push(ThrowDie {
+                        shape,
+                        outcome,
+                        segments: vec![segment],
+                        explosion_of: Some(head),
+                        kept: die.kept,
+                        succeeded,
+                    })
+                }
             }
         }
         // A clamp shows as a struck face. An exploded die's final value is

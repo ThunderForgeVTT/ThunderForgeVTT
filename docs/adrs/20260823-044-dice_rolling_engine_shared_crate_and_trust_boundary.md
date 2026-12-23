@@ -1,7 +1,9 @@
 # ADR-044: Dice Rolling Engine — Shared Crate and Server-Authoritative Trust Boundary
 
 **Date:** 2026-08-23
-**Status:** ACCEPTED
+**Status:** ACCEPTED (amended 2026-12-22 by spec 128: the engine is now the
+shared crate `mbr-dice`, ThunderForge dialect, behind `crates/thunderforge-dice`;
+the trust boundary is unchanged)
 **Participants:** ThunderForgeVTT Team
 **Extends:** ADR-038 (Canvas-Core Crate Split for Native Testability)
 **Supersedes:** `packs/systems/dnd5e/engine/src/dice.rs` (see Consequences)

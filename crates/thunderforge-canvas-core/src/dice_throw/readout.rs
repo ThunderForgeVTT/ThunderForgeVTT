@@ -91,13 +91,22 @@ fn sum(addends: &[thunderforge_dice::Addend], kind: &ResolutionKind) -> Option<S
 }
 
 /// The formula with each bound placeholder replaced by its value, matched
-/// as a whole identifier.
+/// as a whole identifier. A label (`[...]`) is text a player typed, so it is
+/// copied as written (spec 128 FR-007).
 fn substitute(formula: &str, throw: &ThrowSpec) -> String {
     let mut out = String::new();
     let chars: Vec<char> = formula.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        if c == '[' {
+            let end = (i..chars.len())
+                .find(|&j| chars[j] == ']')
+                .map_or(chars.len(), |j| j + 1);
+            out.extend(&chars[i..end]);
+            i = end;
+            continue;
+        }
         let starts = (c.is_ascii_alphabetic() || c == '_')
             && (i == 0 || !(chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_'));
         if !starts {

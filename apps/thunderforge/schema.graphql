@@ -4263,6 +4263,10 @@ enum DieSidesKind {
 	NUMERIC
 	FATE
 	COIN
+	"""
+	Spec 128: a die of listed faces, such as `d{0,0,1,1,2,3}`.
+	"""
+	FACES
 }
 
 """
@@ -4271,6 +4275,14 @@ Why a value in a die's chain after the first was rolled (spec 083).
 enum DieStep {
 	REROLL
 	EXPLODE
+	"""
+	Spec 128: added, less 1 (`xp`).
+	"""
+	PENETRATE
+	"""
+	Spec 128: taken off (`i`).
+	"""
+	IMPLODE
 }
 
 type DiscordChannel {
@@ -5995,6 +6007,10 @@ type GraphQLDieOutcome {
 	"""
 	numericSides: Int
 	"""
+	Set iff `sides_kind == FACES`: the faces as the formula lists them.
+	"""
+	faces: [Int!]
+	"""
 	Full chain: original roll + every reroll/explosion of this die.
 	"""
 	rolls: [Int!]!
@@ -6005,6 +6021,11 @@ type GraphQLDieOutcome {
 	steps: [DieStep!]!
 	kept: Boolean!
 	finalValue: Int!
+	"""
+	Spec 128: the label of the die's term, such as `fire` in `2d6[fire]`.
+	Text a player typed: escape it wherever it is shown.
+	"""
+	label: String
 }
 
 """

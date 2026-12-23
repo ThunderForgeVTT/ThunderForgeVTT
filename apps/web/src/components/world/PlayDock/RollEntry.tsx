@@ -59,7 +59,9 @@ function struckRolls(die: DieOutcomeRecord): number[] {
     .filter((_, at) => (steps[at] ?? "REROLL") === "REROLL");
   const last = die.rolls[die.rolls.length - 1];
   if (
-    !steps.includes("EXPLODE") &&
+    // Only a chain of rerolls ends on its own last value: one that explodes,
+    // penetrates or implodes comes to its sum (spec 128).
+    steps.every((step) => step === "REROLL") &&
     last !== undefined &&
     last !== die.finalValue
   ) {

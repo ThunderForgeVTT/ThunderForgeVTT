@@ -13,11 +13,14 @@
 export interface Resolution {
   formula: string;
   dice: Array<{
-    sides: { Numeric: number } | "Fate" | "Coin";
+    /** Spec 128 adds `Faces`, a die of listed faces. */
+    sides: { Numeric: number } | { Faces: number[] } | "Fate" | "Coin";
     rolls: number[];
-    steps?: Array<"Reroll" | "Explode">;
+    steps?: Array<"Reroll" | "Explode" | "Penetrate" | "Implode">;
     kept: boolean;
     final_value: number;
+    /** Spec 128: the die's label, text a player typed; absent when none. */
+    label?: string;
   }>;
   kind: { Total: number } | { SuccessCount: number };
 }
@@ -47,16 +50,27 @@ export function diceCommand(
       resultValue:
         "Total" in detail.kind ? detail.kind.Total : detail.kind.SuccessCount,
       dice: detail.dice.map((die) => ({
-        sidesKind:
-          typeof die.sides === "object" ? "NUMERIC" : die.sides.toUpperCase(),
-        numericSides: typeof die.sides === "object" ? die.sides.Numeric : null,
+        sidesKind: sidesKind(die.sides),
+        numericSides:
+          typeof die.sides === "object" && "Numeric" in die.sides
+            ? die.sides.Numeric
+            : null,
+        faces:
+          typeof die.sides === "object" && "Faces" in die.sides
+            ? die.sides.Faces
+            : null,
         rolls: die.rolls,
-        steps: (die.steps ?? []).map((step) =>
-          step === "Explode" ? "EXPLODE" : "REROLL",
-        ),
+        steps: (die.steps ?? []).map((step) => step.toUpperCase()),
         kept: die.kept,
         finalValue: die.final_value,
+        label: die.label ?? null,
       })),
     },
   };
+}
+
+/** `GraphQLDieOutcome.sidesKind` for a die's `sides` as serde writes them. */
+function sidesKind(sides: Resolution["dice"][number]["sides"]): string {
+  if (typeof sides === "string") return sides.toUpperCase();
+  return "Numeric" in sides ? "NUMERIC" : "FACES";
 }

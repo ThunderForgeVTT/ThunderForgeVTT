@@ -85,6 +85,7 @@ fn a_dies_steps_are_exposed_in_order() {
         steps: vec![ChainStep::Reroll, ChainStep::Explode],
         kept: true,
         final_value: 3,
+        label: None,
     };
     assert_eq!(
         GraphQLDieOutcome::from(&die).steps,

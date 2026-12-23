@@ -137,7 +137,10 @@ async fn a_gm_eyes_roll_posts_masked_then_whole_when_revealed() {
     let masked = &posts[0].2;
     assert_eq!(
         *masked,
-        format!("{} rolled for the GM: ****", t.username(t.player).await)
+        format!(
+            "{} rolled for the GM: ****",
+            crate::discord::post_sources::escape_markdown(&t.username(t.player).await)
+        )
     );
     assert!(!masked.contains("1d20") && !masked.contains("Stealth"));
 

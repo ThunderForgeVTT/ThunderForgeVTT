@@ -179,3 +179,42 @@ describe("RollEntry source", () => {
     );
   });
 });
+
+describe("RollEntry labels (spec 128 FR-007)", () => {
+  const typed = '<img src=x onerror="alert(1)">';
+
+  it("shows a dice label and the roll's label as text, never markup", () => {
+    const entry = roll([]);
+    entry.label = typed;
+    entry.formula = `2d6[${typed}] + 5`;
+    entry.resolution = {
+      ...entry.resolution,
+      formula: entry.formula,
+      dice: entry.resolution.dice.map((die) => ({ ...die, label: typed })),
+    };
+    const html = markup(entry);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+  });
+
+  it("strikes nothing on a penetrating or imploding die but rerolls", () => {
+    const entry = roll([]);
+    entry.formula = "1d6xp";
+    entry.resolution = {
+      ...entry.resolution,
+      formula: "1d6xp",
+      dice: [
+        {
+          sidesKind: "NUMERIC",
+          numericSides: 6,
+          rolls: [6, 4],
+          steps: ["PENETRATE"],
+          kept: true,
+          finalValue: 9,
+        },
+      ],
+      resultValue: 9,
+    };
+    expect(markup(entry)).not.toContain("roll-die-struck");
+  });
+});

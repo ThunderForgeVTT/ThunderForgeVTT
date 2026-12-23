@@ -58,10 +58,12 @@ describe("buildDiceThrow (contracts/engine-dice.md)", () => {
         {
           sidesKind: "NUMERIC",
           numericSides: 20,
+          faces: null,
           rolls: [4, 13],
           steps: ["REROLL"],
           kept: true,
           finalValue: 13,
+          label: null,
         },
       ],
     });

@@ -53,7 +53,13 @@ async fn a_linked_players_roll_is_theirs_recorded_from_discord_and_on_the_table(
     assert_eq!(posts.len(), 1, "{posts:?}");
     assert_eq!(posts[0].0, format!("roll:{}", roll.id));
     assert!(posts[0].2.ends_with(&total), "the same total: {posts:?}");
-    assert!(posts[0].2.starts_with(&t.username(t.player).await));
+    assert!(
+        posts[0]
+            .2
+            .starts_with(&crate::discord::post_sources::escape_markdown(
+                &t.username(t.player).await
+            ))
+    );
 }
 
 /// US7 scenarios 1 and 2, T040: a check is rolled through `roll_check_impl`

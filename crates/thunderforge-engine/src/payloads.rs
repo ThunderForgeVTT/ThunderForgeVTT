@@ -649,6 +649,9 @@ pub(crate) struct DiceDiePayload {
     pub(crate) sides_kind: String,
     #[serde(default)]
     pub(crate) numeric_sides: Option<u32>,
+    /// Spec 128: a die of listed faces, as written.
+    #[serde(default)]
+    pub(crate) faces: Option<Vec<i64>>,
     #[serde(default)]
     pub(crate) rolls: Vec<i64>,
     #[serde(default)]
@@ -656,6 +659,9 @@ pub(crate) struct DiceDiePayload {
     #[serde(default = "kept_by_default")]
     pub(crate) kept: bool,
     pub(crate) final_value: i64,
+    /// Spec 128: the die's label, text a player typed.
+    #[serde(default)]
+    pub(crate) label: Option<String>,
 }
 
 fn kept_by_default() -> bool {
@@ -675,6 +681,7 @@ impl From<DiceRollPayload> for thunderforge_canvas_core::dice_throw::ThrowSpec {
                     ("FATE", _) => DieSides::Fate,
                     ("COIN", _) => DieSides::Coin,
                     ("NUMERIC", Some(n)) => DieSides::Numeric(n),
+                    ("FACES", _) => DieSides::Faces(die.faces.clone().unwrap_or_default()),
                     _ => DieSides::Numeric(0),
                 },
                 rolls: if die.rolls.is_empty() {
@@ -687,11 +694,14 @@ impl From<DiceRollPayload> for thunderforge_canvas_core::dice_throw::ThrowSpec {
                     .iter()
                     .map(|step| match step.as_str() {
                         "EXPLODE" => ChainStep::Explode,
+                        "PENETRATE" => ChainStep::Penetrate,
+                        "IMPLODE" => ChainStep::Implode,
                         _ => ChainStep::Reroll,
                     })
                     .collect(),
                 kept: die.kept,
                 final_value: die.final_value,
+                label: die.label,
             })
             .collect();
         let kind = match roll.result_kind.as_str() {

@@ -25,6 +25,8 @@ interface Thrown {
     steps: string[];
     kept: boolean;
     finalValue: number;
+    faces?: number[] | null;
+    label?: string | null;
   }>;
 }
 const thrown = (formula: string) => {
@@ -111,4 +113,28 @@ test("each throw gets its own id when none is given", () => {
   const a = diceCommand(detail, { rollerName: "x" }).roll as Thrown;
   const b = diceCommand(detail, { rollerName: "x" }).roll as Thrown;
   assert.notEqual(a.id, b.id);
+});
+
+test("spec 128: dice of listed faces, penetrating rolls and labels are carried", () => {
+  const { roll: faces } = thrown("2d{0,0,1,3}[<b>fire</b>]");
+  assert.equal(faces.dice.length, 2);
+  for (const die of faces.dice) {
+    assert.equal(die.sidesKind, "FACES");
+    assert.equal(die.numericSides, null);
+    assert.deepEqual(die.faces, [0, 0, 1, 3]);
+    assert.ok([0, 1, 3].includes(die.finalValue));
+    // The label as typed; whoever shows it escapes it.
+    assert.equal(die.label, "<b>fire</b>");
+  }
+  for (let s = 1; s < 500; s++) {
+    const word = Math.imul(s, 0x9e3779b1) >>> 0;
+    const detail = JSON.parse(
+      roll("1d6xp", "{}", new Uint32Array([word, word ^ 0xdeadbeef, ~word >>> 0, word >>> 3])),
+    ) as Resolution;
+    if ((detail.dice[0]!.steps ?? []).length === 0) continue;
+    const die = (diceCommand(detail, { rollerName: "x" }).roll as Thrown).dice[0]!;
+    assert.ok(die.steps.every((st) => st === "PENETRATE"));
+    return;
+  }
+  assert.fail("no seed in 500 penetrated a d6");
 });

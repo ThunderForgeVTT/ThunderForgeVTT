@@ -18,10 +18,12 @@ const ROLL_RESOLUTION_FIELDS = `
   dice {
     sidesKind
     numericSides
+    faces
     rolls
     steps
     kept
     finalValue
+    label
   }
   resultKind
   resultValue

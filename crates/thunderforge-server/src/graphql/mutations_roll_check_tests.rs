@@ -638,6 +638,7 @@ async fn a_checks_adjudicator_is_shown_the_roll_and_the_worlds_settings() {
         steps: vec![],
         kept,
         final_value,
+        label: None,
     };
     let resolution = RollResolution {
         formula: "2d20kh1".to_string(),

@@ -191,11 +191,22 @@ To tune a throw, use the engine sandbox (`apps/engine-sandbox`). Its formula
 field and **Roll** button roll with the dice crate and throw the result, and
 its reduced-motion checkbox sends `set_reduced_motion`.
 
-One follow-up is open (research R4): the dice crate sets an exploded die's
-`final_value` to the last value of its chain, rather than the chain's sum
-(`crates/thunderforge-dice/src/eval.rs:303`). The readout uses the crate's
-addends, and when they do not reach the server's total it falls back to
-`formula = total`, so the board never shows a sum the server did not make.
+An exploded die's `final_value` is its chain's sum. The readout uses the
+dice crate's addends, and when they do not reach the server's total it falls
+back to `formula = total`, so the board never shows a sum the server did not
+make.
+
+The dice themselves are the shared crate `mbr-dice` (spec 128), read in its
+ThunderForge dialect. `crates/thunderforge-dice` is only a wrapper that pins
+that dialect: depend on it, never on `mbr-dice`. In the shared crate's
+default dialect some of our formulas roll differently (`6d6xcs>=5`) or not
+at all (`1d20 + dc`), so clippy refuses its default-dialect entry points
+(`clippy.toml`) and a test refuses any other crate depending on it. The
+wrapper also keeps ThunderForge's wording for the three limit refusals.
+`crates/thunderforge-dice/fixtures/old-engine.json` holds the old engine's
+rolls for a corpus of our formulas; `parity_tests.rs` holds the shared crate
+to them. A label (`2d6[fire]`) is text a player typed: escape it wherever it
+is shown.
 
 ### Drawings
 

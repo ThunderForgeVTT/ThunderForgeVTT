@@ -132,19 +132,38 @@ fn dice(resolution: &RollResolution) -> String {
     format!("[{}]", shown.join(", "))
 }
 
+/// Text a person typed (a name, a roll's label, a formula and the dice
+/// labels in it), escaped so Discord shows it as written and never as
+/// markdown (spec 128 FR-007). Mentions cannot ping either way: posts allow
+/// none.
+pub fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '*' | '_' | '~' | '|' | '`' | '>' | '<' | '#') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Who a whole roll is said by.
 fn who(roll: &RollFacts) -> String {
+    let roller = escape_markdown(&roll.roller);
     match &roll.speaker {
-        Some(speaker) if *speaker != roll.roller => format!("{speaker} ({})", roll.roller),
-        _ => roll.roller.clone(),
+        Some(speaker) if *speaker != roll.roller => {
+            format!("{} ({roller})", escape_markdown(speaker))
+        }
+        _ => roller,
     }
 }
 
 /// The whole roll, in one line.
 fn whole(roll: &RollFacts) -> String {
+    let formula = escape_markdown(&roll.formula);
     let what = match &roll.label {
-        Some(label) => format!("{label}: {}", roll.formula),
-        None => roll.formula.clone(),
+        Some(label) => format!("{}: {formula}", escape_markdown(label)),
+        None => formula,
     };
     format!(
         "{} {} = {}",
@@ -166,7 +185,7 @@ pub fn roll_made_text(roll: &RollFacts) -> Option<PostText> {
         // As the masked card: who, and that it was for the Game Master.
         Visibility::GmEyes if !roll.revealed => Some(PostText::new(format!(
             "{} rolled for the GM: ****",
-            roll.roller
+            escape_markdown(&roll.roller)
         ))),
         _ => Some(PostText::new(roll_line(roll))),
     }
@@ -428,6 +447,60 @@ pub async fn member_joined(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn facts(label: Option<&str>, formula: &str, dice: Vec<(i64, bool)>, total: f64) -> RollFacts {
+        RollFacts {
+            id: Uuid::nil(),
+            visibility: Visibility::Everyone,
+            revealed: false,
+            roller: "ayla_moon".to_owned(),
+            speaker: None,
+            label: label.map(str::to_owned),
+            formula: formula.to_owned(),
+            resolution: RollResolution {
+                formula: formula.to_owned(),
+                dice: dice
+                    .into_iter()
+                    .map(|(value, kept)| thunderforge_dice::DieOutcome {
+                        sides: thunderforge_dice::DieSides::Numeric(6),
+                        rolls: vec![value],
+                        steps: vec![],
+                        kept,
+                        final_value: value,
+                        label: Some("**x** _y_".to_owned()),
+                    })
+                    .collect(),
+                kind: ResolutionKind::Total(total),
+            },
+        }
+    }
+
+    /// Spec 128 FR-007: what a player typed (a dice label inside the formula,
+    /// the roll's label, a name) reaches the channel as text, never as
+    /// Discord markdown; the post's own strike-through of a dropped die stays.
+    #[test]
+    fn typed_text_is_escaped_and_our_markup_is_not() {
+        let roll = facts(
+            Some("Sneak *attack*"),
+            "2d6kh1[**x** _y_ ~~z~~ ||s|| `c` <@&1> # h > q]",
+            vec![(2, false), (5, true)],
+            5.0,
+        );
+        assert_eq!(
+            roll_line(&roll),
+            "ayla\\_moon rolled Sneak \\*attack\\*: \
+             2d6kh1[\\*\\*x\\*\\* \\_y\\_ \\~\\~z\\~\\~ \\|\\|s\\|\\| \\`c\\` \\<@&1\\> \\# h \\> q] \
+             [~~2~~, 5] = 5"
+        );
+    }
+
+    /// A formula with nothing typed in it reads as it always did, bar the
+    /// arithmetic's `*`, which Discord shows the same.
+    #[test]
+    fn a_plain_roll_reads_as_before() {
+        let roll = facts(None, "1d20 + 5", vec![(12, true)], 17.0);
+        assert_eq!(roll_line(&roll), "ayla\\_moon rolled 1d20 + 5 [12] = 17");
+    }
 
     #[test]
     fn a_recaps_links_are_the_words_written() {

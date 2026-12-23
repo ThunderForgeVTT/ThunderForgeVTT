@@ -16,10 +16,12 @@ export interface DiceThrowPayload {
   dice: {
     sidesKind: string;
     numericSides: number | null;
+    faces: number[] | null;
     rolls: number[];
     steps: string[];
     kept: boolean;
     finalValue: number;
+    label: string | null;
   }[];
 }
 
@@ -42,10 +44,12 @@ export function buildDiceThrow(roll: WorldRollRecord): DiceThrowPayload {
     dice: roll.resolution.dice.map((die) => ({
       sidesKind: die.sidesKind,
       numericSides: die.numericSides,
+      faces: die.faces ?? null,
       rolls: die.rolls.slice(),
       steps: (die.steps ?? []).slice(),
       kept: die.kept,
       finalValue: die.finalValue,
+      label: die.label ?? null,
     })),
   };
 }

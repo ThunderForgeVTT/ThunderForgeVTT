@@ -2,12 +2,14 @@
 
 import type { RollDiscrepancyRecord } from "@/components/world/rollDiscrepancy";
 
-export type DieSidesKind = "NUMERIC" | "FATE" | "COIN";
+export type DieSidesKind = "NUMERIC" | "FATE" | "COIN" | "FACES";
 
 export interface DieOutcomeRecord {
   sidesKind: DieSidesKind;
   /** Set iff sidesKind === "NUMERIC" (e.g. 20 for a d20). */
   numericSides: number | null;
+  /** Spec 128: set iff sidesKind === "FACES", the faces as listed. */
+  faces?: number[] | null;
   /** Full chain: original roll + every reroll/explosion of this die. */
   rolls: number[];
   /**
@@ -17,9 +19,15 @@ export interface DieOutcomeRecord {
   steps: DieStep[];
   kept: boolean;
   finalValue: number;
+  /**
+   * Spec 128: the label of the die's term (`fire` in `2d6[fire]`). Text a
+   * player typed: render it as text, never as markup.
+   */
+  label?: string | null;
 }
 
-export type DieStep = "REROLL" | "EXPLODE";
+/** Spec 128 adds `PENETRATE` (added, less 1) and `IMPLODE` (taken off). */
+export type DieStep = "REROLL" | "EXPLODE" | "PENETRATE" | "IMPLODE";
 
 export type RollResultKind = "TOTAL" | "SUCCESS_COUNT";
 

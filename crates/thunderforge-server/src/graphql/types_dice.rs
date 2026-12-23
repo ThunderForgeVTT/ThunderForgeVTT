@@ -11,6 +11,8 @@ pub enum DieSidesKind {
     Numeric,
     Fate,
     Coin,
+    /// Spec 128: a die of listed faces, such as `d{0,0,1,1,2,3}`.
+    Faces,
 }
 
 /// Why a value in a die's chain after the first was rolled (spec 083).
@@ -18,6 +20,10 @@ pub enum DieSidesKind {
 pub enum DieStep {
     Reroll,
     Explode,
+    /// Spec 128: added, less 1 (`xp`).
+    Penetrate,
+    /// Spec 128: taken off (`i`).
+    Implode,
 }
 
 impl From<ChainStep> for DieStep {
@@ -25,6 +31,8 @@ impl From<ChainStep> for DieStep {
         match step {
             ChainStep::Reroll => DieStep::Reroll,
             ChainStep::Explode => DieStep::Explode,
+            ChainStep::Penetrate => DieStep::Penetrate,
+            ChainStep::Implode => DieStep::Implode,
         }
     }
 }
@@ -34,6 +42,8 @@ pub struct GraphQLDieOutcome {
     pub sides_kind: DieSidesKind,
     /// Set iff `sides_kind == NUMERIC` (e.g. 20 for a d20).
     pub numeric_sides: Option<i32>,
+    /// Set iff `sides_kind == FACES`: the faces as the formula lists them.
+    pub faces: Option<Vec<i32>>,
     /// Full chain: original roll + every reroll/explosion of this die.
     pub rolls: Vec<i32>,
     /// Why each value after the first was rolled: steps[i] explains
@@ -41,22 +51,32 @@ pub struct GraphQLDieOutcome {
     pub steps: Vec<DieStep>,
     pub kept: bool,
     pub final_value: i32,
+    /// Spec 128: the label of the die's term, such as `fire` in `2d6[fire]`.
+    /// Text a player typed: escape it wherever it is shown.
+    pub label: Option<String>,
 }
 
 impl From<&thunderforge_dice::DieOutcome> for GraphQLDieOutcome {
     fn from(outcome: &thunderforge_dice::DieOutcome) -> Self {
-        let (sides_kind, numeric_sides) = match outcome.sides {
-            DieSides::Numeric(n) => (DieSidesKind::Numeric, Some(n as i32)),
-            DieSides::Fate => (DieSidesKind::Fate, None),
-            DieSides::Coin => (DieSidesKind::Coin, None),
+        let (sides_kind, numeric_sides, faces) = match &outcome.sides {
+            DieSides::Numeric(n) => (DieSidesKind::Numeric, Some(*n as i32), None),
+            DieSides::Fate => (DieSidesKind::Fate, None, None),
+            DieSides::Coin => (DieSidesKind::Coin, None, None),
+            DieSides::Faces(listed) => (
+                DieSidesKind::Faces,
+                None,
+                Some(listed.iter().map(|f| *f as i32).collect()),
+            ),
         };
         GraphQLDieOutcome {
             sides_kind,
             numeric_sides,
+            faces,
             rolls: outcome.rolls.iter().map(|v| *v as i32).collect(),
             steps: outcome.steps.iter().map(|s| DieStep::from(*s)).collect(),
             kept: outcome.kept,
             final_value: outcome.final_value as i32,
+            label: outcome.label.clone(),
         }
     }
 }
@@ -184,3 +204,7 @@ impl From<RollRecord> for GraphQLRollRecord {
 }
 
 // ============================================================================
+
+#[cfg(test)]
+#[path = "types_dice_tests.rs"]
+mod tests;

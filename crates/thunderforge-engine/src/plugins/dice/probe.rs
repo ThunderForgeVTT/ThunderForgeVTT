@@ -42,12 +42,13 @@ pub struct LandedDie {
 }
 
 impl LandedDie {
-    pub fn of(die: &ThrowDie, sides: DieSides, rest: Vec2) -> Self {
+    pub fn of(die: &ThrowDie, sides: &DieSides, rest: Vec2) -> Self {
         Self {
             sides: match sides {
-                DieSides::Numeric(n) => serde_json::Value::from(n),
+                DieSides::Numeric(n) => serde_json::Value::from(*n),
                 DieSides::Fate => serde_json::Value::from("F"),
                 DieSides::Coin => serde_json::Value::from("C"),
+                DieSides::Faces(faces) => serde_json::Value::from(faces.clone()),
             },
             face: die.face(),
             kept: die.kept,

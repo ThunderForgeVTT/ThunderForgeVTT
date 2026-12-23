@@ -180,3 +180,28 @@ fn the_chip_counts_undrawn_dice() {
     assert_eq!(chip(20, 40).as_deref(), Some("+20 more"));
     assert_eq!(chip(3, 3), None);
 }
+
+/// Spec 128 FR-007: a label is text a player typed. The readout shows it as
+/// written: a placeholder's name inside it is not replaced by its value,
+/// markup stays text (the engine draws no markup), and anything outside the
+/// engine font's ASCII reads `?`.
+#[test]
+fn a_dice_label_is_shown_as_typed() {
+    let s = bound(
+        spec(
+            "1d20[STR check] * 2 + STR",
+            vec![d20(13)],
+            ResolutionKind::Total(27.0),
+        ),
+        "STR",
+        1.0,
+    );
+    assert_eq!(readout(&s), "Ayla   1d20[STR check] * 2 + 1 = 27");
+
+    let s = spec(
+        "1d6[<b>fuego</b> ñ] * 2",
+        vec![outcome(DieSides::Numeric(6), &[4], &[])],
+        ResolutionKind::Total(8.0),
+    );
+    assert_eq!(readout(&s), "Ayla   1d6[<b>fuego</b> ?] * 2 = 8");
+}

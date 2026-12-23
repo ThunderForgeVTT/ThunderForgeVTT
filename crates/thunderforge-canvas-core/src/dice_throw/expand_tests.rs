@@ -10,6 +10,7 @@ pub(crate) fn outcome(sides: DieSides, rolls: &[i64], steps: &[ChainStep]) -> Di
         steps: steps.to_vec(),
         kept: true,
         final_value: *rolls.last().unwrap(),
+        label: None,
     }
 }
 
@@ -262,4 +263,40 @@ fn a_clamp_on_an_exploded_total_strikes_the_last_face() {
     let (dice, _) = expand(&spec("1d6xmax8", vec![die], ResolutionKind::Total(8.0)));
     assert_eq!(dice[1].clamped(), Some(3));
     assert_eq!(dice[1].face(), 8);
+}
+
+/// Spec 128: a die of listed faces draws as a disc showing what it landed
+/// on, whatever the faces are.
+#[test]
+fn a_die_of_listed_faces_draws_as_a_disc() {
+    let faces = DieSides::Faces(vec![0, 0, 1, 1, 2, 3]);
+    let die = outcome(faces.clone(), &[2], &[]);
+    let (dice, hidden) = expand(&spec(
+        "1d{0,0,1,1,2,3}",
+        vec![die],
+        ResolutionKind::Total(2.0),
+    ));
+    assert_eq!(hidden, 0);
+    assert_eq!(dice[0].shape, ShapeKind::Disc(6));
+    assert_eq!(dice[0].face(), 2);
+    assert_eq!(ShapeKind::of(&faces), ShapeKind::Disc(6));
+}
+
+/// Spec 128: a penetrating or imploding roll is drawn as one more die, as an
+/// explosion is; neither is read as a clamp.
+#[test]
+fn penetrating_and_imploding_rolls_draw_as_their_own_dice() {
+    let mut xp = outcome(D6, &[6, 4], &[ChainStep::Penetrate]);
+    xp.final_value = 9;
+    let (dice, _) = expand(&spec("1d6xp", vec![xp], ResolutionKind::Total(9.0)));
+    assert_eq!(dice.len(), 2);
+    assert_eq!(dice[1].explosion_of, Some(0));
+    assert_eq!((dice[0].clamped(), dice[1].clamped()), (None, None));
+
+    let mut imploded = outcome(DieSides::Numeric(10), &[1, 7], &[ChainStep::Implode]);
+    imploded.final_value = -6;
+    let (dice, _) = expand(&spec("1d10i1", vec![imploded], ResolutionKind::Total(-6.0)));
+    assert_eq!(dice.len(), 2);
+    assert_eq!((dice[0].face(), dice[1].face()), (1, 7));
+    assert_eq!((dice[0].clamped(), dice[1].clamped()), (None, None));
 }
