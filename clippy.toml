@@ -16,3 +16,20 @@ too-many-lines-threshold = 100
 # disabled, so a genuinely oversized system/type still gets flagged.
 too-many-arguments-threshold = 10
 type-complexity-threshold = 500
+
+# Spec 128: the dice are `mbr-dice`, read in its ThunderForge dialect. Its
+# entry points that read formula text default to another dialect, in which
+# some of our formulas roll differently or not at all. Only
+# `crates/thunderforge-dice` calls them, each once, with
+# `ParseOptions::THUNDERFORGE`, under an explicit allow; everything else goes
+# through that crate.
+disallowed-methods = [
+    { path = "mbr_dice::DiceFormula::parse", reason = "default dialect: use thunderforge_dice::DiceFormula::parse" },
+    { path = "mbr_dice::DiceFormula::parse_with", reason = "use thunderforge_dice::DiceFormula::parse, which pins the ThunderForge dialect" },
+    { path = "mbr_dice::breakdown", reason = "default dialect: use thunderforge_dice::breakdown" },
+    { path = "mbr_dice::breakdown_with", reason = "use thunderforge_dice::breakdown, which pins the ThunderForge dialect" },
+    { path = "mbr_dice::replay", reason = "default dialect: use thunderforge_dice::replay" },
+    { path = "mbr_dice::replay_with", reason = "use thunderforge_dice::replay, which pins the ThunderForge dialect" },
+    { path = "mbr_dice::rewrite_dice_terms", reason = "default dialect: use thunderforge_dice::rewrite_dice_terms" },
+    { path = "mbr_dice::rewrite_dice_terms_with", reason = "use thunderforge_dice::rewrite_dice_terms, which pins the ThunderForge dialect" },
+]

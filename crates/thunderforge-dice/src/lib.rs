@@ -1,46 +1,46 @@
-//! Spec 014: a standalone, zero-Bevy/zero-wasm-bindgen dice-formula
-//! grammar and RNG-agnostic evaluator, importable natively (`crates/thunderforge-server`)
-//! and under `wasm32-unknown-unknown` (`crates/thunderforge-engine`) with no
-//! target-specific code inside the crate itself (research.md §3). The
-//! evaluator's `resolve()` takes an injected `RngCore` and never reaches
-//! for its own entropy — the caller that supplies a real,
-//! OS-entropy-backed RNG (only `crates/thunderforge-server`'s `rollDice` mutation) is
-//! the sole source of an authoritative roll (FR-001).
+//! ThunderForge's dice: the shared crate `mbr-dice`, read in its ThunderForge
+//! dialect (spec 128).
+//!
+//! `mbr-dice` reads a formula in its own notation unless told otherwise, and
+//! in that notation some ThunderForge formulas roll differently (`6d6xcs>=5`)
+//! or not at all (`1d20 + dc`). Every function here that reads formula text
+//! reads it with [`ParseOptions::THUNDERFORGE`], so a formula means what it
+//! always has and the same seed rolls the same dice. Nothing else in the
+//! workspace depends on `mbr-dice` (`dialect_guard_tests.rs`), and clippy
+//! refuses its default-dialect entry points (`clippy.toml`).
+//!
+//! The dice still own no entropy: [`resolve`] takes the caller's `Rng`, and
+//! only the server's `rollDice` makes a roll that counts.
 
-mod ast;
-pub mod breakdown;
 mod error;
-mod eval;
-mod parser;
-mod replay;
-mod rewrite;
 #[cfg(feature = "wasm")]
 mod wasm;
 
-pub use breakdown::{Addend, AddendKind, Breakdown, breakdown};
 pub use error::FormulaError;
-pub use eval::{MAX_ITERATIONS_PER_DIE, MAX_TOTAL_DICE, PlaceholderBindings, resolve};
-pub use replay::{Recorded, ReplayEdit, lowest_die, replay};
-pub use rewrite::{AddModifier, TermEdit, TermView, rewrite_dice_terms};
+use mbr_dice::ParseOptions;
+pub use mbr_dice::{
+    AddModifier, Addend, AddendKind, Breakdown, ChainStep, DieOutcome, DieSides,
+    MAX_ITERATIONS_PER_DIE, MAX_TOTAL_DICE, PlaceholderBindings, Recorded, ReplayEdit,
+    ResolutionKind, RollResolution, TermEdit, TermView, lowest_die,
+};
+use rand_core::Rng;
 
-/// The longest formula read, in characters. The longest formula any pack,
-/// sheet or spec writes is under 60; this leaves room for long hand-typed
-/// damage strings while keeping a caller's text from costing anything.
-pub const MAX_FORMULA_LEN: usize = 1_000;
+/// How ThunderForge reads every formula: its dialect and its limits.
+const OPTIONS: ParseOptions = ParseOptions::THUNDERFORGE;
 
-/// The deepest a formula's tree may be. Every walk of the tree (parsing,
-/// evaluating, rewriting, dropping it) recurses this deep, so the bound is
-/// what keeps them on the stack. Real formulas are under 10 deep; a chain of
-/// sums such as `1d20 + STR + PROF + 2` is one level per operator.
-pub const MAX_FORMULA_DEPTH: usize = 32;
+/// The longest formula read, in characters.
+pub const MAX_FORMULA_LEN: usize = OPTIONS.limits.max_len;
 
-/// The most sides a die may have. Percentile and d1000 tables fit; a die
-/// size past this is refused, never wrapped or clamped.
-pub const MAX_DIE_SIDES: u32 = 10_000;
+/// The deepest a formula's tree may be, counting each operator of a chain
+/// such as `1 + 1 + 1`.
+pub const MAX_FORMULA_DEPTH: usize = OPTIONS.limits.max_depth;
+
+/// The most sides a die may have. Larger is refused, never wrapped.
+pub const MAX_DIE_SIDES: u32 = OPTIONS.limits.max_sides;
 
 /// Refuses a formula over [`MAX_FORMULA_LEN`] characters without reading
-/// past that many. `DiceFormula::parse` calls it first; a server entry point
-/// calls it before doing any work for the caller.
+/// past that many. A server entry point calls it before doing any work for
+/// the caller; [`DiceFormula::parse`] checks it too.
 pub fn check_formula_length(source: &str) -> Result<(), FormulaError> {
     match source.chars().nth(MAX_FORMULA_LEN) {
         Some(_) => Err(FormulaError::FormulaTooLong),
@@ -48,109 +48,65 @@ pub fn check_formula_length(source: &str) -> Result<(), FormulaError> {
     }
 }
 
-/// A parsed, validated formula. The only way to obtain one is
-/// `DiceFormula::parse` — an unparseable string never produces a value
-/// (FR-011).
+/// A parsed, valid formula, read in the ThunderForge dialect. The only way
+/// to get one is [`DiceFormula::parse`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct DiceFormula {
-    pub(crate) source: String,
-    pub(crate) ast: ast::Expr,
-}
+pub struct DiceFormula(mbr_dice::DiceFormula);
 
 impl DiceFormula {
+    #[allow(clippy::disallowed_methods)] // the one pinned call
     pub fn parse(source: &str) -> Result<Self, FormulaError> {
-        let ast = parser::parse(source)?;
-        Ok(DiceFormula {
-            source: source.to_string(),
-            ast,
-        })
+        mbr_dice::DiceFormula::parse_with(source, OPTIONS)
+            .map(DiceFormula)
+            .map_err(FormulaError::from)
     }
 
     pub fn source(&self) -> &str {
-        &self.source
+        self.0.source()
     }
 }
 
-/// What kind of die a `DieOutcome` came from.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum DieSides {
-    Numeric(u32),
-    Fate,
-    Coin,
+/// Rolls `formula`, with `bindings` for its placeholders and `rng` as the only
+/// source of randomness.
+pub fn resolve<R: Rng>(
+    formula: &DiceFormula,
+    bindings: &PlaceholderBindings,
+    rng: &mut R,
+) -> Result<RollResolution, FormulaError> {
+    mbr_dice::resolve(&formula.0, bindings, rng).map_err(FormulaError::from)
 }
 
-/// Why a value in a die's chain after the first was rolled (spec 083
-/// FR-002). A reroll replaces the value before it; an explosion adds to it.
-/// A min/max clamp is not a step: a die was clamped exactly when its
-/// `final_value` differs from [`DieOutcome::natural_value`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ChainStep {
-    Reroll,
-    Explode,
+/// Explains a resolved roll as arithmetic a player can follow, or `None`
+/// when the formula is not a plain sum or a single success count.
+#[allow(clippy::disallowed_methods)] // the one pinned call
+pub fn breakdown(
+    formula: &str,
+    resolution: &RollResolution,
+    bindings: &PlaceholderBindings,
+) -> Option<Breakdown> {
+    mbr_dice::breakdown_with(formula, resolution, bindings, OPTIONS)
 }
 
-/// One individual die's full history within a resolution (FR-013) — the
-/// unit the presentation/animation layer renders.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct DieOutcome {
-    pub sides: DieSides,
-    /// Every value this die produced, in order — index 0 is the
-    /// original roll, subsequent entries are rerolls/explosions of
-    /// *this* die.
-    pub rolls: Vec<i64>,
-    /// Why each value after the first was rolled: `steps[i]` explains
-    /// `rolls[i + 1]`. Empty on a resolution stored before spec 083, which
-    /// reads every extra value as a reroll.
-    #[serde(default)]
-    pub steps: Vec<ChainStep>,
-    /// Whether this die's final value contributed to the aggregated
-    /// result (`false` for a die dropped by a keep/drop modifier —
-    /// dropped dice are represented, never hidden).
-    pub kept: bool,
-    /// The die's value: [`DieOutcome::natural_value`] (explosions added),
-    /// then any min/max clamp. A die stored before explosions added shows
-    /// its last roll here, and is displayed as stored.
-    pub final_value: i64,
+/// Rolls a stored roll again through `reshaped` (or its own formula), keeping
+/// its dice, and applying `edit`.
+#[allow(clippy::disallowed_methods)] // the one pinned call
+pub fn replay<R: Rng>(
+    original: Recorded<'_>,
+    reshaped: Option<&str>,
+    edit: ReplayEdit,
+    rng: &mut R,
+) -> Result<RollResolution, FormulaError> {
+    mbr_dice::replay_with(original, reshaped, edit, rng, OPTIONS).map_err(FormulaError::from)
 }
 
-impl DieOutcome {
-    /// The value the die's own chain came to, before any min/max clamp: a
-    /// reroll replaces the value so far, an explosion adds to it. A chain
-    /// stored before spec 083 has no steps, and reads as rerolls.
-    pub fn natural_value(&self) -> i64 {
-        let Some((&first, rest)) = self.rolls.split_first() else {
-            return self.final_value;
-        };
-        rest.iter()
-            .enumerate()
-            .fold(first, |value, (i, &roll)| match self.steps.get(i) {
-                Some(ChainStep::Explode) => value.saturating_add(roll),
-                _ => roll,
-            })
-    }
-}
-
-/// A summed total (most formulas) or a success/failure count
-/// (dice-pool-style formulas) — the shape is decided by the formula's
-/// own notation, never a caller's expectation.
-#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum ResolutionKind {
-    Total(f64),
-    SuccessCount(i64),
-}
-
-/// The result of one `resolve()` call.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct RollResolution {
-    /// The original formula source that was resolved (audit clarity).
-    /// Placeholder names are not rewritten into this string — the
-    /// substituted values are recorded separately by the caller
-    /// (`world_roll_records.bindings`, data-model.md).
-    pub formula: String,
-    /// Every individual die actually rolled, including every
-    /// reroll/explosion (FR-013).
-    pub dice: Vec<DieOutcome>,
-    pub kind: ResolutionKind,
+/// Rewrites `formula`'s dice terms with `edit`. A formula no term of which is
+/// edited comes back byte for byte.
+#[allow(clippy::disallowed_methods)] // the one pinned call
+pub fn rewrite_dice_terms(
+    formula: &str,
+    edit: impl FnMut(&TermView) -> Option<TermEdit>,
+) -> Result<String, FormulaError> {
+    mbr_dice::rewrite_dice_terms_with(formula, edit, OPTIONS).map_err(FormulaError::from)
 }
 
 #[cfg(test)]
@@ -158,5 +114,31 @@ pub struct RollResolution {
 mod limits_tests;
 
 #[cfg(test)]
-#[path = "record_tests.rs"]
-mod record_tests;
+#[path = "parity_tests.rs"]
+mod parity_tests;
+
+#[cfg(test)]
+#[path = "stored_tests.rs"]
+mod stored_tests;
+
+#[cfg(test)]
+#[path = "dialect_guard_tests.rs"]
+mod dialect_guard_tests;
+
+// The old engine's own tests, kept: they now hold the shared crate's
+// ThunderForge dialect to what the old engine did.
+#[cfg(test)]
+#[path = "breakdown_tests.rs"]
+mod breakdown_tests;
+
+#[cfg(test)]
+#[path = "eval_steps_tests.rs"]
+mod eval_steps_tests;
+
+#[cfg(test)]
+#[path = "replay_tests.rs"]
+mod replay_tests;
+
+#[cfg(test)]
+#[path = "rewrite_tests.rs"]
+mod rewrite_tests;

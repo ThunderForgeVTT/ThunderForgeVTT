@@ -1,7 +1,9 @@
 //! Spec 084 T004: `rewrite_dice_terms` and the canonical printer.
 
 use super::*;
-use crate::parser::parse;
+fn parse(source: &str) -> Result<crate::DiceFormula, crate::FormulaError> {
+    crate::DiceFormula::parse(source)
+}
 
 fn first_d20(edit: TermEdit) -> impl FnMut(&TermView) -> Option<TermEdit> {
     let mut edit = Some(edit);
@@ -124,7 +126,7 @@ fn the_view_reports_what_a_term_already_has() {
 }
 
 #[test]
-fn print_then_parse_gives_the_same_tree() {
+fn print_then_parse_rolls_the_same() {
     let corpus = [
         "4d6kh3",
         "4d6kl2",
@@ -159,12 +161,40 @@ fn print_then_parse_gives_the_same_tree() {
         "2d20r1kh1min2",
     ];
     for formula in corpus {
-        let ast = parse(formula).unwrap();
-        let printed = print_expr(&ast);
+        // An edit that changes nothing still prints the formula canonically.
+        let printed = rewrite_dice_terms(formula, |_| Some(TermEdit::default())).unwrap();
+        let roll = |source: &str| {
+            let parsed = parse(source).unwrap();
+            let bindings: crate::PlaceholderBindings =
+                [("STR".to_string(), 1.0), ("MODIFIER".to_string(), 2.0)].into();
+            crate::resolve(&parsed, &bindings, &mut Steps(0))
+                .unwrap()
+                .dice
+        };
         assert_eq!(
-            parse(&printed).unwrap(),
-            ast,
+            roll(&printed),
+            roll(formula),
             "{formula} printed as {printed}"
         );
+    }
+}
+
+/// Counts up, so a face is never the same twice running.
+struct Steps(u32);
+
+impl rand_core::TryRng for Steps {
+    type Error = std::convert::Infallible;
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        self.0 = self.0.wrapping_add(0x9e37_79b9);
+        Ok(self.0)
+    }
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        Ok(u64::from(self.try_next_u32()?) << 32 | u64::from(self.try_next_u32()?))
+    }
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
+        for b in dest.iter_mut() {
+            *b = self.try_next_u32()? as u8;
+        }
+        Ok(())
     }
 }

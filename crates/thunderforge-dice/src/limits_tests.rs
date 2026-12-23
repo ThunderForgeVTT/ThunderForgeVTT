@@ -260,6 +260,7 @@ fn natural_value_reads_every_chain_shape() {
         steps: steps.to_vec(),
         kept: true,
         final_value,
+        label: None,
     };
     use ChainStep::{Explode, Reroll};
     assert_eq!(die(&[4], &[], 4).natural_value(), 4);

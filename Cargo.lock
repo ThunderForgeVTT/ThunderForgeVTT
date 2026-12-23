@@ -5908,6 +5908,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mbr-dice"
+version = "0.6.1"
+source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.6.1#48d769ea5fba9bc4e8c985a69db4faccbc76798d"
+dependencies = [
+ "rand_core 0.10.1",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "mbr-mcp-core"
 version = "0.1.0"
 source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b4ae06ea2e54857b5e1cde4b20a592b20"
@@ -9395,6 +9405,7 @@ dependencies = [
 name = "thunderforge-dice"
 version = "0.1.0"
 dependencies = [
+ "mbr-dice",
  "rand_core 0.10.1",
  "serde",
  "serde_json",

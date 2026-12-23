@@ -1,6 +1,10 @@
-//! Spec 014 (FR-010, FR-011, FR-012): every way a formula can fail to
-//! parse or resolve. A `FormulaError` is returned instead of ever
-//! guessing, defaulting, truncating, or silently mis-evaluating.
+//! Every way a formula can fail to parse or resolve, in ThunderForge's words.
+//!
+//! The shared crate reports its three limits (too long, too deep, a die too
+//! large) as parse errors in its own wording. Players have always read
+//! ThunderForge's, so they are mapped back here and nothing a user sees
+//! changes (spec 128 FR-005). `limits_tests.rs` fails if the shared crate
+//! ever rewords one.
 
 use std::fmt;
 
@@ -13,27 +17,68 @@ pub enum FormulaError {
     DivisionByZero,
     /// A math function (or the final result) produced NaN/infinity.
     NonFiniteResult,
-    /// A formula references a placeholder with no supplied binding
-    /// (FR-010) — never silently treated as zero.
+    /// A formula references a placeholder with no supplied binding — never
+    /// silently treated as zero.
     MissingPlaceholder(String),
-    /// The FR-012 bound on total dice rolled in one resolution would be
-    /// exceeded.
+    /// More dice would be rolled than [`crate::MAX_TOTAL_DICE`].
     DiceCountExceeded,
-    /// The FR-012 bound on reroll/explosion iterations for a single die
-    /// would be exceeded.
+    /// One die rerolled or exploded more than [`crate::MAX_ITERATIONS_PER_DIE`]
+    /// times.
     IterationCapExceeded,
-    /// Spec 084: a replay's recorded dice do not line up with the formula
-    /// it was asked to replay them through.
+    /// A replay's recorded dice do not line up with the formula it was asked
+    /// to replay them through.
     ReplayMismatch(String),
     /// The formula is longer than [`crate::MAX_FORMULA_LEN`] characters.
-    /// Checked before the formula is read at all.
     FormulaTooLong,
-    /// The formula nests deeper than [`crate::MAX_FORMULA_DEPTH`] levels
-    /// (parentheses, unary minus, functions, pools, dice counts and sizes,
-    /// and each operator of a chain like `1+1+1`).
+    /// The formula nests deeper than [`crate::MAX_FORMULA_DEPTH`] levels.
     NestedTooDeeply,
     /// A die has more than [`crate::MAX_DIE_SIDES`] sides.
     DieTooLarge,
+}
+
+impl From<mbr_dice::FormulaError> for FormulaError {
+    fn from(error: mbr_dice::FormulaError) -> Self {
+        use mbr_dice::FormulaError as Shared;
+        match error {
+            Shared::ParseError { message, position } => {
+                limit(&message).unwrap_or(FormulaError::ParseError { message, position })
+            }
+            Shared::DivisionByZero => FormulaError::DivisionByZero,
+            Shared::NonFiniteResult => FormulaError::NonFiniteResult,
+            Shared::MissingPlaceholder(name) => FormulaError::MissingPlaceholder(name),
+            Shared::DiceCountExceeded => FormulaError::DiceCountExceeded,
+            Shared::IterationCapExceeded => FormulaError::IterationCapExceeded,
+            Shared::ReplayMismatch(why) => FormulaError::ReplayMismatch(why),
+            // A refusal added by a later release reads in its own words.
+            other => FormulaError::ParseError {
+                message: other.to_string(),
+                position: 0,
+            },
+        }
+    }
+}
+
+/// Which of ThunderForge's limits a shared-crate parse error is, by its
+/// fixed wording in the ThunderForge dialect.
+fn limit(message: &str) -> Option<FormulaError> {
+    let too_long = format!(
+        "a formula may be at most {} characters long",
+        crate::MAX_FORMULA_LEN
+    );
+    let too_deep = format!(
+        "a formula may be at most {} levels deep",
+        crate::MAX_FORMULA_DEPTH
+    );
+    let too_large = format!("die size must be between 1 and {}", crate::MAX_DIE_SIDES);
+    if message == too_long {
+        Some(FormulaError::FormulaTooLong)
+    } else if message.starts_with(&too_deep) {
+        Some(FormulaError::NestedTooDeeply)
+    } else if message == too_large {
+        Some(FormulaError::DieTooLarge)
+    } else {
+        None
+    }
 }
 
 impl fmt::Display for FormulaError {

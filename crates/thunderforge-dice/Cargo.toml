@@ -17,14 +17,17 @@ crate-type = ["cdylib", "rlib"]
 # `wasm-bindgen` through this crate.
 wasm = ["dep:wasm-bindgen"]
 
-# Deliberately no `bevy`/`wasm-bindgen`/`rand` dependency (Constitution
-# Principle II: modular, independently testable; spec 014 research.md §3:
-# the evaluator never owns entropy — `rand_core` is the trait-only half
-# of the `rand` ecosystem, so this crate accepts any injected `RngCore`
-# without depending on a concrete RNG or OS/entropy facility itself).
-# `wasm-bindgen` below is only ever pulled in by the `wasm` feature, and the
-# façade it serves takes its entropy from the caller as a seed.
+# Spec 128: the dice are the shared crate `mbr-dice`, read in its ThunderForge
+# dialect. This crate is only the wrapper that pins the dialect (and keeps
+# ThunderForge's refusal wording), so no call site can reach the shared
+# crate's default dialect. Nothing else in the workspace depends on
+# `mbr-dice` directly (`src/dialect_guard_tests.rs`).
+#
+# It still owns no entropy: `rand_core` is the trait-only half of `rand`.
+# `wasm-bindgen` is only pulled in by the `wasm` feature, whose façade takes
+# its entropy from the caller as a seed.
 [dependencies]
+mbr-dice = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.1" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 rand_core = "0.10"

@@ -11,6 +11,7 @@ fn die(sides: u32, value: i64, kept: bool) -> DieOutcome {
         steps: vec![],
         kept,
         final_value: value,
+        label: None,
     }
 }
 
@@ -31,6 +32,7 @@ fn d(index: usize, value: i64) -> Addend {
     Addend {
         negative: false,
         kind: AddendKind::Die { index, value },
+        label: None,
     }
 }
 
@@ -41,6 +43,7 @@ fn c(value: f64, negative: bool) -> Addend {
             value,
             placeholder: None,
         },
+        label: None,
     }
 }
 
@@ -93,7 +96,8 @@ fn a_negated_die() {
         Some(Breakdown::Sum(vec![
             Addend {
                 negative: true,
-                kind: AddendKind::Die { index: 0, value: 3 }
+                kind: AddendKind::Die { index: 0, value: 3 },
+                label: None,
             },
             c(10.0, false)
         ]))
@@ -112,7 +116,8 @@ fn a_placeholder_is_its_bound_value_and_keeps_its_name() {
                 kind: AddendKind::Constant {
                     value: 3.0,
                     placeholder: Some("MODIFIER".to_string())
-                }
+                },
+                label: None,
             }
         ]))
     );
