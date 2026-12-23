@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::fetch::{self, FetchError};
 use super::jobs::{self, JobRow};
 use super::{IDLE_POLL, REVIEW_LIFETIME, WORKERS, link};
-use crate::sheet_import::apply::{ApplyInput, apply_sheet_import_impl, read_natively};
+use crate::sheet_import::apply::{ApplyInput, apply_sheet_import_impl, read_off_runtime};
 use crate::sheet_import::error::SheetImportError;
 use crate::sheet_import::preview::{parse_corrections, plan_for};
 use crate::sheet_import::snapshot;
@@ -208,12 +208,9 @@ async fn download_and_read(state: &AppState, job: &JobRow) -> Result<(), Failure
         .game_system_id
         .clone()
         .ok_or_else(|| sheet_failure(SheetImportError::NoMapping))?;
-    let read_bytes = bytes.clone();
-    let (reading, reading_value) =
-        tokio::task::spawn_blocking(move || read_natively(&system, &read_bytes))
-            .await
-            .map_err(db_failure)?
-            .map_err(sheet_failure)?;
+    let (reading, reading_value) = read_off_runtime(system, bytes.clone())
+        .await
+        .map_err(sheet_failure)?;
     let systems_dir = state.directories.systems_dir.clone();
     let corrections = parse_corrections(None).map_err(sheet_failure)?;
     let (_, plan) = plan_for(&mut conn, &systems_dir, &ctx, &reading, &corrections)

@@ -57,7 +57,7 @@ fn image_max_alloc_mb() -> u64 {
 /// the header first, so a few hundred bytes claiming ten gigapixels are
 /// refused without allocating for them. Every raster decode in this module
 /// goes through here.
-fn decode_bounded(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat), TranscodeError> {
+pub(crate) fn decode_bounded(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat), TranscodeError> {
     let format = image::guess_format(bytes).map_err(|e| TranscodeError::Decode(e.to_string()))?;
     let max_alloc_mb = image_max_alloc_mb();
     let mut limits = image::Limits::default();
@@ -68,7 +68,11 @@ fn decode_bounded(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat), Transcode
     reader.limits(limits);
     let img = reader.decode().map_err(|e| match e {
         image::ImageError::Limits(_) => {
-            // TODO(127-count): refusals{image_limits}
+            crate::resilience::refusal::Refusal::new(
+                crate::resilience::refusal::RefusalReason::ImageLimits,
+                max_alloc_mb,
+            )
+            .count();
             TranscodeError::ImageLimits { max_alloc_mb }
         }
         other => TranscodeError::Decode(other.to_string()),

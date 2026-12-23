@@ -11,13 +11,15 @@ use std::time::Instant;
 
 use chrono::Utc;
 use serde_json::{Map, Value, json};
-use thunderforge_canvas_core::system_contribution::contribution_for;
 use thunderforge_pdf::{Document, Limits, PdfError};
 use thunderforge_sheet_import::{
-    ContentChange, ContentTarget, ImportPlan, ImportedCharacter, PlanCertainty, Resolution,
-    SheetMapping, normalise_name, plan_hash,
+    ContentChange, ContentTarget, ImportPlan, PlanCertainty, Resolution, SheetMapping,
+    normalise_name, plan_hash,
 };
 use uuid::Uuid;
+
+use super::read::blocking;
+pub use super::read::{READ_STACK, read_natively, read_off_runtime};
 
 use super::error::SheetImportError;
 use super::index::staged_kind;
@@ -208,43 +210,6 @@ async fn apply_unrecorded(
 
 fn db(error: impl std::fmt::Display) -> SheetImportError {
     SheetImportError::Database(error.to_string())
-}
-
-async fn blocking<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, SheetImportError> + Send + 'static,
-) -> Result<T, SheetImportError> {
-    tokio::task::spawn_blocking(work).await.map_err(db)?
-}
-
-/// The system's readers in order: one that does not recognise the document
-/// passes it on; any other refusal is the answer.
-pub fn read_natively(
-    system: &str,
-    bytes: &[u8],
-) -> Result<(ImportedCharacter, Value), SheetImportError> {
-    let slot = contribution_for(system)
-        .and_then(|contribution| contribution.sheet_import)
-        .ok_or(SheetImportError::NoMapping)?;
-    let mut last = SheetImportError::sheet(
-        "SHEET_NOT_RECOGNISED",
-        "This is not a sheet this game system can read.",
-    );
-    for reader in slot.readers {
-        match reader.read(bytes) {
-            Ok(json) => {
-                let value: Value = serde_json::from_str(&json)
-                    .map_err(|e| SheetImportError::sheet("SHEET_UNREADABLE", e.to_string()))?;
-                let reading = serde_json::from_value(value.clone())
-                    .map_err(|e| SheetImportError::sheet("SHEET_UNREADABLE", e.to_string()))?;
-                return Ok((reading, value));
-            }
-            Err(failure) if failure.code == "SHEET_NOT_RECOGNISED" => {
-                last = SheetImportError::sheet(failure.code, failure.message);
-            }
-            Err(failure) => return Err(SheetImportError::sheet(failure.code, failure.message)),
-        }
-    }
-    Err(last)
 }
 
 /// The character this importer brought onto this actor before, or a new

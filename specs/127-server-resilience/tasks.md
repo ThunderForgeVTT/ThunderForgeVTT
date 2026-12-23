@@ -117,19 +117,19 @@ iterating.
 
 ### Tests first
 
-- [ ] T038 [P] [US4] In `crates/thunderforge-pdf/src/nesting_tests.rs` (new; register in `lib.rs`), with PDFs built in the test: 10 000 nested arrays → `from_bytes_bounded` refuses with a nesting error in < 1 s; a form field whose value is `5 0 obj [5 0 R]` → `form::text_of` terminates (visited set); a content stream operand nested 10 000 arrays → `content::operand_of` bounded. Run it red (an overflowed test binary or a hang under `timeout 30` is the red), keep the log.
+- [X] T038 [P] [US4] In `crates/thunderforge-pdf/src/nesting_tests.rs` (new; register in `lib.rs`), with PDFs built in the test: 10 000 nested arrays → `from_bytes_bounded` refuses with a nesting error in < 1 s; a form field whose value is `5 0 obj [5 0 R]` → `form::text_of` terminates (visited set); a content stream operand nested 10 000 arrays → `content::operand_of` bounded. Run it red (an overflowed test binary or a hang under `timeout 30` is the red), keep the log.
 - [ ] T039 [P] [US4] In `crates/thunderforge-server/src/sheet_import/nesting_tests.rs` (new; register in `sheet_import/mod.rs`): importing T038's nested PDF through `apply.rs` returns the sheet-import error "This PDF nests deeper than 64 levels and can't be read." and counts `refusals{nesting}`; a following ordinary import succeeds. Run it red, keep the log.
-- [ ] T040 [P] [US4] In `crates/thunderforge-server/src/markdown/nesting_tests.rs` (new; register in `markdown/mod.rs`): 50 000 nested `>`; 50 000 nested list items; 100 000 `[`; a 300 KiB document: each is refused or flattened within 2 s; the lore assistant text path (`graphql/lore_assistant_text.rs`) handles the same inputs. Run it red, keep the log.
-- [ ] T041 [P] [US4] In `crates/thunderforge-server/src/storage/transcode_limits_tests.rs` (new; register in `storage/mod.rs`): a valid PNG header claiming 100 000 x 100 000 (a few hundred bytes) → refused `image_limits` with no large allocation (peak RSS delta < 64 MiB); 20 000 x 10 → refused by dimension; `examples/maps/little-fish-academy.dd2vtt`'s 6144 x 3456 image → accepted. Run it red, keep the log.
+- [X] T040 [P] [US4] In `crates/thunderforge-server/src/markdown/nesting_tests.rs` (new; register in `markdown/mod.rs`): 50 000 nested `>`; 50 000 nested list items; 100 000 `[`; a 300 KiB document: each is refused or flattened within 2 s; the lore assistant text path (`graphql/lore_assistant_text.rs`) handles the same inputs. Run it red, keep the log.
+- [X] T041 [P] [US4] In `crates/thunderforge-server/src/storage/transcode_limits_tests.rs` (new; register in `storage/mod.rs`): a valid PNG header claiming 100 000 x 100 000 (a few hundred bytes) → refused `image_limits` with no large allocation (peak RSS delta < 64 MiB); 20 000 x 10 → refused by dimension; `examples/maps/little-fish-academy.dd2vtt`'s 6144 x 3456 image → accepted. Run it red, keep the log.
 - [X] T042 [US4] Dice: check `git log main..fix-dice-limits`. If it has landed on `main`, confirm its regression tests cover a 10 000-deep expression and a huge repeat count and note the commit here; if not, record "pending on fix-dice-limits" in this task and in the proof (T077). Do not duplicate the fix. **Done 2026-12-22**: landed on `main` as ad8f9bab (parser: length 1 000, depth 32, iterative drop; counts past u32 → `DiceCountExceeded`, sides over 10 000 → `DieTooLarge`) and 95304437 (`rollDice`/`validateDiceFormula` check length before any database work). `crates/thunderforge-dice/src/limits_tests.rs` covers a 1 MiB run of `(`, 499-deep chains on a small stack and `4294967297d6`.
 
 ### Implementation
 
-- [ ] T043 [US4] In `crates/thunderforge-pdf/src/lib.rs` (`from_bytes_bounded`, `:103-110`): a linear nesting pre-scan (`[` and `<<` outside literal strings and declared stream lengths, cap 64) before `load_mem`; in `src/form.rs:163-176` `text_of` add a depth argument (cap 32) and a visited set of object ids; in `src/content.rs:40-47` `operand_of` a depth cap. T038 green.
+- [X] T043 [US4] In `crates/thunderforge-pdf/src/lib.rs` (`from_bytes_bounded`, `:103-110`): a linear nesting pre-scan (`[` and `<<` outside literal strings and declared stream lengths, cap 64) before `load_mem`; in `src/form.rs:163-176` `text_of` add a depth argument (cap 32) and a visited set of object ids; in `src/content.rs:40-47` `operand_of` a depth cap. T038 green.
 - [ ] T044 [US4] In `crates/thunderforge-server/src/sheet_import/apply.rs:212-216` and `crates/thunderforge-server/src/dndbeyond/worker.rs:206`: parse through `resilience::blocking::run_with_stack(8 MiB, ..)`; map the nesting error to the sheet-import refusal with `refusals{nesting}`. T039 green.
-- [ ] T045 [US4] In `crates/thunderforge-server/src/markdown/mod.rs:29-46`: refuse input over 256 KiB and flatten block-quote nesting past 32 with a linear pre-scan; apply the same entry in `graphql/lore_assistant_text.rs:130-160`. T040 green.
-- [ ] T046 [US4] In `crates/thunderforge-server/src/storage/transcode.rs:42-50,134,334`: decode through `ImageReader` with explicit `Limits` (16 384 px per side, `max_alloc` from `THUNDERFORGE_IMAGE_MAX_ALLOC_MB` default 256), returning the upload's error "This image is too large to process (max 16384 px per side, 256 MiB decoded)." and `refusals{image_limits}`. T041 green.
-- [ ] T047 [US4] Recursion review: re-run a direct- and mutual-recursion scan over `crates/` and `packs/` code reachable from caller input (GraphQL arguments, uploads, MCP arguments, imports); append what it finds, bounded or not, to research.md R7, and add a test-first task here for each unbounded one found.
+- [X] T045 [US4] In `crates/thunderforge-server/src/markdown/mod.rs:29-46`: refuse input over 256 KiB and flatten block-quote nesting past 32 with a linear pre-scan; apply the same entry in `graphql/lore_assistant_text.rs:130-160`. T040 green.
+- [X] T046 [US4] In `crates/thunderforge-server/src/storage/transcode.rs:42-50,134,334`: decode through `ImageReader` with explicit `Limits` (16 384 px per side, `max_alloc` from `THUNDERFORGE_IMAGE_MAX_ALLOC_MB` default 256), returning the upload's error "This image is too large to process (max 16384 px per side, 256 MiB decoded)." and `refusals{image_limits}`. T041 green.
+- [X] T047 [US4] Recursion review: re-run a direct- and mutual-recursion scan over `crates/` and `packs/` code reachable from caller input (GraphQL arguments, uploads, MCP arguments, imports); append what it finds, bounded or not, to research.md R7, and add a test-first task here for each unbounded one found.
 
 **Checkpoint**: US4 done.
 
@@ -203,13 +203,13 @@ iterating.
 
 ### Tests first
 
-- [ ] T068 [P] [US8] In `crates/thunderforge-discord/src/relay_tests.rs`: with the fake gateway (`fake.rs`), a gateway that ends yields `RelayEnd::GatewayClosed`, a stop yields `Stopped`; 100 interactions at once with a bound of 32 run at most 32 concurrently, and one still waiting after 2 s gets the busy reply; none is dropped without a reply. Run it red, keep the log.
-- [ ] T069 [P] [US8] In `apps/thunderforge-discord/src/main.rs` tests: `exit_code(RelayEnd::GatewayClosed)` is failure, `Stopped` success; the health router answers 200 `{"gateway":true,"database":true}` and 503 when either is false. Run it red, keep the log.
+- [X] T068 [P] [US8] In `crates/thunderforge-discord/src/relay_tests.rs`: with the fake gateway (`fake.rs`), a gateway that ends yields `RelayEnd::GatewayClosed`, a stop yields `Stopped`; 100 interactions at once with a bound of 32 run at most 32 concurrently, and one still waiting after 2 s gets the busy reply; none is dropped without a reply. Run it red, keep the log.
+- [X] T069 [P] [US8] In `apps/thunderforge-discord/src/main.rs` tests: `exit_code(RelayEnd::GatewayClosed)` is failure, `Stopped` success; the health router answers 200 `{"gateway":true,"database":true}` and 503 when either is false. Run it red, keep the log.
 
 ### Implementation
 
-- [ ] T070 [US8] In `crates/thunderforge-discord/src/relay.rs` (`:690-713`): `run` returns `RelayEnd`; interactions behind a 32-permit semaphore with a 2 s wait then a busy reply; expose gateway-connected state. T068 green.
-- [ ] T071 [US8] In `apps/thunderforge-discord/src/main.rs` (`:174-189`): exit with failure on `GatewayClosed`; serve `/healthz` on `--health-port`/`DISCORD_HEALTH_PORT` (default 8081) per contracts/probes.md. T069 green.
+- [X] T070 [US8] In `crates/thunderforge-discord/src/relay.rs` (`:690-713`): `run` returns `RelayEnd`; interactions behind a 32-permit semaphore with a 2 s wait then a busy reply; expose gateway-connected state. T068 green.
+- [X] T071 [US8] In `apps/thunderforge-discord/src/main.rs` (`:174-189`): exit with failure on `GatewayClosed`; serve `/healthz` on `--health-port`/`DISCORD_HEALTH_PORT` (default 8081) per contracts/probes.md. T069 green.
 
 **Checkpoint**: US8 done.
 

@@ -70,13 +70,13 @@ async fn unusable(state: &AppState, job_id: Uuid, message: &str) {
 
 /// Whether `bytes` decode as a raster image of a format the targets take.
 pub fn decodes(bytes: &[u8]) -> bool {
-    let Ok(format) = image::guess_format(bytes) else {
-        return false;
-    };
-    matches!(
-        format,
-        image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
-    ) && image::load_from_memory_with_format(bytes, format).is_ok()
+    // Spec 127 (research.md R7): bounded like every other decode.
+    crate::storage::transcode::decode_bounded(bytes).is_ok_and(|(_, format)| {
+        matches!(
+            format,
+            image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP
+        )
+    })
 }
 
 /// Receives one generated picture on a claimed generation ticket.

@@ -12,6 +12,7 @@ pub mod error;
 pub mod index;
 pub mod mapping;
 pub mod preview;
+pub mod read;
 pub mod records;
 pub mod rollback;
 pub mod route;
@@ -89,3 +90,7 @@ pub struct ActorImport {
 #[cfg(test)]
 #[path = "models_tests.rs"]
 mod models_tests;
+
+#[cfg(test)]
+#[path = "nesting_tests.rs"]
+mod nesting_tests;

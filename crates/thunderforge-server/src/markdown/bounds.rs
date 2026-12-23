@@ -51,7 +51,11 @@ pub fn bound(markdown: &str) -> Result<Cow<'_, str>, TooLarge> {
     if cuts.is_empty() {
         return Ok(Cow::Borrowed(markdown));
     }
-    // TODO(127-count): refusals{nesting}
+    crate::resilience::refusal::Refusal::new(
+        crate::resilience::refusal::RefusalReason::Nesting,
+        MAX_CONTAINER_DEPTH as u64,
+    )
+    .count();
     let mut out = String::with_capacity(markdown.len() + cuts.len());
     let mut from = 0;
     for at in cuts {
