@@ -308,6 +308,12 @@ pub const TOOL_NOT_REACHING: &[(&str, &str)] = &[
     // Spec 118: the member is looked up `WHERE id = $1 AND world_id = $2`,
     // the world the Game Master check already reached.
     ("setPlayerCharacterBinding", "worldMemberId"),
+    // Spec 126: a "needs a ruling" mark is keyed by the `worldId` it is
+    // given, and the entry's id is only its label there (an ability, an
+    // item, a compendium entry or a condition): nothing is looked up or
+    // written anywhere else. As a lore entry, every real one was refused.
+    ("setRulesMark", "entryId"),
+    ("clearRulesMark", "entryId"),
 ];
 
 /// Whether `key` is confined to its world by `tool`'s resolver.

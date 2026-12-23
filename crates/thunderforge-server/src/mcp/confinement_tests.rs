@@ -331,6 +331,21 @@ async fn ids_that_reach_nothing_give_nothing_of_another_world() {
     server.channels[0].id = channel.clone();
     crate::discord::fixtures::report(&server).await;
 
+    // Spec 126: the other world's ability, which the other world has
+    // marked "needs a ruling" under the marker's note.
+    let their_ability = crate::test_support::pg::insert_test_ability(&mut db, other, gm);
+    crate::rules::marks::set_mark_pg(
+        &mut pg,
+        other,
+        "ability",
+        &their_ability.to_string(),
+        Some(&marker),
+        gm,
+        false,
+    )
+    .await
+    .unwrap();
+
     let grant = game_master(gm, granted);
     // (tool, the argument under test, the call). `TOOL_NOT_REACHING`
     // entries by tool and key; `NOT_REACHING` names by tool "*".
@@ -401,6 +416,16 @@ async fn ids_that_reach_nothing_give_nothing_of_another_world() {
                 "replacements": [{ "oldText": "Here", "newText": marker }]
             } }),
         ),
+        (
+            "setRulesMark",
+            "entryId",
+            json!({ "worldId": granted, "entryKind": "ability", "entryId": their_ability }),
+        ),
+        (
+            "clearRulesMark",
+            "entryId",
+            json!({ "worldId": granted, "entryKind": "ability", "entryId": their_ability }),
+        ),
     ];
 
     // Every entry of both tables has a case: a new one without fails here.
@@ -427,6 +452,10 @@ async fn ids_that_reach_nothing_give_nothing_of_another_world() {
         if said.contains(&marker) {
             leaks.push(format!("{tool}.{key}: {said}"));
         }
+        // The mark is the granted world's own: the tool runs.
+        if tool.ends_with("RulesMark") && answer.is_err() {
+            leaks.push(format!("{tool}.{key}: refused its own world: {said}"));
+        }
         if tool == "setPlayerCharacterBinding" && answer.is_ok() {
             leaks.push(format!(
                 "{tool}.{key}: bound another world's member: {said}"
@@ -443,5 +472,11 @@ async fn ids_that_reach_nothing_give_nothing_of_another_world() {
     .unwrap();
     assert_eq!(theirs.title, marker);
     assert_eq!(theirs.current_revision_id, Some(there_revision));
+    let their_marks = crate::rules::coverage::marks_pg(&mut pg, other)
+        .await
+        .unwrap();
+    let their_mark = ("ability".to_owned(), their_ability.to_string());
+    assert_eq!(their_marks.get(&their_mark), Some(&marker));
+    assert_eq!(their_marks.len(), 1, "{their_marks:?}");
     assert!(leaks.is_empty(), "{leaks:#?}");
 }
