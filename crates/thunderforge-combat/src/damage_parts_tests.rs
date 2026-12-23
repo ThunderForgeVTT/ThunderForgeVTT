@@ -14,6 +14,7 @@ fn die(sides: u32, value: i64) -> DieOutcome {
         steps: Vec::new(),
         kept: true,
         final_value: value,
+        label: None,
     }
 }
 

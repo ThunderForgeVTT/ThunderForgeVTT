@@ -67,9 +67,9 @@ Heavy runs go through the shared lock and watchdog (quickstart.md).
 
 - [X] T024 Retire leftovers (checked, nothing to change: the dice and combat hashes already read Cargo.lock, which pins mbr-dice, and the crate's src; the fixtures do not reach the wasm; the Makefile lint line, the Dockerfile cook list and the system_rules comment name the wrapper crate, which keeps its name; no guide names the old engine): update `scripts/shared.mjs` dice hash inputs (fixtures dir), Makefile lint-wasm line, Dockerfile cook list if needed; update the dice crate README/docs mention (`docs/guides` if any names the old engine); `crates/thunderforge-canvas-core/src/system_rules.rs` comment
 - [X] T025 Rebuild the engine dev wasm (`node scripts/build.mjs --only-wasm`) and the browser dice package
-- [ ] T026 Rebase onto current local main; resolve; re-run the wrapper and server dice tests
-- [ ] T027 Gate: `make lint`, `make ci`; e2e one worker with THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1: `dice-roll.spec.ts`, `pnpm e2e:combat`, `pnpm e2e:rules`, `genie-manifestation-roll.spec.ts`; stacks down without `-v`
-- [ ] T028 Write the mbr-dice gap request (structured limit kind; dialect-pinned browser build) for the owner to forward
+- [X] T026 Rebase onto current local main; resolve; re-run the wrapper and server dice tests
+- [X] T027 Gate: `make lint`, `make ci`; e2e one worker with THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1: `dice-roll.spec.ts`, `pnpm e2e:combat`, `pnpm e2e:rules`, `genie-manifestation-roll.spec.ts`; stacks down without `-v`
+- [X] T028 Write the mbr-dice gap request (structured limit kind; dialect-pinned browser build) for the owner to forward
 
 ## Dependencies
 

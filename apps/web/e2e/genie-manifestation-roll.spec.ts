@@ -271,16 +271,14 @@ test.describe("Spec 018 Scenario 1: the Manifestation roll exercises keep/drop +
       const explodedDie = lastRecord!.dice.find(
         (d) => d.kept && d.rolls.length > 1,
       )!;
-      // Acceptance scenario 2: full reroll/explosion chain present. Per
-      // the dice engine's actual convention (crates/thunderforge-dice's
-      // own genie_manifestation_roll_composes_keep_explode_and_success_count
-      // test), finalValue is the last roll in the chain, not a sum of the
-      // chain — quickstart.md's Scenario 1 step 5 ("summed chain") does
-      // not match the engine's real semantics; this asserts the real
-      // behavior rather than the spec's stale wording.
+      // Acceptance scenario 2: full reroll/explosion chain present. An
+      // explosion adds (ADR-044's R4 follow-up, kept by spec 128's
+      // mbr-dice): the die's final value is its chain's sum, as
+      // quickstart.md's Scenario 1 step 5 says. Nothing in this formula
+      // clamps, so the sum is exact.
       expect(explodedDie.rolls[0]).toBe(6);
       expect(explodedDie.finalValue).toBe(
-        explodedDie.rolls[explodedDie.rolls.length - 1],
+        explodedDie.rolls.reduce((sum, value) => sum + value, 0),
       );
     } else {
       test.info().annotations.push({
