@@ -204,12 +204,16 @@ export default function BestiaryDialog({
   const extra = slug.startsWith(CATALOGUE)
     ? extras.find((creature) => CATALOGUE + creature.id === slug)
     : undefined;
-  const entry: { slug: string; source: CreatureSource } = fromBestiary ?? {
-    slug,
-    source: extra
-      ? { name: extra.name, descriptor: extra.descriptor }
-      : BESTIARY[0]!.source,
-  };
+  const entry: { slug: string; source: CreatureSource } = useMemo(
+    () =>
+      fromBestiary ?? {
+        slug,
+        source: extra
+          ? { name: extra.name, descriptor: extra.descriptor }
+          : BESTIARY[0]!.source,
+      },
+    [fromBestiary, slug, extra],
+  );
   const trimmed = name.trim();
   const curated = statBlockForCreature(gameSystemId, slug);
   const generated = curated
