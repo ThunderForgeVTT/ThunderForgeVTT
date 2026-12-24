@@ -438,3 +438,18 @@ fn luck_points_used_is_a_whole_number_of_zero_or_more() {
         assert_eq!(error.field, "trait_data.luck_points_used", "{bad}");
     }
 }
+
+/// `hit_dice` is rolled (a monster's hit points), so saving it is held to
+/// the length rolling holds a formula to.
+#[test]
+fn resource_data_refuses_hit_dice_longer_than_a_formula_may_be() {
+    // Each term passes the shape check; only the length is wrong.
+    let at_limit = format!("1d6{}", "+1d6".repeat(249));
+    assert_eq!(at_limit.len(), thunderforge_dice::MAX_FORMULA_LEN - 1);
+    assert!(validate_resource_data(&json!({"max_hp": 5, "hit_dice": at_limit})).is_ok());
+    let over = format!("1d6{}", "+1d6".repeat(250));
+    let err = validate_resource_data(&json!({"max_hp": 5, "hit_dice": over}))
+        .expect_err("an overlong hit dice formula is refused");
+    assert_eq!(err.field, "resource_data.hit_dice");
+    assert_eq!(err.message, "formula is longer than 1000 characters");
+}

@@ -68,3 +68,21 @@ fn test_global_registry_dnd5e_registered() {
     // D&D 5e should be registered on first access
     assert!(registry.systems.contains_key("dnd5e"));
 }
+
+/// `updateActorSystemData` (and its MCP tool) validates through this seam:
+/// a 5e `hit_dice` formula over the dice length bound is refused before the
+/// write, with the message rolling gives.
+#[test]
+fn dnd5e_hit_dice_over_the_formula_length_is_refused() {
+    let over = format!("1d6{}", "+1d6".repeat(250));
+    let err = validate_actor_system_data(
+        "dnd5e",
+        "resource_data",
+        &serde_json::json!({"max_hp": 5, "hit_dice": over}),
+    )
+    .expect_err("refused");
+    assert!(
+        err.contains("formula is longer than 1000 characters"),
+        "{err}"
+    );
+}

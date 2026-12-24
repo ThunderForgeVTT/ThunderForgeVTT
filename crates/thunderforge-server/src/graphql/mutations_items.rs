@@ -47,6 +47,9 @@ pub struct ItemEffectInput {
 /// past that (dice notation, bare stat words, `+`/`-` combinations) is
 /// accepted as-authored since this spec never resolves the formula.
 fn validate_formula(formula: &str) -> GraphQLResult<()> {
+    // Held to the length rolling holds it to, so a saved formula can always
+    // be rolled; only the length, the rest is as authored.
+    thunderforge_dice::check_formula_length(formula).map_err(|e| Error::new(e.to_string()))?;
     let trimmed = formula.trim();
     if trimmed.is_empty() {
         return Err(Error::new("Effect formula must not be empty"));
@@ -731,3 +734,7 @@ mod tests {
         .expect("source lore entry must be unaffected");
     }
 }
+
+#[cfg(test)]
+#[path = "mutations_items_formula_tests.rs"]
+mod formula_tests;

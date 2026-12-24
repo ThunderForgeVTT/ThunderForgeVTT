@@ -514,6 +514,36 @@ test.describe("Spec 013 US1: DM authors an Item with a description and structure
     await page.getByTestId("new-item-effect-target").fill("Hit Points");
     await expect(page.getByTestId("add-item-effect-button")).toBeDisabled();
   });
+
+  test("refuses a formula longer than rolling allows and says why", async ({
+    page,
+  }) => {
+    const worldId = await registerAndCreateWorld(
+      page,
+      `E2E Items Formula Length ${uniqueSuffix()}`,
+    );
+    const itemName = `Greatsword ${uniqueSuffix()}`;
+    await addItemFromCompendium(page, worldId, itemName);
+
+    await page.getByTestId("item-catalog-table").getByText(itemName).click();
+    await page.getByTestId("item-preview-panel-edit").click();
+    await page.waitForURL(/\/item\/[^/]+\/edit$/, { timeout: 15_000 });
+
+    // 1 001 characters: one past the dice bound, refused on save.
+    await page
+      .getByTestId("new-item-effect-formula")
+      .fill(`1d20${"+1".repeat(498)}1`);
+    await page.getByTestId("new-item-effect-target").fill("Hit Points");
+    await page.getByTestId("add-item-effect-button").click();
+    await expect(
+      page
+        .getByTestId("item-effect-editor")
+        .getByText("formula is longer than 1000 characters"),
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('[data-testid^="item-effect-row-"]')).toHaveCount(
+      0,
+    );
+  });
 });
 
 test.describe("Spec 013 US4: a Player browses the Items tab with the same read access, minus DM controls", () => {

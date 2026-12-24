@@ -182,6 +182,13 @@ pub fn validate_resource_data(data: &serde_json::Value) -> Result<(), Validation
             field: "resource_data.hit_dice".to_string(),
             message: "must be a string or null".to_string(),
         })?;
+        // It is rolled, so it is held to the length rolling holds it to.
+        if let Err(too_long) = thunderforge_dice::check_formula_length(text) {
+            return Err(ValidationError {
+                field: "resource_data.hit_dice".to_string(),
+                message: too_long.to_string(),
+            });
+        }
         if !is_hit_dice(text) {
             return Err(ValidationError {
                 field: "resource_data.hit_dice".to_string(),

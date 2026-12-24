@@ -278,3 +278,65 @@ async fn deleting_an_ability_nulls_referencing_lore_links_instead_of_blocking() 
     .expect("source entry must be untouched");
     assert_eq!(title, "Source Entry");
 }
+
+/// A formula saved on an ability's effect is held to the length rolling
+/// holds it to, before anything is written: `addAbilityEffect` and
+/// `updateAbilityEffect`, and their MCP tools, which call these resolvers.
+#[tokio::test]
+async fn an_overlong_ability_effect_formula_is_refused_on_add_and_update() {
+    crate::test_support::load_dotenv();
+    let state = test_app_state();
+    let mut conn = test_db();
+    let owner_id = insert_test_user(&mut conn);
+    let world_id = insert_test_world(&mut conn, owner_id);
+    let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Bolt"))
+        .await
+        .unwrap();
+    // Exactly `thunderforge_dice::MAX_FORMULA_LEN` characters, and one more.
+    let at_limit = format!("1d20{}", "+1".repeat(498));
+    assert_eq!(at_limit.chars().count(), thunderforge_dice::MAX_FORMULA_LEN);
+    let over = format!("{at_limit}1");
+
+    let err = add_ability_effect_impl(
+        &state,
+        owner_id,
+        false,
+        ability.id,
+        effect_input(&over, "Hit Points"),
+    )
+    .await
+    .expect_err("an overlong formula is refused");
+    assert_eq!(err.message, "formula is longer than 1000 characters");
+    assert!(
+        load_ability_effects(&state, ability.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let kept = add_ability_effect_impl(
+        &state,
+        owner_id,
+        false,
+        ability.id,
+        effect_input(&at_limit, "Hit Points"),
+    )
+    .await
+    .expect("a formula at the limit is saved");
+    let err = update_ability_effect_impl(
+        &state,
+        owner_id,
+        false,
+        kept.id,
+        effect_input(&over, "Hit Points"),
+    )
+    .await
+    .expect_err("an overlong formula is refused");
+    assert_eq!(err.message, "formula is longer than 1000 characters");
+    let effects = load_ability_effects(&state, ability.id).await.unwrap();
+    assert_eq!(effects.len(), 1);
+    assert_eq!(
+        effects[0].formula, at_limit,
+        "the stored formula is unchanged"
+    );
+}
