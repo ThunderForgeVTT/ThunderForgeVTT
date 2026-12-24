@@ -1,7 +1,7 @@
 # ADR-128: Server Resilience — Unwind, Contain, Supervise, Budget
 
 **Date:** 2026-12-22
-**Status:** Proposed (spec 127; the owner accepts it when the spec lands)
+**Status:** Accepted (owner, 2026-12-23)
 **Participants:** ThunderForgeVTT Team
 **Related:** spec 127 (server resilience; research R1–R9, contracts/refusals.md,
 contracts/budgets.md, contracts/probes.md, contracts/telemetry.md), spec 109
