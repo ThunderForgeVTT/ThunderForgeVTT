@@ -12,8 +12,9 @@ fn db(error: impl std::fmt::Display) -> SheetImportError {
 }
 
 /// Spec 127 (T044): the stack a sheet read runs on. The pdf crate refuses
-/// nesting past 64 levels before it recurses, and this leaves room for what
-/// its pre-scan does not see (compressed object streams, research.md R7).
+/// nesting past 64 levels before it recurses, compressed object streams and
+/// the repair path included (research.md R3, follow-up 2026-12-23); this is
+/// headroom for the readers' own work.
 pub const READ_STACK: usize = 8 * 1024 * 1024;
 
 /// Reading a PDF is CPU work and recursive: it runs off the async runtime,

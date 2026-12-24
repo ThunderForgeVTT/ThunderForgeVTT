@@ -28,6 +28,7 @@ mod cmap;
 mod content;
 mod font;
 mod nesting;
+mod object_streams;
 mod page;
 mod repair;
 mod text;
@@ -39,11 +40,15 @@ mod bounds_tests;
 #[path = "nesting_tests.rs"]
 mod nesting_tests;
 #[cfg(test)]
+#[path = "object_stream_tests.rs"]
+mod object_stream_tests;
+#[cfg(test)]
 mod test_pdf;
 
 pub use cmap::ToUnicode;
 pub use content::{Operand, Operation, operations};
 pub use font::{FontInfo, FontMap};
+#[cfg(test)]
 pub(crate) use nesting::nesting_exceeds;
 pub use page::{Page, PageGeometry, pages};
 pub use text::{TextRun, TextState, runs_on_page};
@@ -172,7 +177,10 @@ impl Document {
     ///
     /// The size and the nesting depth ([`MAX_NESTING`]) are checked before
     /// parsing, encryption and the page count as soon as the document opens,
-    /// and no page's content is read here.
+    /// and no page's content is read here. The depth is checked everywhere
+    /// lopdf can start an object, the repair path's starts included, and
+    /// inside object streams, which are inflated within
+    /// `object_streams::inflate_limit` first.
     pub fn from_bytes_bounded(bytes: &[u8], limits: Limits) -> Result<Self, PdfError> {
         if bytes.len() > limits.max_bytes {
             return Err(PdfError::TooLarge {
@@ -180,9 +188,16 @@ impl Document {
                 limit: limits.max_bytes,
             });
         }
-        if nesting_exceeds(bytes, MAX_NESTING) {
-            return Err(PdfError::TooDeeplyNested);
-        }
+        nesting::file_verdict(bytes, MAX_NESTING).map_err(|refused| match refused {
+            nesting::Refused::TooDeep => PdfError::TooDeeplyNested,
+            nesting::Refused::Overlapping => PdfError::Unreadable(
+                "the document's objects overlap past what this reader checks".into(),
+            ),
+        })?;
+        // What the scan above cannot see: compressed object streams, decoded
+        // here within bounds and scanned the same way before lopdf expands
+        // them (spec 127 follow-up).
+        object_streams::check(bytes, limits)?;
         let document = Self::from_bytes(bytes)?;
         if document.inner.is_encrypted() {
             return Err(PdfError::Encrypted);

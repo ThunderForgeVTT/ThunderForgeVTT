@@ -141,6 +141,31 @@ tower 0.5.3; tower-http 0.7.0; rustc 1.100.1.
   `field_of` (`MAX_DEPTH`) are bounded.
 - **Alternatives**: upstream depth limit in lopdf (proposed as a follow-up
   issue, not blocking); switching PDF libraries (out of scope).
+- **Follow-up, gap closed (owner-approved 2026-12-23)**: the pre-scan read
+  only the raw bytes, front to back, so three paths still reached lopdf's
+  recursion unscanned: (1) compressed object streams (`/Type /ObjStm`,
+  inflated and parsed by lopdf at load); (2) the repair path, whose header
+  search (`repair::find_objects`) finds `N G obj` at any line start,
+  inside a stream body the scan skipped by `/Length` included; (3) a
+  cross-reference entry pointing at such a header. All three overflowed
+  the 8 MiB read stack (`hf-pdf-red.log`). Now `from_bytes_bounded` also
+  walks one object from after every `obj` and `trailer` keyword wherever
+  it occurs (`nesting::file_verdict`, within a work budget of 4x the
+  buffer), and `object_streams::check` loads the file once with object
+  streams held back, inflates each with `flate2` and scans the payload
+  whole, from every index offset and from every keyword. Bounds: the
+  inflated total is the caller's `max_bytes` (10 MiB by default, ceiling
+  64 MiB), refused as `TooLarge`; at most 256 object streams, refused as
+  `Unreadable`; depth 64 as before (`TooDeeplyNested`). An object stream
+  lopdf would decode some other way (LZW, ASCII85, a PNG predictor) is
+  refused as `Unreadable` rather than decoded by a second implementation.
+  `repair::absorb_object_streams` cannot reach an unscanned payload: by the
+  time it runs, lopdf has decompressed each object stream in place and
+  removed its `/Filter`, so `decompressed_content` fails for every one.
+  Still unbounded, outside this follow-up: `Document::from_bytes` (no
+  scan) is used only by the browser's book reader (`wasm.rs`) and the
+  examples; a Flate bomb in a page's content stream or an XRef stream is
+  inflated by lopdf without a bound (memory, not the stack).
 
 ## R4. comrak and markdown
 

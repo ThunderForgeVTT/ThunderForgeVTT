@@ -12,6 +12,13 @@
 //! its declared `/Length` when that is a plain number and `endstream`
 //! follows it; otherwise by scanning to `endstream`.
 //!
+//! lopdf does not read a file front to back, though: it starts an object
+//! wherever the cross-reference table points, and the repair path wherever
+//! a line begins `N G obj`, and either can sit inside what the linear pass
+//! skipped. [`file_verdict`] walks each object from every such start too,
+//! and [`object_stream_verdict`] does the same for an object stream's
+//! decoded payload (`object_streams.rs`, spec 127 follow-up).
+//!
 //! The same scan serves a page's decoded content stream
 //! ([`content_nesting_exceeds`]), with no stream skipping: a content stream
 //! holds no streams, and lopdf tokenises an inline image's data like any
@@ -19,20 +26,149 @@
 
 /// Whether a whole PDF file nests `[` and `<<` more than `cap` levels deep.
 pub(crate) fn nesting_exceeds(bytes: &[u8], cap: usize) -> bool {
-    scan(bytes, cap, true)
+    walk(bytes, 0, cap, true, false).too_deep
 }
 
 /// Whether a decoded content stream nests more than `cap` levels deep.
 pub(crate) fn content_nesting_exceeds(bytes: &[u8], cap: usize) -> bool {
-    scan(bytes, cap, false)
+    walk(bytes, 0, cap, false, false).too_deep
 }
 
-fn scan(bytes: &[u8], cap: usize, skip_streams: bool) -> bool {
+/// Why a buffer failed [`file_verdict`] or [`object_stream_verdict`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// Some object nests past the cap.
+    TooDeep,
+    /// The objects overlap so much that scanning each one from where a
+    /// parser could start it costs more than [`Budget`] allows. No real
+    /// file comes near: their objects do not overlap at all.
+    Overlapping,
+}
+
+/// The whole file, as [`nesting_exceeds`] reads it, and then each object
+/// from every place a parser could be sent to start one (spec 127
+/// follow-up).
+///
+/// The linear scan reads the file as written and skips what it takes for a
+/// stream body, a string or a comment. lopdf does not read a file that way:
+/// it starts an object wherever a cross-reference entry points, and the
+/// repair path wherever `N G obj` begins a line, and either can be inside a
+/// region the linear scan skipped. Both parse from just after an `obj`
+/// keyword, and a cross-reference table's trailer from just after
+/// `trailer`. So each occurrence of either word, wherever it is, gets its
+/// one object walked too.
+pub(crate) fn file_verdict(bytes: &[u8], cap: usize) -> Result<(), Refused> {
+    if nesting_exceeds(bytes, cap) {
+        return Err(Refused::TooDeep);
+    }
+    let mut budget = Budget::for_buffer(bytes);
+    entry_points(bytes, cap, &mut budget)
+}
+
+/// An object stream's decoded payload: read whole, from every offset its
+/// index names (where lopdf's `ObjectStream` and our repair path start
+/// each object), and from every `obj`/`trailer`, as [`file_verdict`] does.
+///
+/// `first` is the stream's `/First`. Every number in the index is tried as
+/// an offset, not only every second one: lopdf pairs the numbers one way
+/// and `repair::objects_within` another, and trying all of them covers
+/// both.
+pub(crate) fn object_stream_verdict(
+    payload: &[u8],
+    first: Option<usize>,
+    cap: usize,
+) -> Result<(), Refused> {
+    if nesting_exceeds(payload, cap) {
+        return Err(Refused::TooDeep);
+    }
+    let mut budget = Budget::for_buffer(payload);
+    if let Some(first) = first
+        && let Some(index) = payload.get(..first)
+    {
+        for token in index.split(|b| is_whitespace(*b)) {
+            let Some(offset) = std::str::from_utf8(token)
+                .ok()
+                .and_then(|t| t.parse::<usize>().ok())
+                .and_then(|n| first.checked_add(n))
+                .filter(|at| *at < payload.len())
+            else {
+                continue;
+            };
+            one_object(payload, offset, cap, &mut budget)?;
+        }
+    }
+    entry_points(payload, cap, &mut budget)
+}
+
+/// How many bytes the per-object walks over one buffer may read between
+/// them: four times the buffer. Objects in a real file do not overlap, so
+/// walking each one reads the buffer about once; overlapping objects (a
+/// header inside a string inside an object, over and over) would otherwise
+/// cost the square of the file.
+pub(crate) struct Budget {
+    left: usize,
+}
+
+impl Budget {
+    fn for_buffer(bytes: &[u8]) -> Self {
+        Self {
+            left: bytes.len().saturating_mul(4).saturating_add(4096),
+        }
+    }
+}
+
+fn entry_points(bytes: &[u8], cap: usize, budget: &mut Budget) -> Result<(), Refused> {
+    for keyword in [&b"obj"[..], b"trailer"] {
+        let mut from = 0;
+        while let Some(at) = find(bytes, keyword, from) {
+            from = at + keyword.len();
+            one_object(bytes, from, cap, budget)?;
+        }
+    }
+    Ok(())
+}
+
+/// Walk the one object a parser would read from `at`, charging what it
+/// reads to `budget`.
+fn one_object(bytes: &[u8], at: usize, cap: usize, budget: &mut Budget) -> Result<(), Refused> {
+    let walked = walk(bytes, at, cap, false, true);
+    if walked.too_deep {
+        return Err(Refused::TooDeep);
+    }
+    let read = walked.end.saturating_sub(at).max(1);
+    budget.left = budget.left.checked_sub(read).ok_or(Refused::Overlapping)?;
+    Ok(())
+}
+
+struct Walked {
+    too_deep: bool,
+    /// Where the walk stopped.
+    end: usize,
+}
+
+/// The scan itself, from `start`. With `one_object`, only the object that
+/// begins there (after whitespace and comments): nothing when that is not
+/// an array or a dictionary, and up to where its nesting closes when it is.
+fn walk(bytes: &[u8], start: usize, cap: usize, skip_streams: bool, one_object: bool) -> Walked {
     let n = bytes.len();
     let mut depth = 0usize;
     // The last direct `/Length N` seen: the next stream's body length.
     let mut length: Option<usize> = None;
-    let mut i = 0;
+    let mut i = start;
+    if one_object {
+        i = skip_space_and_comments(bytes, i);
+        let rest = bytes.get(i..).unwrap_or_default();
+        if !(rest.starts_with(b"[") || rest.starts_with(b"<<")) {
+            return Walked {
+                too_deep: false,
+                end: i,
+            };
+        }
+    }
+    let deep = |end| Walked {
+        too_deep: true,
+        end,
+    };
     while i < n {
         match bytes[i] {
             b'%' => {
@@ -48,7 +184,7 @@ fn scan(bytes: &[u8], cap: usize, skip_streams: bool) -> bool {
             b'<' if bytes.get(i + 1) == Some(&b'<') => {
                 depth += 1;
                 if depth > cap {
-                    return true;
+                    return deep(i);
                 }
                 i += 2;
                 continue;
@@ -64,15 +200,29 @@ fn scan(bytes: &[u8], cap: usize, skip_streams: bool) -> bool {
             b'>' if bytes.get(i + 1) == Some(&b'>') => {
                 depth = depth.saturating_sub(1);
                 i += 2;
+                if one_object && depth == 0 {
+                    return Walked {
+                        too_deep: false,
+                        end: i,
+                    };
+                }
                 continue;
             }
             b'[' => {
                 depth += 1;
                 if depth > cap {
-                    return true;
+                    return deep(i);
                 }
             }
-            b']' => depth = depth.saturating_sub(1),
+            b']' => {
+                depth = depth.saturating_sub(1);
+                if one_object && depth == 0 {
+                    return Walked {
+                        too_deep: false,
+                        end: i + 1,
+                    };
+                }
+            }
             b'/' if skip_streams && keyword_at(bytes, i, b"/Length") => {
                 let (value, next) = direct_length(bytes, i + b"/Length".len());
                 length = value;
@@ -91,7 +241,23 @@ fn scan(bytes: &[u8], cap: usize, skip_streams: bool) -> bool {
         }
         i += 1;
     }
-    false
+    Walked {
+        too_deep: false,
+        end: n,
+    }
+}
+
+/// Past whitespace and `%` comments, as lopdf's `space` reads them.
+fn skip_space_and_comments(bytes: &[u8], mut i: usize) -> usize {
+    loop {
+        i = skip_whitespace(bytes, i);
+        if bytes.get(i) != Some(&b'%') {
+            return i;
+        }
+        while i < bytes.len() && bytes[i] != b'\n' && bytes[i] != b'\r' {
+            i += 1;
+        }
+    }
 }
 
 fn is_whitespace(byte: u8) -> bool {

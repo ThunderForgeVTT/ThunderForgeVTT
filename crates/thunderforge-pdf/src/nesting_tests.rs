@@ -23,7 +23,7 @@ const ANY_SIZE: Limits = Limits {
 
 /// A PDF written by hand, so that it can hold what lopdf's writer would
 /// itself recurse on. `objects[0]` is object 1, the catalog.
-fn raw_pdf(objects: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn raw_pdf(objects: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
     for (i, body) in objects.iter().enumerate() {
@@ -55,7 +55,7 @@ fn catalog_with(extra: &[u8]) -> Vec<u8> {
     raw_pdf(&[catalog, b"<< /Type /Pages /Kids [] /Count 0 >>".to_vec()])
 }
 
-fn arrays(depth: usize) -> Vec<u8> {
+pub(crate) fn arrays(depth: usize) -> Vec<u8> {
     let mut out = vec![b'['; depth];
     out.extend(vec![b']'; depth]);
     out
