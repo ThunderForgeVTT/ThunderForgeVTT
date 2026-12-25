@@ -392,11 +392,9 @@ cannot; a request with references is refused before it is queued.
 
 ## Dependencies
 
-- **A tagged release of the shared crates** with the cast-and-places library
-  and reference pictures in the picture-generation library. Both are merged
-  upstream and in no release (latest tag v0.6.2, 2026-12-24). Planning can
-  go ahead; building story 5, and so the rest, cannot. Releasing is the
-  owner's decision, in that project.
+- **The shared crates at v0.6.3 or later**, the first release with the
+  cast-and-places library and reference pictures in the picture-generation
+  library (released 2026-12-24).
 - **An ADR** for changing the packaged generator and default model, amending
   ADR-123, before that work starts (Constitution IV).
 - Specs 112 (generation), 116 (reported capabilities), 124 and 125 (who sees

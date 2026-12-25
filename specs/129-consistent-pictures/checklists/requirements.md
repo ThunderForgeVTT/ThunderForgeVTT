@@ -39,4 +39,4 @@
   disagrees: references are visible only to those who may change them
   (FR-020); an approved reference is preselected (FR-011); only the built-in
   Location kind has views; one sheet per character.
-- Building waits for a tagged shared release. Planning does not.
+- The shared release this waited for is out (v0.6.3, 2026-12-24).
