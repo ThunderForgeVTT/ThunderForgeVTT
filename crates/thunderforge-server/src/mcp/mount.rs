@@ -136,6 +136,10 @@ pub const DISCARDING: &[(&str, &str)] = &[
         "cancelImageGeneration",
         "Stops a picture in the making; what was made so far is lost.",
     ),
+    (
+        "clearRulesMark",
+        "Deletes the mark with the Game Master's note on it, which is kept nowhere else.",
+    ),
 ];
 /// Spec 121 (G1): a tool a client should ask the person about first. Every
 /// removal sits under `content:delete` (the surface tables hold the tags

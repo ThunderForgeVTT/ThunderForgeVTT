@@ -1888,10 +1888,11 @@ type AppMutationRoot {
 	"""
 	setRulesMark(worldId: UUID!, entryKind: String!, entryId: String!, note: String): Boolean! @mcp(scope: "items:write")
 	"""
-	R13: take an entry's "needs a ruling" mark away. A removal, so it
-	sits under `content:delete` with the other removals.
+	R13: take an entry's "needs a ruling" mark away. An edit of the mark,
+	not a removal of content, so it shares `items:write` with
+	`setRulesMark` (owner, 2026-12-24; contracts/graphql.md).
 	"""
-	clearRulesMark(worldId: UUID!, entryKind: String!, entryId: String!): Boolean! @mcp(scope: "content:delete")
+	clearRulesMark(worldId: UUID!, entryKind: String!, entryId: String!): Boolean! @mcp(scope: "items:write")
 	"""
 	Start a session of this world (Game Master only). Recorded as a world
 	event; a world whose Discord channel hears sessions is told. Refused

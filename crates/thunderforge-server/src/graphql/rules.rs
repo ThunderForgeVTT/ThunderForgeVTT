@@ -221,9 +221,10 @@ impl RulesMutation {
         Ok(true)
     }
 
-    /// R13: take an entry's "needs a ruling" mark away. A removal, so it
-    /// sits under `content:delete` with the other removals.
-    #[graphql(directive = mcp::apply("content:delete".to_owned(), None))]
+    /// R13: take an entry's "needs a ruling" mark away. An edit of the mark,
+    /// not a removal of content, so it shares `items:write` with
+    /// `setRulesMark` (owner, 2026-12-24; contracts/graphql.md).
+    #[graphql(directive = mcp::apply("items:write".to_owned(), None))]
     async fn clear_rules_mark(
         &self,
         ctx: &Context<'_>,

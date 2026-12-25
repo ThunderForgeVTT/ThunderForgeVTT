@@ -628,12 +628,24 @@ pub const ACCOUNT_AND_ADMIN: &[&str] = &[
     "worldMembers",
 ];
 
+/// Tools named like a removal that edit instead, so they sit outside
+/// `content:delete`; each says why. Named one by one: any other `clear…`,
+/// `detach…` or deletion still needs that scope.
+pub const NOT_A_REMOVAL: &[(&str, &str)] = &[(
+    "clearRulesMark",
+    "Takes back the mark `setRulesMark` made, under the same `items:write`; the entry stays (owner, 2026-12-24).",
+)];
+
 /// Writing tools that name no single piece of content in their answer, so
 /// the executor cannot tag them; each says why that is right (spec 113).
 pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
     (
         "setRulesMark",
         "A Game Master's note on how an entry is run, not content: nothing to mark as AI-assisted.",
+    ),
+    (
+        "clearRulesMark",
+        "Takes a Game Master's note away, not content: nothing to mark as AI-assisted.",
     ),
     (
         "setLoreAutoLink",

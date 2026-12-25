@@ -105,8 +105,9 @@ fn no_tag_sits_on_the_table_on_a_deletion_or_on_administration() {
             wrong.push(format!("{name}: runs the table"));
         }
         // Removal is a tool only under `content:delete`, and that scope
-        // only removes.
-        let removes = is_deleting(name) || name.starts_with("detach") || name.starts_with("clear");
+        // only removes. `NOT_A_REMOVAL` names the edits that only sound so.
+        let removes = !NOT_A_REMOVAL.iter().any(|(n, _)| *n == name)
+            && (is_deleting(name) || name.starts_with("detach") || name.starts_with("clear"));
         match (tool.scope == CONTENT_DELETE, removes) {
             (false, true) => wrong.push(format!("{name}: deletes outside `content:delete`")),
             (true, false) => {
@@ -117,6 +118,20 @@ fn no_tag_sits_on_the_table_on_a_deletion_or_on_administration() {
         if is_account_or_admin(name) {
             wrong.push(format!("{name}: administers an account or the instance"));
         }
+    }
+    for (name, reason) in NOT_A_REMOVAL {
+        assert!(!reason.trim().is_empty(), "{name} has no reason");
+        if surface.tool(name).is_none() {
+            wrong.push(format!("{name}: NOT_A_REMOVAL names no tool"));
+        }
+    }
+    // The mark is set and cleared under one scope (spec 126's contract).
+    for name in ["setRulesMark", "clearRulesMark"] {
+        assert_eq!(
+            surface.tool(name).expect("a tool").scope,
+            "items:write",
+            "{name}"
+        );
     }
     assert!(wrong.is_empty(), "never a tool: {wrong:#?}");
 }
