@@ -243,11 +243,11 @@ path = "../../crates/thunderforge-crucible"
 
 
 
-# Spec 112: an in-process worker over the `mem` generator, in tests.
+# Spec 112: an in-process worker over the test painter, in tests.
 [dev-dependencies.thunderforge-imagegen]
 path = "../thunderforge-imagegen"
 default-features = false
-features = ["mem"]
+features = ["painter"]
 
 [dev-dependencies.tokio-util]
 version = "0.7.20"

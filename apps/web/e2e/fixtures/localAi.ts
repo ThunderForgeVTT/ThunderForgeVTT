@@ -43,7 +43,7 @@ export function startWorker(
       IMAGEGEN_NEGATIVE_PROMPT: options.negativePrompt ?? "",
       THUNDERFORGE_URL: server,
       THUNDERFORGE_LOCAL_AI_KEY: key,
-      IMAGEGEN_GENERATOR: "mem",
+      IMAGEGEN_BACKEND: "mem",
       IMAGEGEN_MEM_DELAY_MS: "800",
       IMAGEGEN_MODEL_LABEL: "Test generator",
       THUNDERFORGE_TEST_STACK: "1",

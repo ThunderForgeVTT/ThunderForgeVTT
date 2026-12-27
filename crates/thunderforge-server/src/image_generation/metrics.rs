@@ -37,6 +37,7 @@ const REASONS: &[&str] = &[
     "declined",
     "lapsed",
     "sharing_stopped",
+    "reference_unavailable",
 ];
 
 const REFUSALS: &[&str] = &[

@@ -1,8 +1,9 @@
 //! The workflows the local AI suite ships load, and fill, with the loader the
 //! worker uses (spec 112, T049).
 
+use thunderforge_imagegen::imagegen::workflow::{Fill, Workflow};
 use thunderforge_imagegen::protocol::NegativePromptSupport;
-use thunderforge_imagegen::workflow::{Fill, Workflow};
+use thunderforge_imagegen::statement::negative_prompt;
 
 const FLUX: &[u8] =
     include_bytes!("../../../apps/thunderforge-local-ai/workflows/flux1-schnell-fp8.api.json");
@@ -61,10 +62,13 @@ fn qwen_image_fp8_loads_and_fills() {
 #[test]
 fn the_shipped_workflows_state_what_they_do_with_leave_out_text() {
     let flux = Workflow::load(FLUX, None).unwrap();
-    assert_eq!(flux.negative_prompt(), Some(NegativePromptSupport::Ignored));
+    assert_eq!(
+        negative_prompt(&flux),
+        Ok(Some(NegativePromptSupport::Ignored))
+    );
     let qwen = Workflow::load(QWEN, None).unwrap();
     assert_eq!(
-        qwen.negative_prompt(),
-        Some(NegativePromptSupport::Honoured)
+        negative_prompt(&qwen),
+        Ok(Some(NegativePromptSupport::Honoured))
     );
 }

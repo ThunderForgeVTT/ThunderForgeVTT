@@ -364,6 +364,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
             expires_at: ticket.expires_at,
             max_bytes: TicketTarget::Generation { job_id: job.id }.max_bytes() as u64,
         },
+        references: Vec::new(),
     }))
 }
 

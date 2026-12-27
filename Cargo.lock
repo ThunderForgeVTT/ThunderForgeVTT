@@ -5997,6 +5997,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "mbr-health"
+version = "0.6.3"
+source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.6.3#5a99539c6c5afc0fd08aa0dcfd816f6f355f6813"
+dependencies = [
+ "futures",
+ "humantime",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "mbr-imagegen"
+version = "0.6.3"
+source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.6.3#5a99539c6c5afc0fd08aa0dcfd816f6f355f6813"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "getrandom 0.4.4",
+ "hex",
+ "mbr-health",
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "mbr-mcp-core"
 version = "0.1.0"
 source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.2.0#89130c0b4ae06ea2e54857b5e1cde4b20a592b20"
@@ -6055,6 +6089,15 @@ dependencies = [
  "thiserror 2.0.24",
  "tracing",
  "zeroize",
+]
+
+[[package]]
+name = "mbr-storyboard"
+version = "0.6.3"
+source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.6.3#5a99539c6c5afc0fd08aa0dcfd816f6f355f6813"
+dependencies = [
+ "serde",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -9591,16 +9634,14 @@ dependencies = [
 name = "thunderforge-imagegen"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "axum",
  "bytes",
  "chrono",
  "image",
+ "mbr-imagegen",
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.3",
- "thiserror 2.0.24",
  "tokio",
  "tokio-util",
  "tracing",
@@ -9612,7 +9653,12 @@ dependencies = [
 name = "thunderforge-local-ai"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "clap",
+ "mbr-imagegen",
+ "mbr-storyboard",
+ "serde",
+ "serde_json",
  "thunderforge-imagegen",
  "tokio",
  "tokio-util",

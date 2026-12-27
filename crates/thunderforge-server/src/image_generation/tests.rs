@@ -7,13 +7,12 @@
 //! jobs in the shared database never move this one's day limits.
 
 use std::future::Future;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request as HttpRequest, StatusCode, header};
 use serde_json::{Value, json};
-use thunderforge_imagegen::ImageGenerator as _;
+use thunderforge_imagegen::imagegen::{DynImageGenerator, ImageGenerator as _};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -736,12 +735,12 @@ fn the_mem_worker_makes_a_picture_end_to_end() {
         let base = serve(&t.state).await;
         let (_, key) = connected_key(&t.state, t.gm).await;
         let shutdown = tokio_util::sync::CancellationToken::new();
-        let generator = Arc::new(thunderforge_imagegen::mem::MemGenerator::default());
+        let generator = thunderforge_imagegen::painter::TestPainter::new();
         let config =
             thunderforge_imagegen::worker::WorkerConfig::new(url::Url::parse(&base).unwrap(), key);
         let worker = tokio::spawn(thunderforge_imagegen::worker::run(
             config,
-            generator.clone(),
+            DynImageGenerator::new(generator.clone()),
             shutdown.clone(),
         ));
         // Wait for the hello.

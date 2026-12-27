@@ -1,9 +1,13 @@
 //! The worker loop: a person's machine, connected out to their ThunderForge
 //! server (contracts/worker-protocol.md).
 //!
-//! `hello` → `claim` (a long poll) → generate with a progress beat every few
-//! seconds, cancelling when a beat's answer says so → `PUT` the picture to the
-//! job's upload ticket, or `fail` with a bounded code → claim again.
+//! `hello` → `claim` (a long poll) → fetch the job's reference pictures, if it
+//! has any → generate, with a progress beat every few seconds, cancelling when
+//! a beat's answer says so → `PUT` the picture to the job's upload ticket, or
+//! `fail` with a bounded code → claim again.
+//!
+//! A job whose references cannot all be fetched fails with
+//! `reference_unavailable`: it is never painted without them (spec 129).
 //!
 //! - `401` (the key was revoked or never existed): stop, and say so.
 //! - `503 FEATURE_OFF`: idle, and say hello again a minute later.
@@ -13,18 +17,25 @@
 //! The description is never logged unless the person asks (`log_prompts`).
 //! Nothing here sends telemetry: the server counts every outcome it is told.
 
-use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::{Bytes, BytesMut};
+use mbr_imagegen::{
+    DynImageGenerator, GenerateError, GenerateRequest, GeneratedImage, ImageGenerator,
+};
 use reqwest::StatusCode;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::protocol::{
-    self, ClaimAnswer, ClaimedJob, Fail, Hello, HelloAnswer, Progress, ProgressAnswer, Refusal,
+    self, ClaimAnswer, ClaimedJob, ClaimedReference, Fail, Hello, HelloAnswer,
+    NegativePromptSupport, Progress, ProgressAnswer, ReferenceSupport, Refusal,
 };
-use crate::{GenerateError, GenerateRequest, ImageGenerator};
+
+/// The most bytes one reference picture may be. The server sends PNGs of at
+/// most 1344 pixels a side, which cannot reach this.
+const MAX_REFERENCE_BYTES: usize = 16 << 20;
 
 /// What the loop needs to know. Its `Debug` never shows the key.
 #[derive(Clone)]
@@ -37,6 +48,12 @@ pub struct WorkerConfig {
     pub version: String,
     /// Jobs at once (the server caps it at 4).
     pub capacity: u8,
+    /// Reported in `hello`: what the model does with a "leave out"
+    /// description (spec 116). `None`: nobody said.
+    pub negative_prompt: Option<NegativePromptSupport>,
+    /// Reported in `hello`: whether the generator can paint from reference
+    /// pictures (spec 129). `None`: nobody said, which the server takes as no.
+    pub references: Option<ReferenceSupport>,
     /// Log each job's description (off by default).
     pub log_prompts: bool,
     /// How long to idle while the server has image generation switched off.
@@ -53,6 +70,8 @@ impl std::fmt::Debug for WorkerConfig {
             .field("key", &"[redacted]")
             .field("version", &self.version)
             .field("capacity", &self.capacity)
+            .field("negative_prompt", &self.negative_prompt)
+            .field("references", &self.references)
             .field("log_prompts", &self.log_prompts)
             .finish_non_exhaustive()
     }
@@ -65,6 +84,8 @@ impl WorkerConfig {
             key: key.into(),
             version: env!("CARGO_PKG_VERSION").to_owned(),
             capacity: 1,
+            negative_prompt: None,
+            references: None,
             log_prompts: false,
             feature_off_retry: Duration::from_secs(60),
             backoff_min: Duration::from_secs(1),
@@ -136,6 +157,38 @@ impl Client {
             .map_err(|e| CallError::Network(network_reason(&e)))?;
         refusal(response).await
     }
+
+    /// One reference picture. The key goes only to the server this worker is
+    /// connected to, whatever address the claim carried.
+    async fn reference(&self, reference: &ClaimedReference) -> Result<Bytes, String> {
+        let url = self
+            .url(&reference.path)
+            .map_err(|_| "bad address".to_owned())?;
+        if url.origin() != self.server.origin() {
+            return Err("its address is not on the server".to_owned());
+        }
+        let mut response = self
+            .http
+            .get(url)
+            .bearer_auth(&self.key)
+            .send()
+            .await
+            .map_err(|e| network_reason(&e))?;
+        if !response.status().is_success() {
+            return Err(format!("the server answered {}", response.status()));
+        }
+        let mut picture = BytesMut::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| network_reason(&e))? {
+            if picture.len() + chunk.len() > MAX_REFERENCE_BYTES {
+                return Err("it is too large".to_owned());
+            }
+            picture.extend_from_slice(&chunk);
+        }
+        if picture.is_empty() {
+            return Err("it is empty".to_owned());
+        }
+        Ok(picture.freeze())
+    }
 }
 
 /// A transport error in words that carry no address.
@@ -173,7 +226,7 @@ async fn refusal(response: reqwest::Response) -> Result<reqwest::Response, CallE
 async fn hello(
     client: &Client,
     config: &WorkerConfig,
-    generator: &dyn ImageGenerator,
+    generator: &DynImageGenerator,
 ) -> Result<HelloAnswer, CallError> {
     let info = generator.describe();
     let body = Hello {
@@ -182,7 +235,8 @@ async fn hello(
         model_label: info.model_label,
         workflow_fingerprint: info.workflow_fingerprint,
         capacity: config.capacity.clamp(1, protocol::MAX_CAPACITY),
-        negative_prompt: info.negative_prompt,
+        negative_prompt: config.negative_prompt,
+        references: config.references,
     };
     client
         .post(protocol::HELLO, &body)
@@ -196,7 +250,7 @@ async fn hello(
 /// the key. The `check` command.
 pub async fn check(
     config: &WorkerConfig,
-    generator: &dyn ImageGenerator,
+    generator: &DynImageGenerator,
 ) -> Result<HelloAnswer, String> {
     generator
         .health()
@@ -222,7 +276,7 @@ pub async fn check(
 /// Runs until the key is refused or `shutdown` is cancelled.
 pub async fn run(
     config: WorkerConfig,
-    generator: Arc<dyn ImageGenerator>,
+    generator: DynImageGenerator,
     shutdown: CancellationToken,
 ) -> Stopped {
     let mut backoff = Backoff::new(config.backoff_min, config.backoff_max);
@@ -233,7 +287,7 @@ pub async fn run(
         if shutdown.is_cancelled() {
             break Stopped::Shutdown;
         }
-        let answer = match hello(&hello_client, &config, generator.as_ref()).await {
+        let answer = match hello(&hello_client, &config, &generator).await {
             Ok(answer) => answer,
             Err(CallError::KeyRefused) => {
                 tracing::error!(
@@ -346,10 +400,41 @@ async fn claim(client: &Client) -> Result<Option<ClaimedJob>, CallError> {
     Ok(Some(answer.job))
 }
 
+/// Why a job made no picture.
+#[derive(Debug)]
+enum JobError {
+    Generator(GenerateError),
+    /// Which reference (from 1) could not be had, and why.
+    Reference(u32, String),
+}
+
+impl JobError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Generator(e) => e.code(),
+            Self::Reference(..) => protocol::REFERENCE_UNAVAILABLE,
+        }
+    }
+}
+
+impl std::fmt::Display for JobError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Generator(e) => e.fmt(f),
+            Self::Reference(position, why) => {
+                write!(
+                    f,
+                    "reference picture {position} could not be fetched: {why}"
+                )
+            }
+        }
+    }
+}
+
 /// One job, from claim to upload or failure.
 struct JobRun {
     client: Client,
-    generator: Arc<dyn ImageGenerator>,
+    generator: DynImageGenerator,
     heartbeat: Duration,
     log_prompts: bool,
     cancel: CancellationToken,
@@ -363,16 +448,7 @@ impl JobRun {
         } else {
             tracing::info!(job = %id, "generating");
         }
-        let request = GenerateRequest {
-            prompt: job.prompt.clone(),
-            negative_prompt: job.negative_prompt.clone(),
-            width: job.width,
-            height: job.height,
-            seed: job.seed,
-            run_label: id.to_string(),
-            max_bytes: job.upload.max_bytes,
-        };
-        let generating = self.generator.generate(request, self.cancel.clone());
+        let generating = self.make(&job);
         tokio::pin!(generating);
         let mut beat = tokio::time::interval(self.heartbeat);
         beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -396,7 +472,7 @@ impl JobRun {
                     Err(reason) => tracing::warn!(job = %id, "upload refused: {reason}"),
                 }
             }
-            Err(GenerateError::Cancelled) if told_to_stop => {
+            Err(JobError::Generator(GenerateError::Cancelled)) if told_to_stop => {
                 tracing::info!(job = %id, "cancelled by the server");
             }
             Err(e) => {
@@ -410,6 +486,35 @@ impl JobRun {
                 }
             }
         }
+    }
+
+    /// Fetches every reference, then paints. One reference missing and
+    /// nothing is painted.
+    async fn make(&self, job: &ClaimedJob) -> Result<GeneratedImage, JobError> {
+        let mut references = Vec::with_capacity(job.references.len());
+        for reference in &job.references {
+            let picture = tokio::select! {
+                () = self.cancel.cancelled() => {
+                    return Err(JobError::Generator(GenerateError::Cancelled));
+                }
+                picture = self.client.reference(reference) => picture,
+            };
+            references.push(picture.map_err(|why| JobError::Reference(reference.position, why))?);
+        }
+        let mut request = GenerateRequest::new(
+            job.prompt.clone(),
+            job.width,
+            job.height,
+            job.upload.max_bytes,
+        )
+        .with_negative_prompt(job.negative_prompt.clone())
+        .with_run_label(job.id.to_string())
+        .with_references(references);
+        request.seed = job.seed;
+        self.generator
+            .generate(request, self.cancel.clone())
+            .await
+            .map_err(JobError::Generator)
     }
 
     /// One progress beat. True when the server says to stop.
@@ -432,7 +537,7 @@ impl JobRun {
         }
     }
 
-    async fn upload(&self, job: &ClaimedJob, image: crate::GeneratedImage) -> Result<(), String> {
+    async fn upload(&self, job: &ClaimedJob, image: GeneratedImage) -> Result<(), String> {
         let url = self
             .client
             .url(&job.upload.url)
