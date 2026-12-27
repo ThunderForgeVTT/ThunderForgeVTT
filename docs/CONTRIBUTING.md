@@ -405,8 +405,8 @@ paws init    # installs the dagger CLI
 make ci
 ```
 
-It runs every `pnpm verify` check, `make lint`, and the web typecheck and
-unit tests, against the tree as a fresh checkout would hold it: paws uploads
+It runs every `pnpm verify` check, `make lint`'s clippy passes (in place of
+`verify`'s own two), and the web typecheck and unit tests, against the tree as a fresh checkout would hold it: paws uploads
 the working directory filtered by `.gitignore`, uncommitted edits included.
 `scripts/ci.sh` holds the steps and the toolchain versions, which follow the
 Dockerfile's.
@@ -546,8 +546,9 @@ test database's: the tests refuse that).
 4. Run `make sqlx-prepare` to write their metadata into `.sqlx/`
    (it needs the checkout's stack, `make e2e-stacks`).
 5. Commit the migration, the code and `.sqlx/` together.
-6. CI runs `make check-sqlx` (inside `make ci`): an offline build plus the
-   stale-metadata check, no database needed.
+6. `make ci` checks the same two things as `make check-sqlx`, no database
+   needed: its lint step builds every query offline, then the stale-metadata
+   check runs on its own.
 
 The shapes, all in `settings/` for a worked example:
 
