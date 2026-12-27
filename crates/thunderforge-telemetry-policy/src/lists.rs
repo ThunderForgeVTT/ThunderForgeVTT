@@ -475,7 +475,7 @@ mod tests {
         assert_eq!(BROWSER_RECORD_ATTRIBUTES.len(), 48);
         assert_eq!(BROWSER_SPAN_ATTRIBUTES.len(), 7);
         assert_eq!(GATEWAY_LABELS.len(), 8);
-        assert_eq!(INSTRUMENTS.len(), 50);
+        assert_eq!(INSTRUMENTS.len(), 53);
         assert_eq!(GATEWAY_INSTRUMENTS.len(), 4);
     }
 

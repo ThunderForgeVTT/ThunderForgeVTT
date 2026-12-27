@@ -87,12 +87,14 @@ mod tests {
 
     #[test]
     fn keys_and_wordings_are_unique() {
-        let mut seen = std::collections::HashSet::new();
+        // Two sets: a key may read the same as its own wording ("serves").
+        let mut keys = std::collections::HashSet::new();
+        let mut wordings = std::collections::HashSet::new();
         for t in BUILTIN_RELATIONSHIP_TYPES {
-            assert!(seen.insert(t.key));
-            assert!(seen.insert(t.forward));
+            assert!(keys.insert(t.key));
+            assert!(wordings.insert(t.forward));
             if let Some(r) = t.reverse {
-                assert!(seen.insert(r));
+                assert!(wordings.insert(r));
             }
         }
     }
