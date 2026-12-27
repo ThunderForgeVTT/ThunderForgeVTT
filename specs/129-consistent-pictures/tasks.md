@@ -20,9 +20,9 @@ Paths: `IG` = `crates/thunderforge-imagegen/src`, `LA` = `apps/thunderforge-loca
 
 ## Phase 1: Setup
 
-- [ ] T001 Create branch `129-consistent-pictures` and confirm it builds before any change: `cargo check -p thunderforge-imagegen -p thunderforge-local-ai` with SQLX_OFFLINE
-- [ ] T002 Write `docs/adrs/20261226-129-reference_picture_generator.md`, amending ADR-123: the packaged generator and default model change (FR-040, research R1); add it to `docs/adrs/README.md`
-- [ ] T003 Record in that ADR the licence, source, size and sha256 of every file to be pinned (transformer, text encoder, VAE) and of the packaged server; stop and report if one does not allow commercial use (FR-040)
+- [X] T001 Create branch `129-consistent-pictures` and confirm it builds before any change: `cargo check -p thunderforge-imagegen -p thunderforge-local-ai` with SQLX_OFFLINE
+- [X] T002 Write `docs/adrs/20261226-129-reference_picture_generator.md`, amending ADR-123: the packaged generator and default model change (FR-040, research R1); add it to `docs/adrs/README.md`
+- [X] T003 Record in that ADR the licence, source, size and sha256 of every file to be pinned (transformer, text encoder, VAE) and of the packaged server; stop and report if one does not allow commercial use (FR-040)
 
 ## Phase 2: User Story 5 - The suite can paint from references (P1), up to the stop
 
@@ -33,23 +33,23 @@ reports the capability; the owner judges the likeness.
 
 ### Tests first
 
-- [ ] T004 [P] [US5] Tests in `IG/protocol.rs`: `references` in the hello round-trips, is absent by default, and an unknown value reads as absent; a claim with and without `references` parses
-- [ ] T005 [P] [US5] Tests in `IG/worker_tests.rs`: the hello carries the generator's capability; references are fetched in order and passed on; one that cannot be fetched fails the job with `reference_unavailable` and nothing is painted (SC-005); a job without references is painted as before
-- [ ] T006 [P] [US5] Tests in `IG/painter.rs`: the test painter keeps the asked size and seed, and records prompt and references
-- [ ] T007 [P] [US5] Tests in `LA/src/main.rs`: `IMAGEGEN_BACKEND` picks `sd-server` (default), `comfyui` or the test painter; each reports `supported` or `unsupported` correctly
+- [X] T004 [P] [US5] Tests in `IG/protocol.rs`: `references` in the hello round-trips, is absent by default, and an unknown value reads as absent; a claim with and without `references` parses
+- [X] T005 [P] [US5] Tests in `IG/worker_tests.rs`: the hello carries the generator's capability; references are fetched in order and passed on; one that cannot be fetched fails the job with `reference_unavailable` and nothing is painted (SC-005); a job without references is painted as before
+- [X] T006 [P] [US5] Tests in `IG/painter.rs`: the test painter keeps the asked size and seed, and records prompt and references
+- [X] T007 [P] [US5] Tests in `LA/src/main.rs`: `IMAGEGEN_BACKEND` picks `sd-server` (default), `comfyui` or the test painter; each reports `supported` or `unsupported` correctly
 
 ### Implementation
 
-- [ ] T008 [US5] Add `mbr-imagegen` (features `comfyui`, `sd-server`) and `mbr-storyboard` by git tag `v0.6.3` to the workspace `Cargo.toml`; confirm `cargo deny`/licence checks pass
-- [ ] T009 [US5] Extend `IG/protocol.rs`: `Hello.references`, `ClaimedJob.references`, `reference_unavailable` in `FAIL_CODES` (contracts/worker-protocol.md)
-- [ ] T010 [US5] Turn `IG/mem.rs` into `IG/painter.rs`, implementing the shared `ImageGenerator` port, with a log of what it was given (`IMAGEGEN_MEM_LOG`, test and debug builds only); update the server's dev-dependency uses
-- [ ] T011 [US5] Move `IG/worker.rs` to the shared port and types; fetch references before painting
-- [ ] T012 [US5] Remove `IG/comfyui.rs`, `IG/comfyui_tests.rs`, `IG/workflow.rs` and our port types from `IG/lib.rs`; read `_thunderforge.negativePrompt` through the shared `Workflow` metadata, keeping `crates/thunderforge-imagegen/tests/shipped_workflows.rs` passing (FR-041, spec 116)
-- [ ] T013 [US5] Pick the backend in `LA/src/main.rs` and report its capability
-- [ ] T014 [P] [US5] Add `LA/sd-server/Dockerfile` (multi-stage, pinned stable-diffusion.cpp release) and `LA/models/flux2-klein-4b.lock` with the checksums of T003
-- [ ] T015 [US5] Update `compose.local-ai.yml`: `sd-server` by default, `comfyui` behind a profile, `restart: ${RESTART_POLICY:-no}`, key and address variables unchanged (FR-043); update `scripts/local-ai-fetch-models.sh`, which must delete nothing (FR-044)
-- [ ] T016 [US5] Add a `likeness` command to `LA/src/main.rs` and three descriptions and one place in `specs/129-consistent-pictures/likeness/`: paints sheets, views and pictures from them locally, worded by `mbr-storyboard`, with no server
-- [ ] T017 [US5] Run `cargo test` and clippy for `thunderforge-imagegen` and `thunderforge-local-ai`, and `cargo check -p thunderforge-server --tests`
+- [X] T008 [US5] Add `mbr-imagegen` (features `comfyui`, `sd-server`) and `mbr-storyboard` by git tag `v0.6.3` to the workspace `Cargo.toml`; confirm `cargo deny`/licence checks pass
+- [X] T009 [US5] Extend `IG/protocol.rs`: `Hello.references`, `ClaimedJob.references`, `reference_unavailable` in `FAIL_CODES` (contracts/worker-protocol.md)
+- [X] T010 [US5] Turn `IG/mem.rs` into `IG/painter.rs`, implementing the shared `ImageGenerator` port, with a log of what it was given (`IMAGEGEN_MEM_LOG`, test and debug builds only); update the server's dev-dependency uses
+- [X] T011 [US5] Move `IG/worker.rs` to the shared port and types; fetch references before painting
+- [X] T012 [US5] Remove `IG/comfyui.rs`, `IG/comfyui_tests.rs`, `IG/workflow.rs` and our port types from `IG/lib.rs`; read `_thunderforge.negativePrompt` through the shared `Workflow` metadata, keeping `crates/thunderforge-imagegen/tests/shipped_workflows.rs` passing (FR-041, spec 116)
+- [X] T013 [US5] Pick the backend in `LA/src/main.rs` and report its capability
+- [X] T014 [P] [US5] Add `LA/sd-server/Dockerfile` (the project's own finished image, pinned by digest, so no builder stage) and `LA/models/flux2-klein-4b.lock` with the checksums of T003
+- [X] T015 [US5] Update `compose.local-ai.yml`: `sd-server` by default, `comfyui` behind a profile, `restart: ${RESTART_POLICY:-no}`, key and address variables unchanged (FR-043); update `scripts/local-ai-fetch-models.sh`, which must delete nothing (FR-044)
+- [X] T016 [US5] Add a `likeness` command to `LA/src/main.rs` and three descriptions and one place in `specs/129-consistent-pictures/likeness/`: paints sheets, views and pictures from them locally, worded by `mbr-storyboard`, with no server
+- [X] T017 [US5] Run `cargo test` and clippy for `thunderforge-imagegen` and `thunderforge-local-ai`, and `cargo check -p thunderforge-server --tests`
 - [ ] T018 [US5] **STOP, owner**: run `likeness` on the owner's card (needs working `nvidia-smi`) and show the pictures; record the verdict in `specs/129-consistent-pictures/quickstart.md`. If poor, no later task starts
 
 **Checkpoint**: the owner has said the likeness is good enough.

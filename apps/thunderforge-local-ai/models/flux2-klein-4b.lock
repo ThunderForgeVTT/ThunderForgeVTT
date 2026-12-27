@@ -1,0 +1,7 @@
+# model: FLUX.2 [klein] 4B, Q8 (transformer), with Qwen3 4B, Q8 (text encoder) and the FLUX.2 VAE
+# licence: Apache License 2.0, all three https://huggingface.co/black-forest-labs/FLUX.2-klein-4B
+# source: the publishers below, each at a fixed revision (sizes and SHA-256 from their metadata, 2026-12-26)
+# <folder> <file> <bytes> <sha256> <url>
+diffusion_models flux-2-klein-4b-Q8_0.gguf 4300629440 0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28 https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q8_0.gguf
+text_encoders Qwen3-4B-Q8_0.gguf 4280405792 eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q8_0.gguf
+vae flux2-klein-vae.safetensors 168120878 ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04 https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/resolve/e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/diffusion_pytorch_model.safetensors

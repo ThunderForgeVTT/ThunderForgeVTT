@@ -15,11 +15,25 @@
 
 ## On the owner's card (the stop, T018)
 
-1. `scripts/local-ai-fetch-models.sh`, then start the suite as in
-   `docs/guides/local-ai-suite.md`. `nvidia-smi` must work first.
-2. Run the worker's `likeness` command on the three descriptions and one
-   place in `specs/129-consistent-pictures/likeness/`. It paints the sheets,
-   the views and pictures from them into a local folder, with no server.
+1. `nvidia-smi` must work first. Then fetch the model and start only the
+   image server, reachable from this machine alone:
+
+   ```sh
+   scripts/local-ai-fetch-models.sh
+   docker build --load -t thunderforge-sd-server apps/thunderforge-local-ai/sd-server
+   docker run --rm --name tf-likeness --gpus all \
+     -v "$PWD/models:/models:ro" -p 127.0.0.1:8080:8080 thunderforge-sd-server
+   ```
+
+2. In another terminal, from the repository root, paint the three characters
+   and the place in `likeness/cast.json`. No ThunderForge server is involved:
+
+   ```sh
+   SQLX_OFFLINE=true cargo run -p thunderforge-local-ai -- likeness
+   ```
+
+   The sheets, the views and seven pictures land in `likeness-out/`, each
+   with the words it was painted from.
 3. The owner looks. Good enough: go on. Poor: stop and rethink.
 
 ## At the end
