@@ -23,14 +23,19 @@ thunderforge-canvas-core = { path = "../thunderforge-canvas-core" }
 # Pure Rust, and the parser sorting-hat already runs against this same corpus.
 # No Poppler: shelling out to `pdftotext` would make a native binary a server
 # dependency, and it yields plain text — this crate needs positions.
-lopdf = { version = "0.34", default-features = false, features = ["nom_parser"] }
+lopdf = { version = "0.48", default-features = false }
 # Spec 127 follow-up: inflating object streams ourselves, within a bound,
 # so their contents get the nesting scan before lopdf parses them. Already in
 # the tree through lopdf; owner-approved as a direct dependency 2026-12-23.
 flate2 = "1"
 serde = { version = "1", features = ["derive"] }
-wasm-bindgen = { version = "0.2.127", optional = true }
+wasm-bindgen = { version = "0.2.131", optional = true }
 serde_json = { version = "1", optional = true }
+
+# lopdf 0.48 always links `getrandom`, for writing encrypted files. In a
+# browser that has to be told where random bytes come from, or it won't build.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+lopdf = { version = "0.48", default-features = false, features = ["wasm_js"] }
 
 [dev-dependencies]
 serde_json = "1"

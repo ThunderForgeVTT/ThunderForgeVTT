@@ -4,10 +4,7 @@ import type { RewardGrantRecord } from "@/types/rewards";
 
 /** Spec 106 US6: one arrival in, or departure from, an inventory. */
 export type InventoryMovementReason =
-  | "REWARD"
-  | "ADDED"
-  | "PICKED_UP"
-  | "REVOKED";
+  "REWARD" | "ADDED" | "PICKED_UP" | "REVOKED";
 
 export interface InventoryMovementRecord {
   id: string;

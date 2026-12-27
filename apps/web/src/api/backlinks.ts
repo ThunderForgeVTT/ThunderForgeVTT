@@ -2,12 +2,7 @@ import { postGraphQL } from "@/api/graphqlClient";
 
 /** Spec 105 US5 (FR-022): what links to a thing, in the reader's view. */
 export type LinkKind =
-  | "LORE_ENTRY"
-  | "ACTOR"
-  | "ITEM"
-  | "ABILITY"
-  | "SCENE"
-  | "OBJECTIVE";
+  "LORE_ENTRY" | "ACTOR" | "ITEM" | "ABILITY" | "SCENE" | "OBJECTIVE";
 
 export interface Backlink {
   kind: LinkKind;

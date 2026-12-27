@@ -28,9 +28,9 @@ wasm = ["dep:wasm-bindgen"]
 # its entropy from the caller as a seed.
 [dependencies]
 mbr-dice = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.1" }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 rand_core = "0.10"
-wasm-bindgen = { version = "0.2.127", optional = true }
+wasm-bindgen = { version = "0.2.131", optional = true }
 
 [dev-dependencies]

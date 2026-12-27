@@ -306,11 +306,9 @@ export function BookListTab({
             ) && (
               <SyncBack
                 worldId={worldId}
-                book={
-                  books.find(
-                    (book) => book.compendiumId === leaving.compendiumId,
-                  )!
-                }
+                book={books.find(
+                  (book) => book.compendiumId === leaving.compendiumId,
+                )!}
                 isOwner={isOwner}
                 onSynced={() => {
                   setSynced((seen) => seen + 1);

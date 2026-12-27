@@ -23,10 +23,7 @@ export type SubjectKind = "prop" | "door" | "region";
 
 /** How a configuration field is filled in. */
 export type ConfigFieldKind =
-  | "boolean"
-  | "choice"
-  | "reference"
-  | "referenceList";
+  "boolean" | "choice" | "reference" | "referenceList";
 
 export interface ChoiceOption {
   value: string;

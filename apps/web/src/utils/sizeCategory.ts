@@ -77,9 +77,7 @@ export function sizeIdOnSheet(
 ): string | null {
   if (!sizes || !sheet) return null;
   const slot = sheet[slotKey(sizes.source.slot)] as
-    | Record<string, unknown>
-    | null
-    | undefined;
+    Record<string, unknown> | null | undefined;
   const value = slot?.[sizes.source.field];
   return typeof value === "string" ? value : null;
 }

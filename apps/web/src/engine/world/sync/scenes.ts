@@ -26,8 +26,7 @@ export function parseSceneLaunchedEvent(event: WorldEventLike): string | null {
   }
 
   const payload = (event.token_event ?? event.tokenEvent) as
-    | { sceneId?: string; scene_id?: string }
-    | undefined;
+    { sceneId?: string; scene_id?: string } | undefined;
 
   return payload?.sceneId ?? payload?.scene_id ?? null;
 }
@@ -52,8 +51,7 @@ export function parseMapImportedEvent(event: WorldEventLike): string | null {
   }
 
   const payload = (event.token_event ?? event.tokenEvent) as
-    | { sceneId?: string; scene_id?: string }
-    | undefined;
+    { sceneId?: string; scene_id?: string } | undefined;
 
   return payload?.scene_id ?? payload?.sceneId ?? null;
 }

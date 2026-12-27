@@ -1,10 +1,11 @@
 //! How deep a PDF's arrays and dictionaries nest, read off the raw bytes
 //! (spec 127 R3).
 //!
-//! lopdf's parser recurses once per `[` and `<<` with no bound of its own, so
-//! a few kilobytes of `[[[[…` overflow the stack of whichever thread parses
-//! them. This scan runs first: one pass, no allocation, and it stops as soon
-//! as the depth passes the cap.
+//! lopdf's parser recurses once per `[` and `<<`. It once had no
+//! bound of its own, and a few kilobytes of `[[[[…` overflowed the stack of
+//! whichever thread parsed them; it now stops at 100 levels, by dropping the
+//! object. This scan runs first: one pass, no allocation, it stops as soon as
+//! the depth passes the cap, and it says why the document was refused.
 //!
 //! It counts what the parser would count and nothing else: brackets inside a
 //! literal string `( … )`, a hex string `< … >`, a comment, a stream's body
@@ -82,22 +83,87 @@ pub(crate) fn object_stream_verdict(
         return Err(Refused::TooDeep);
     }
     let mut budget = Budget::for_buffer(payload);
-    if let Some(first) = first
-        && let Some(index) = payload.get(..first)
-    {
-        for token in index.split(|b| is_whitespace(*b)) {
-            let Some(offset) = std::str::from_utf8(token)
-                .ok()
-                .and_then(|t| t.parse::<usize>().ok())
-                .and_then(|n| first.checked_add(n))
-                .filter(|at| *at < payload.len())
-            else {
+    indexed_objects(payload, first, cap, &mut budget)?;
+    entry_points(payload, cap, &mut budget)
+}
+
+/// Every object an object stream's index can name. `payload` may run past
+/// the stream's own end, which only adds starts to try.
+///
+/// Every run of digits counts, whatever separates them: lopdf also lets a
+/// comment do it.
+pub(crate) fn indexed_objects(
+    payload: &[u8],
+    first: Option<usize>,
+    cap: usize,
+    budget: &mut Budget,
+) -> Result<(), Refused> {
+    let Some(first) = first else { return Ok(()) };
+    let Some(index) = payload.get(..first) else {
+        return Ok(());
+    };
+    budget.charge(index.len())?;
+    for token in index.split(|b| !b.is_ascii_digit()) {
+        let Some(offset) = std::str::from_utf8(token)
+            .ok()
+            .and_then(|t| t.parse::<usize>().ok())
+            .and_then(|n| first.checked_add(n))
+            .filter(|at| *at < payload.len())
+        else {
+            continue;
+        };
+        one_object(payload, offset, cap, budget)?;
+    }
+    Ok(())
+}
+
+/// A dictionary a parser could read as an indirect object or a trailer.
+pub(crate) struct Found<'a> {
+    /// From `<<` to its `>>`.
+    pub(crate) dictionary: &'a [u8],
+    /// Where the bytes after it start when a `stream` keyword follows: up to
+    /// the end of the file, since `/Length` is not to be trusted here.
+    pub(crate) body: Option<&'a [u8]>,
+}
+
+/// Call `visit` with every dictionary that follows an `obj` or `trailer`,
+/// wherever in the file the word is. Run after [`file_verdict`], which bounds
+/// how deep each one is and how much they overlap.
+pub(crate) fn each_dictionary<'a, E>(
+    bytes: &'a [u8],
+    mut visit: impl FnMut(Found<'a>) -> Result<(), E>,
+) -> Result<(), E> {
+    for keyword in [&b"obj"[..], b"trailer"] {
+        let mut from = 0;
+        while let Some(at) = find(bytes, keyword, from) {
+            from = at + keyword.len();
+            let start = skip_space_and_comments(bytes, from);
+            if !bytes[start..].starts_with(b"<<") {
                 continue;
-            };
-            one_object(payload, offset, cap, &mut budget)?;
+            }
+            let end = walk(bytes, start, usize::MAX, false, true).end;
+            visit(Found {
+                dictionary: &bytes[start..end],
+                body: stream_body(bytes, end),
+            })?;
         }
     }
-    entry_points(payload, cap, &mut budget)
+    Ok(())
+}
+
+/// The bytes after a `stream` keyword at `at`, as lopdf reads one: space and
+/// comments before it, blanks and an end of line after it.
+fn stream_body(bytes: &[u8], at: usize) -> Option<&[u8]> {
+    let keyword = skip_space_and_comments(bytes, at);
+    let rest = bytes[keyword..].strip_prefix(b"stream")?;
+    let blanks = rest
+        .iter()
+        .take_while(|b| matches!(b, b' ' | b'\t'))
+        .count();
+    let rest = &rest[blanks..];
+    rest.strip_prefix(b"\r\n")
+        .or_else(|| rest.strip_prefix(b"\n"))
+        .or_else(|| rest.strip_prefix(b"\r"))
 }
 
 /// How many bytes the per-object walks over one buffer may read between
@@ -110,10 +176,15 @@ pub(crate) struct Budget {
 }
 
 impl Budget {
-    fn for_buffer(bytes: &[u8]) -> Self {
+    pub(crate) fn for_buffer(bytes: &[u8]) -> Self {
         Self {
             left: bytes.len().saturating_mul(4).saturating_add(4096),
         }
+    }
+
+    fn charge(&mut self, read: usize) -> Result<(), Refused> {
+        self.left = self.left.checked_sub(read).ok_or(Refused::Overlapping)?;
+        Ok(())
     }
 }
 
@@ -135,9 +206,7 @@ fn one_object(bytes: &[u8], at: usize, cap: usize, budget: &mut Budget) -> Resul
     if walked.too_deep {
         return Err(Refused::TooDeep);
     }
-    let read = walked.end.saturating_sub(at).max(1);
-    budget.left = budget.left.checked_sub(read).ok_or(Refused::Overlapping)?;
-    Ok(())
+    budget.charge(walked.end.saturating_sub(at).max(1))
 }
 
 struct Walked {

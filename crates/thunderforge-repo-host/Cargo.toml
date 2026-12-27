@@ -40,10 +40,10 @@ crate-type = ["rlib"]
 # (rustls pulls it in), so it adds no new crate to the build, whereas
 # `rust_crypto` would add the pure-Rust `rsa` crate and its still-unresolved
 # Marvin timing advisory (RUSTSEC-2023-0071) for no benefit here.
-jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-thiserror = "2.0.20"
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"
 
 [dev-dependencies]
-proptest = "1.11.0"
+proptest = "1.12.0"

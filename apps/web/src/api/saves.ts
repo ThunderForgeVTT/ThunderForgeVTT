@@ -8,18 +8,10 @@ import { postGraphQL } from "@/api/graphqlClient";
 import type { OfferRecord } from "@/types/attack";
 
 export type SaveStatus =
-  | "ROLLED"
-  | "AWAITING_ROLL"
-  | "NEEDS_MODIFIER"
-  | "AUTO_FAILED"
-  | "NOT_ROLLED";
+  "ROLLED" | "AWAITING_ROLL" | "NEEDS_MODIFIER" | "AUTO_FAILED" | "NOT_ROLLED";
 export type SaveOutcome = "SUCCESS" | "FAILURE";
 export type SaveCause =
-  | "ABILITY"
-  | "ITEM"
-  | "AD_HOC"
-  | "REPEAT"
-  | "CONCENTRATION";
+  "ABILITY" | "ITEM" | "AD_HOC" | "REPEAT" | "CONCENTRATION";
 export type SaveVisibility = "EVERYONE" | "GM_EYES" | "GM_ONLY";
 export type SaveDamage = "FULL" | "HALF" | "NONE";
 

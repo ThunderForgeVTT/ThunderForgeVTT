@@ -100,7 +100,7 @@ fn structure(path: &str) {
     let mut widgets_no_appearance = 0usize;
     let mut widgets_state_appearance = 0usize;
     for (_, page_id) in doc.get_pages() {
-        let content = doc.get_page_content(page_id).unwrap_or_default();
+        let content = doc.get_page_content(page_id);
         page_text_ops += shows_text(&content);
         // Form XObjects the page draws by name.
         let names: Vec<Vec<u8>> = lopdf::content::Content::decode(&content)

@@ -20,25 +20,25 @@
     "@thunderforge/retry": "workspace:^",
     "@thunderforge/telemetry": "workspace:^",
     "@thunderforge/ui": "workspace:^",
-    "graphql": "^16.14.2",
-    "marked": "^18.0.10",
-    "react": "^19.2.5",
-    "react-dom": "^19.2.5",
+    "graphql": "^16.15.0",
+    "marked": "^18.4.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-helmet-async": "^2.0.5",
-    "react-router-dom": "^7.18.3",
+    "react-router-dom": "^7.18.8",
     "sonner": "^2.0.8"
   },
   "devDependencies": {
-    "@playwright/test": "^1.62.1",
-    "@tailwindcss/vite": "^4.2.4",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
     "@thunderforge/layout-fit": "workspace:^",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.1",
-    "prettier": "^3.6.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "prettier": "^3.10.3",
     "tailwindcss": "4.2.4",
     "typescript": "6.0.3",
-    "vite": "^8.0.10",
-    "vitest": "^4.1.11"
+    "vite": "^8.4.6",
+    "vitest": "^4.1.12"
   }
 }

@@ -48,15 +48,13 @@ fn main() {
         let subtype = font
             .get(b"Subtype")
             .ok()
-            .and_then(|o| o.as_name_str().ok())
-            .unwrap_or("?")
-            .to_string();
+            .and_then(|o| o.as_name().ok())
+            .map_or("?".into(), String::from_utf8_lossy);
         let base = font
             .get(b"BaseFont")
             .ok()
-            .and_then(|o| o.as_name_str().ok())
-            .unwrap_or("?")
-            .to_string();
+            .and_then(|o| o.as_name().ok())
+            .map_or("?".into(), String::from_utf8_lossy);
         let enc = match font.get(b"Encoding") {
             Ok(lopdf::Object::Name(n)) => format!("name {}", String::from_utf8_lossy(n)),
             Ok(lopdf::Object::Reference(_)) | Ok(lopdf::Object::Dictionary(_)) => {
@@ -84,6 +82,7 @@ fn main() {
                 lopdf::Encoding::OneByteEncoding(_) => "table",
                 lopdf::Encoding::UnicodeMapEncoding(_) => "cmap",
                 lopdf::Encoding::SimpleEncoding(_) => "simple(unusable)",
+                lopdf::Encoding::Differences(_) => "differences",
             })
             .unwrap_or("error");
         println!(

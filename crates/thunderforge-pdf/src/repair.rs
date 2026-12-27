@@ -270,7 +270,9 @@ fn is_object_stream(object: &lopdf::Object) -> bool {
 fn objects_within(stream: &lopdf::Stream) -> Option<Vec<(lopdf::ObjectId, lopdf::Object)>> {
     let count = stream.dict.get(b"N").ok()?.as_i64().ok()? as usize;
     let first = stream.dict.get(b"First").ok()?.as_i64().ok()? as usize;
-    let payload = stream.decompressed_content().ok()?;
+    let payload = stream
+        .get_plain_content_with_limit(lopdf::DEFAULT_MAX_DECOMPRESSED_SIZE)
+        .ok()?;
     if count == 0 || first > payload.len() {
         return None;
     }
@@ -282,7 +284,7 @@ fn objects_within(stream: &lopdf::Stream) -> Option<Vec<(lopdf::ObjectId, lopdf:
         .split_whitespace()
         .filter_map(|token| token.parse().ok())
         .collect();
-    if numbers.len() < count * 2 {
+    if numbers.len() / 2 < count {
         return None;
     }
 
@@ -293,9 +295,10 @@ fn objects_within(stream: &lopdf::Stream) -> Option<Vec<(lopdf::ObjectId, lopdf:
 
     for index in 0..count {
         let object_number = numbers[index * 2] as u32;
-        let start = first + numbers[index * 2 + 1];
+        // Saturating: a hostile offset is past the end, not a panic.
+        let start = first.saturating_add(numbers[index * 2 + 1]);
         let end = if index + 1 < count {
-            first + numbers[(index + 1) * 2 + 1]
+            first.saturating_add(numbers[(index + 1) * 2 + 1])
         } else {
             payload.len()
         };
@@ -320,7 +323,13 @@ fn objects_within(stream: &lopdf::Stream) -> Option<Vec<(lopdf::ObjectId, lopdf:
     );
 
     let repaired = rebuild_xref(&synthetic)?;
-    let parsed = lopdf::Document::load_mem(&repaired).ok()?;
+    // An object stream may not hold another stream, so nothing here has any
+    // business inflating.
+    let options = lopdf::LoadOptions {
+        max_decompressed_size: Some(0),
+        ..Default::default()
+    };
+    let parsed = lopdf::Document::load_mem_with_options(&repaired, options).ok()?;
 
     Some(
         parsed

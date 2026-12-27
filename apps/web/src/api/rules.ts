@@ -9,10 +9,7 @@ import { postGraphQL } from "@/api/graphqlClient";
 export type RulesStatusKind = "RUNS" | "PARTLY" | "RULING";
 
 export type RulesEntryKind =
-  | "ability"
-  | "item"
-  | "compendium_entry"
-  | "condition";
+  "ability" | "item" | "compendium_entry" | "condition";
 
 export interface RulesUnexpressed {
   text: string;

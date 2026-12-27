@@ -665,7 +665,7 @@ fn text_string(value: &str) -> Object {
 fn real(value: f64) -> Object {
     // Two decimals, as the layout is kept, so a float's last bit never
     // changes the bytes.
-    Object::Real(((value * 100.0).round() / 100.0) as f32)
+    Object::Real((value * 100.0).round() / 100.0)
 }
 
 fn write(pages: &[(&LayoutPage, Vec<Widget>)]) -> Vec<u8> {

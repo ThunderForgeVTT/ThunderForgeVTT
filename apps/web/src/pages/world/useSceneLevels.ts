@@ -205,8 +205,7 @@ export function useSceneLevels({
         // shown — the count on each tab.
         const action = (
           (event.token_event ?? event.tokenEvent) as
-            | { action?: string }
-            | undefined
+            { action?: string } | undefined
         )?.action;
         if (action !== "created" && action !== "deleted") {
           return;

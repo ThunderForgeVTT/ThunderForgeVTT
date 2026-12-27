@@ -31,8 +31,7 @@ const ACTION_COSTS: { value: ActionCost; label: string }[] = [
 ];
 
 export type AttackFieldsOwner =
-  | { kind: "ability"; id: string }
-  | { kind: "item"; id: string };
+  { kind: "ability"; id: string } | { kind: "item"; id: string };
 
 function loadFields(owner: AttackFieldsOwner): Promise<AttackFields> {
   if (owner.kind === "ability") {

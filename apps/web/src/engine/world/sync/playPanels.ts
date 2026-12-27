@@ -70,8 +70,7 @@ export function applyPlayPanelWorldEvent(
 ): void {
   const eventCode = event.event_code ?? event.eventCode;
   const payload = (event.token_event ?? event.tokenEvent) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
 
   if (eventCode === CHAT_MESSAGE_EVENT_CODE) {
     handlers.onChatMessage?.(payload?.messageId as string | undefined);

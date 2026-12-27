@@ -38,8 +38,7 @@ export function applyAppearanceWorldEvent(
   }
 
   const payload = (event.token_event ?? event.tokenEvent) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const id = payload?.interfacePackId;
   handlers.onAppearanceChanged?.(typeof id === "string" ? id : null);
 }

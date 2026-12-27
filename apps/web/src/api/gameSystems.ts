@@ -51,8 +51,7 @@ export interface InstalledSystems {
 export async function listGameSystems(): Promise<InstalledSystems> {
   const response = await fetch("/api/systems", { credentials: "same-origin" });
   const body = (await response.json().catch(() => null)) as
-    | (InstalledSystems & { error?: string })
-    | null;
+    (InstalledSystems & { error?: string }) | null;
 
   if (!response.ok) {
     throw new Error(
@@ -104,8 +103,7 @@ export function getGameSystemManifest(
     credentials: "same-origin",
   }).then(async (response) => {
     const body = (await response.json().catch(() => null)) as
-      | (SystemManifest & { error?: string })
-      | null;
+      (SystemManifest & { error?: string }) | null;
 
     if (!response.ok) {
       throw new Error(

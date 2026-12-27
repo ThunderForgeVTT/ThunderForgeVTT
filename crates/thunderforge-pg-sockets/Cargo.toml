@@ -23,7 +23,7 @@ crate-type = ["rlib"]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dashmap = "6"
 tokio = { version = "1", features = ["sync"] }
-uuid = { version = "1.26.0", features = ["serde"] }
+uuid = { version = "1.30.0", features = ["serde"] }
 
 [dev-dependencies]
 # Only for the capacity measurements, which model the server's real

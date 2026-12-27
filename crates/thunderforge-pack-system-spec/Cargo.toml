@@ -11,10 +11,10 @@ license.workspace = true
 thunderforge-system-dnd5e = { path = "../../packs/systems/dnd5e/server" }
 
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-schemars = { version = "1.2.2", features = ["derive"] }
-jsonschema = "0.52.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+schemars = { version = "1.2.3", features = ["derive"] }
+jsonschema = "0.67.0"
 thunderforge-canvas-core = { path = "../thunderforge-canvas-core" }
 thunderforge-combat = { path = "../thunderforge-combat", features = ["schema"] }
 thunderforge-rules = { path = "../thunderforge-rules" }

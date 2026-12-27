@@ -109,7 +109,7 @@ fn media_box_of(document: &Document, object: &Object) -> Option<PageGeometry> {
     let value = |index: usize| -> Option<f64> {
         match crate::font::resolve(document, &array[index])? {
             Object::Integer(i) => Some(*i as f64),
-            Object::Real(r) => Some(*r as f64),
+            Object::Real(r) => Some(*r),
             _ => None,
         }
     };

@@ -29,11 +29,7 @@
  * it is the complement of all of them, computed rather than supplied.
  */
 export type NamedDeclarationSet =
-  | "attributes"
-  | "resources"
-  | "skills"
-  | "movement"
-  | "derived";
+  "attributes" | "resources" | "skills" | "movement" | "derived";
 
 /** A set of declarations, addressed by kind rather than by name. */
 export type DeclarationSet = NamedDeclarationSet | "other";

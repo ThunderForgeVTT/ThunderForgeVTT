@@ -41,14 +41,14 @@ pub fn looks_like_svg(bytes: &[u8]) -> bool {
 /// longest side. A document that does not parse is an error, never a blank
 /// image.
 pub fn rasterise_svg(bytes: &[u8]) -> Result<DynamicImage, String> {
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
+    let resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_data(bytes, &options).map_err(|e| e.to_string())?;
+    let tree = usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers)
+        .map_err(|e| e.to_string())?;
 
     let size = tree.size();
     let scale = SVG_RASTER_EDGE as f32 / size.width().max(size.height());

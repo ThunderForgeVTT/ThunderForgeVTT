@@ -25,10 +25,7 @@ import { postGraphQL } from "@/api/graphqlClient";
  * can lift will keep trying to fix it.
  */
 export type LoreSyncState =
-  | "WORKING"
-  | "NEEDS_ATTENTION"
-  | "NEVER_CONFIGURED"
-  | "DEACTIVATED";
+  "WORKING" | "NEEDS_ATTENTION" | "NEVER_CONFIGURED" | "DEACTIVATED";
 
 /** Something the mirror could not represent, recorded per occurrence so
  * SC-008's losses can be enumerated rather than discovered. */

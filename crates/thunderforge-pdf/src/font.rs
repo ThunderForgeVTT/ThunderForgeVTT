@@ -215,11 +215,10 @@ fn widths_of(document: &Document, font: &lopdf::Dictionary) -> Option<Widths> {
     let subtype = font
         .get(b"Subtype")
         .ok()
-        .and_then(|object| object.as_name_str().ok())
-        .unwrap_or_default()
-        .to_string();
+        .and_then(|object| object.as_name().ok())
+        .unwrap_or_default();
 
-    if subtype == "Type0" {
+    if subtype == b"Type0" {
         return composite_widths(document, font);
     }
     simple_widths(document, font)
@@ -341,7 +340,7 @@ fn composite_widths(document: &Document, font: &lopdf::Dictionary) -> Option<Wid
 fn number_of(document: &Document, object: &Object) -> Option<f64> {
     match resolve(document, object)? {
         Object::Integer(i) => Some(*i as f64),
-        Object::Real(r) => Some(*r as f64),
+        Object::Real(r) => Some(*r),
         _ => None,
     }
 }
@@ -355,11 +354,15 @@ fn type3_scale(document: &Document, font: &lopdf::Dictionary) -> Option<f64> {
         .as_array()
         .ok()?;
     match resolve(document, matrix.first()?)? {
-        Object::Real(r) => Some(*r as f64),
+        Object::Real(r) => Some(*r),
         Object::Integer(i) => Some(*i as f64),
         _ => None,
     }
 }
+
+/// How far a `ToUnicode` map may inflate. One naming all 65 536 codes singly
+/// is about 1 MiB.
+const MAX_TO_UNICODE: usize = 16 * 1024 * 1024;
 
 /// A font's own `ToUnicode` map, if it has one this can read.
 fn to_unicode_of(document: &Document, font: &lopdf::Dictionary) -> Option<crate::cmap::ToUnicode> {
@@ -368,7 +371,7 @@ fn to_unicode_of(document: &Document, font: &lopdf::Dictionary) -> Option<crate:
         .ok()?
         .as_stream()
         .ok()?;
-    crate::cmap::parse(&stream.get_plain_content().ok()?)
+    crate::cmap::parse(&stream.get_plain_content_with_limit(MAX_TO_UNICODE).ok()?)
 }
 
 /// Read a font's encoding, if it declares one this can use.

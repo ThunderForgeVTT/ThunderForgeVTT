@@ -22,8 +22,7 @@ export type LoreNudge =
 
 /** Which nudges a page cares about. */
 export type LoreNudgeMatch =
-  | "any"
-  | { entryId: string; relationships?: boolean };
+  "any" | { entryId: string; relationships?: boolean };
 
 /** The nudge an event carries, or null for any other event. */
 export function loreNudgeOf(event: WorldEventLike): LoreNudge | null {

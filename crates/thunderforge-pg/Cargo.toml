@@ -29,8 +29,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 thunderforge-pg-sockets = { path = "../thunderforge-pg-sockets" }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # Spec 127 T061: a failing poll says why, at a bounded rate.
-tracing = "0.1.44"
+tracing = "0.1.45"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
-tracing-subscriber = { version = "0.3.23", features = ["fmt"] }
+tracing-subscriber = { version = "0.3.24", features = ["fmt"] }

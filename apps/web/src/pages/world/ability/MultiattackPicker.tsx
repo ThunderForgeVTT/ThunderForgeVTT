@@ -40,8 +40,7 @@ export interface MultiattackPickerProps {
 
 /** What a button that just moved or removed a part should hand focus to. */
 type FocusTarget =
-  | { kind: "up" | "down" | "remove"; index: number }
-  | { kind: "add" };
+  { kind: "up" | "down" | "remove"; index: number } | { kind: "add" };
 
 /**
  * A multiattack's parts, picked from the world's abilities and put in order

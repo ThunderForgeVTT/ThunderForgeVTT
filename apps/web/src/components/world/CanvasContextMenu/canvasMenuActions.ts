@@ -49,8 +49,7 @@ export type LightMenuAction =
   | { kind: "light-remove" };
 
 export type ShapeMenuAction =
-  | { kind: "shape-visibility"; visible: boolean }
-  | { kind: "shape-remove" };
+  { kind: "shape-visibility"; visible: boolean } | { kind: "shape-remove" };
 
 export type DoorMenuAction =
   | { kind: "door-state"; open: boolean }

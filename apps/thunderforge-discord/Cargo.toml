@@ -19,22 +19,22 @@ path = "src/main.rs"
 [dependencies]
 # Spec 127 US8: the health listener (`/healthz`).
 axum = "0.8.9"
-clap = { version = "4.6.6", features = ["derive", "env"] }
-opentelemetry = "0.33.0"
-opentelemetry_sdk = "0.33.0"
-opentelemetry-otlp = { version = "0.33.0", default-features = false, features = [
+clap = { version = "4.6.10", features = ["derive", "env"] }
+opentelemetry = "0.33.1"
+opentelemetry_sdk = "0.33.1"
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = [
   "http-proto",
   "reqwest-blocking-client",
   "reqwest-rustls",
   "metrics",
 ] }
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres"] }
 thunderforge-discord = { path = "../../crates/thunderforge-discord" }
 thunderforge-telemetry-policy = { path = "../../crates/thunderforge-telemetry-policy" }
-tokio = { version = "1.53.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 twilight-model = { workspace = true }
 
 [dev-dependencies]

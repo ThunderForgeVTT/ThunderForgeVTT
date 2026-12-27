@@ -62,8 +62,7 @@ export function applySceneTimeWorldEvent(
     return null;
   }
   const payload = (event.token_event ?? event.tokenEvent) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   if (payload?.sceneId !== sceneId) {
     return null;
   }

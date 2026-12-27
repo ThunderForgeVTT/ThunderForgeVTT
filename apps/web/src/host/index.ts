@@ -426,10 +426,7 @@ export interface StatBlockCatalogue {
  * component and the registry resolves both keys to the same reference.
  */
 export type PanelSlot =
-  | "npc-detail"
-  | "world-staging"
-  | "world-settings"
-  | "dock";
+  "npc-detail" | "world-staging" | "world-settings" | "dock";
 
 /**
  * The actor page, below inventory and abilities, for an actor the host has

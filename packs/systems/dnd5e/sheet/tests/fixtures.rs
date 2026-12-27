@@ -25,59 +25,59 @@ use thunderforge_pdf::Document;
 const PINNED: &[(&str, &str)] = &[
     (
         "fighter-5.pdf",
-        "296cb40d35a6ca4da110a1d56a04d399a773fdc4d367b19f5ed4fb6c60280715",
+        "8103d3d825ebb74ddad194463981842eb94302f0a4d93cd047c9320679f729f3",
     ),
     (
         "fighter3-wizard2.pdf",
-        "48b8290f7d50d6053a98694ebdced1755f144eb33c86571bdc7c04cc5e5267ff",
+        "2846a0ccc9eb3e9620cc1bc28774e99ddaf366c1f916d53124ad9f5fb76c1130",
     ),
     (
         "fighter3-wizard2-l6.pdf",
-        "83a7290ca2a878c9e5fb093be20e3437cb1541e935708095bb232160e0edc360",
+        "5a23bd01e4edef9f9da2eb9c84b8c99ca60623254ce4836fe00c57fb11f6a3ea",
     ),
     (
         "cleric-7.pdf",
-        "9bfea6384c45eccb4f48027cb5a26e43c7b9cf12b49a6ab68e5e42b5649665c3",
+        "ea18baa03988165090668c2d4177c3b46f5dbc687ca13b3b2d1459ddd6376334",
     ),
     (
         "rogue-4.pdf",
-        "be567128c084f32ef2527022f8b7bc6c6578237bd874a6d1a49cba971094fa39",
+        "c7e97198bc72acc1fb8db352b3105f780bed945b4daaecb5e1d6c5cda930ed02",
     ),
     (
         "warforged-defences.pdf",
-        "2008f1613ae89c324c18b0ee6c50bb449700829a6f7d6cfb2ba56d5b391b5d23",
+        "14dee24cea47af2a9945d6ea1a2758364b52a3c50f4a4993637d507d06599d5e",
     ),
     (
         "uncertain-mark.pdf",
-        "f8d7aca062afdc4699d1a414c6fffeae202ebbd3108413fed3d9b3ddd7ff5d51",
+        "d3a273a052efbe1356891145b9b0a14a960963fa3d912b573121761eb5044799",
     ),
     (
         "review-checks.pdf",
-        "92c3992794b3f8bb3137a60b61557a1279c7572ebdd103a67b2136349cfc9622",
+        "01ea85cb1d3a37e0dd322c9960a49c78762a7a143861e81e59b4c6287215d634",
     ),
     (
         "wizard11-cleric1.pdf",
-        "d20a8a1a1fab45388432d94a017c57dc6bedb9eb40ac7d6d693146ce5baa57f2",
+        "65423881f8c21c62440f467503242ab196de74be4b23c3073f0941bc7edf17c9",
     ),
     (
         "barbarian12.pdf",
-        "56f804e6c959d672f8d83fc9959e312719059a724706933c17f9f2924951fd91",
+        "576a38d8ab69f0cbf70cd4be19f3ca0fa498af1f4e884f1715cc55c7a3791bf7",
     ),
     (
         "barbarian12-twin.pdf",
-        "a3576be58fa4dfc4496d301c2e9b846ea7a329a69c6c0b78250fcb2d0e9b4602",
+        "e3380ddb43d44807417c7ab2574b47e0d516247f439f9f49cc3982348696c637",
     ),
     (
         "not-a-ddb-sheet.pdf",
-        "5b79f2ae7c900abcad6a61c16074315f2a57c19a5925f66b1477589c93997f8f",
+        "152644fa46dc82ae719f7f6b81bbd0221ec584f3ee58b62c9b7488048b903144",
     ),
     (
         "password-protected.pdf",
-        "2f12827c4559ee8a9e2c081d553f60980c6efd09ee0610c109ee4756927691ba",
+        "ab87eaacc369f622d22585b95dd205768083fe8df4ac1a7930b2085fb2e5a63c",
     ),
     (
         "too-many-pages.pdf",
-        "5bf944377e47787b6ba9e1276262b531eb397efd0040f64024711b4e12fa4bdb",
+        "16c14f1f32bc93d320653bafa53ceb7a763427e7c90bbf6e2d808d4f5f91a51f",
     ),
 ];
 

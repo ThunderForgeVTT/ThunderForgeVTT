@@ -30,4 +30,4 @@ crate-type = ["rlib"]
 # seconds to observe.
 [dependencies]
 dashmap = "6"
-uuid = { version = "1.26.0", features = ["serde"] }
+uuid = { version = "1.30.0", features = ["serde"] }

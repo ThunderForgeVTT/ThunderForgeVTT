@@ -41,8 +41,7 @@ export function rollIdOf(event: WorldEventLike): string | undefined {
     return undefined;
   }
   const payload = (event.token_event ?? event.tokenEvent) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const rollId = payload?.rollId;
   return typeof rollId === "string" ? rollId : undefined;
 }
@@ -52,8 +51,7 @@ export function clearedAtOf(event: WorldEventLike): string | undefined {
   const code = event.event_code ?? event.eventCode;
   if (code !== ROLLS_CLEARED_EVENT_CODE) return undefined;
   const payload = (event.token_event ?? event.tokenEvent) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const clearedAt = payload?.clearedAt;
   return typeof clearedAt === "string" ? clearedAt : undefined;
 }

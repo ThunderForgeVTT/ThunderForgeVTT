@@ -44,8 +44,7 @@ export interface InterfaceManifest {
 
 async function readJson<T>(response: Response, what: string): Promise<T> {
   const body = (await response.json().catch(() => null)) as
-    | (T & { error?: string })
-    | null;
+    (T & { error?: string }) | null;
 
   if (!response.ok) {
     throw new Error(

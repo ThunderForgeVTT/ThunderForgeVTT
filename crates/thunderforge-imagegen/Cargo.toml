@@ -31,21 +31,21 @@ mem = ["dep:image"]
 
 [dependencies]
 async-trait = "0.1"
-bytes = "1.12.1"
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
+bytes = "1.12.2"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std", "serde"] }
 image = { version = "0.25.10", default-features = false, features = ["png"], optional = true }
-reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-sha2 = "0.11.0"
-thiserror = "2.0.20"
-tokio = { version = "1.53.1", features = ["macros", "rt", "sync", "time"] }
-tokio-util = "0.7.19"
-tracing = "0.1.44"
-url = "2.5.8"
-uuid = { version = "1.26.0", features = ["serde", "v4"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7.20"
+tracing = "0.1.45"
+url = "2.5.9"
+uuid = { version = "1.30.0", features = ["serde", "v4"] }
 
 [dev-dependencies]
 axum = "0.8.9"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-tokio = { version = "1.53.1", features = ["full", "test-util"] }
+tokio = { version = "1.55.0", features = ["full", "test-util"] }

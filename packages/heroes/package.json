@@ -16,7 +16,7 @@
     "schema": "node src/writeSchema.ts"
   },
   "devDependencies": {
-    "@types/node": "^26.2.0",
+    "@types/node": "^26.6.12",
     "typescript": "6.0.3"
   }
 }
