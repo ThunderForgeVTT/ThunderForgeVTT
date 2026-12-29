@@ -1,3 +1,4 @@
+import { withCsrf } from "@/api/http";
 import { postGraphQL } from "@/api/graphqlClient";
 import type { ImageGenerationTarget } from "@/api/imageGeneration";
 
@@ -196,7 +197,9 @@ async function putTicket(ticketUrl: string, file: Blob): Promise<void> {
   const { pathname } = new URL(ticketUrl, window.location.origin);
   const response = await fetch(pathname, {
     method: "PUT",
-    headers: { "Content-Type": file.type || "application/octet-stream" },
+    headers: withCsrf({
+      "Content-Type": file.type || "application/octet-stream",
+    }),
     body: file,
   });
   if (response.ok) return;
