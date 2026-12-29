@@ -21,7 +21,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
 thunderforge-imagegen = { path = "../../crates/thunderforge-imagegen", features = ["comfyui", "mem"] }
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "signal"] }
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "signal"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
