@@ -139,6 +139,7 @@ This directory contains architecture decisions for ThunderForgeVTT, captured usi
 | [20261221-126](./20261221-126-rules_as_declared_effects.md) | Accepted | Rules as Declared Effects, with a Derived Status |
 | [20261222-127](./20261222-127-shared_generators.md) | Accepted | Shared Generators — a Connection May Serve a World |
 | [20261222-128](./20261222-128-server_resilience.md) | Accepted | Server Resilience — Unwind, Contain, Supervise, Budget |
+| [20261229-130](./20261229-130-homepage_server.md) | Accepted | Homepage Server — Axum and Tower Instead of nginx |
 
 > **Note (2026-08-19):** ADRs 020–024 originally collided with an unrelated "pack system" batch that reused the same day-020 through day-024 numbers. The world-domain ADRs (020–024 above) were committed first and are documented here; the colliding pack-system ADRs were renumbered to 026–030. See `docs/SYSTEM_HOOKS_API_GUIDE.md` and ADR-036's "Related Decisions" for the corrected references.
 
