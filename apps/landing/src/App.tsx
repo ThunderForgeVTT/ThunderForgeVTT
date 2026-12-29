@@ -59,6 +59,7 @@ export function App() {
           </h2>
           <p className="lede">
             <strong>A simulation.</strong> The path ends at a dungeon: a door, a hall, and a chest that wants a roll.
+            It all runs in your browser, where this page has borrowed the server's hat and checks every step.
           </p>
           <Suspense fallback={<div className="room-layout room-layout--loading" />}>
             <Room name="dungeon" />
