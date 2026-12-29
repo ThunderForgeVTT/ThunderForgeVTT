@@ -132,6 +132,17 @@ pub fn transcode_to_webp(bytes: &[u8]) -> Result<TranscodedImage, TranscodeError
     })
 }
 
+/// `bytes` as a PNG with no side over `max_side`: what a generator reads
+/// (spec 129, research R4). Never enlarged.
+pub fn transcode_to_png_within(bytes: &[u8], max_side: u32) -> Result<Vec<u8>, TranscodeError> {
+    let (img, _) = decode_bounded(bytes)?;
+    let img = resize_to_max_dimension(&img, max_side);
+    let mut png = Cursor::new(Vec::new());
+    img.write_to(&mut png, ImageFormat::Png)
+        .map_err(|e| TranscodeError::Encode(e.to_string()))?;
+    Ok(png.into_inner())
+}
+
 /// A map background, resized so a whole number of grid cells fits it.
 ///
 /// # The bug this exists to prevent

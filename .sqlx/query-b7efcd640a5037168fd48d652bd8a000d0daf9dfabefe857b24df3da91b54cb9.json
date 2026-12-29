@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO image_generation_jobs\n               (id, world_id, target_kind, target_id, requested_by, requested_by_name,\n                prompt, subject, shape, width, height, state, deadline_at, finished_at,\n                candidate_key, candidate_content_type, candidate_expires_at)\n             VALUES ($1, $2, $3, $4, $5, 'Someone', 'Grey cloak', $6, 'landscape', 768, 512,\n                     'finished', now(), now(), $7, 'image/png', now() + interval '1 day')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7efcd640a5037168fd48d652bd8a000d0daf9dfabefe857b24df3da91b54cb9"
+}

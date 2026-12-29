@@ -75,6 +75,27 @@ ALTER TABLE lore_place_views
     ADD CONSTRAINT lore_place_views_current FOREIGN KEY (current_version_id)
         REFERENCES picture_reference_versions (id) ON DELETE SET NULL;
 
+-- Stored pictures whose rows went with their character, entry or world: the
+-- sweep deletes each object no version names any more (FR-033).
+CREATE TABLE picture_reference_orphans (
+    object_key TEXT PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE FUNCTION picture_reference_versions_orphan()
+RETURNS TRIGGER AS $$
+BEGIN
+    INSERT INTO picture_reference_orphans (object_key) VALUES (OLD.object_key)
+    ON CONFLICT DO NOTHING;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER picture_reference_versions_orphan
+AFTER DELETE ON picture_reference_versions
+FOR EACH ROW WHEN (OLD.object_deleted_at IS NULL)
+EXECUTE FUNCTION picture_reference_versions_orphan();
+
 -- What a job was asked to use: at most three sheets and one view, or one
 -- portrait alone. The position is the "image N" of the painted words. No
 -- name is kept: a name is read from the owner, for those who may change it.
@@ -148,3 +169,21 @@ ALTER TABLE image_upload_tickets ADD CONSTRAINT image_upload_tickets_target_kind
         'lore', 'actor', 'world', 'scene', 'generation', 'actor_sheet', 'place_view'));
 ALTER TABLE image_upload_tickets ADD CONSTRAINT image_upload_tickets_subject
     CHECK ((target_kind = 'actor_sheet') = (subject IS NOT NULL));
+
+-- A one-fetch link to an approved picture, for an assistant to look at or
+-- hand on. The secret is kept only as its hash, as image_candidate_links
+-- keeps its own.
+CREATE TABLE picture_reference_links (
+    id UUID PRIMARY KEY,
+    token_hash BYTEA NOT NULL UNIQUE,
+    version_id UUID NOT NULL REFERENCES picture_reference_versions (id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    connection_id UUID REFERENCES assistant_connections (id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    created_by UUID REFERENCES users (id) ON DELETE SET NULL,
+    updated_by UUID REFERENCES users (id) ON DELETE SET NULL
+);
+CREATE INDEX picture_reference_links_version ON picture_reference_links (version_id);

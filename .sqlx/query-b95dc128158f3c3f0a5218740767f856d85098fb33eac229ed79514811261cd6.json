@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reported_references FROM local_ai_keys\n         WHERE user_id = $1 AND revoked_at IS NULL\n           AND last_seen_at > now() - make_interval(secs => $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reported_references",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "reported_references"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b95dc128158f3c3f0a5218740767f856d85098fb33eac229ed79514811261cd6"
+}

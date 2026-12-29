@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n           UPDATE picture_reference_versions v\n           SET object_deleted_at = now(), updated_at = now()\n           WHERE v.object_deleted_at IS NULL AND v.superseded_at IS NOT NULL\n             AND NOT EXISTS (\n               SELECT 1 FROM image_generation_references r\n               JOIN image_generation_jobs j ON j.id = r.job_id\n               WHERE r.version_id = v.id AND j.state IN ('waiting', 'running'))\n           RETURNING v.object_key\n         )\n         INSERT INTO picture_reference_orphans (object_key)\n         SELECT DISTINCT object_key FROM gone\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "bc905f406c621f3d3555bab86b49446b8d7f323b15ded148afbd0c418cc75473"
+}

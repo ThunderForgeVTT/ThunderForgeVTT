@@ -83,7 +83,7 @@ impl Painter<'_> {
         std::fs::write(&path, &image.bytes)
             .and_then(|()| std::fs::write(path.with_extension("txt"), prompt))
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-        println!(
+        tracing::info!(
             "{} ({:.1} s, from {})",
             path.display(),
             started.elapsed().as_secs_f32(),

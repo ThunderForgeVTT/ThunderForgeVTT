@@ -5,7 +5,7 @@ use super::super::{
     Backing, Kind, NONE, Requirement, SettingDeclaration, SetupVisibility, TEXT, Validator,
 };
 
-pub(super) static LAST: [SettingDeclaration; 17] = [
+pub(super) static LAST: [SettingDeclaration; 18] = [
     // --- Features (spec 068) ---------------------------------------------
     //
     // A flag is a boolean setting in this group, listed in
@@ -154,6 +154,25 @@ pub(super) static LAST: [SettingDeclaration; 17] = [
         what_is_limited: "Nobody can share a generator or ask a shared one. Shares already made are kept, dormant, and resume when it is turned back on.",
         group: "Features",
         since: "0.86",
+    },
+    // -- Spec 129: reference pictures --------------------------------------
+    // Off by default; reads off whenever image generation is off (FR-052).
+    SettingDeclaration {
+        key: "feature.picture_references",
+        kind: Kind::Bool,
+        backing: Backing::Row,
+        env_var: Some("THUNDERFORGE_FEATURE_PICTURE_REFERENCES"),
+        env_aliases: &[],
+        requirement: Requirement::Optional,
+        setup: SetupVisibility::Offered,
+        secret: false,
+        default: Some("false"),
+        validators: &[Validator::BoolLike],
+        capability: None,
+        what_to_set: "Whether members may keep approved reference pictures of the characters and locations they may already change, and generate new pictures from them. Needs image generation.",
+        what_is_limited: "Nobody can make, change or use a reference picture. Those already approved are kept, dormant, until it is turned back on.",
+        group: "Features",
+        since: "0.87",
     },
     // Spec 123 (FR-001): off until the operator turns it on, and needs the
     // companion deployed beside the server to do anything.

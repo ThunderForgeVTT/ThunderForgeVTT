@@ -38,9 +38,12 @@ ALTER TABLE image_generation_jobs ADD CONSTRAINT image_generation_jobs_target_ki
 ALTER TABLE image_generation_jobs DROP COLUMN subject, DROP COLUMN painted_prompt;
 ALTER TABLE local_ai_keys DROP COLUMN reported_references;
 
+DROP TABLE picture_reference_links;
 DROP TABLE image_generation_references;
 ALTER TABLE lore_place_views DROP CONSTRAINT lore_place_views_current;
 ALTER TABLE actor_reference_sheets DROP CONSTRAINT actor_reference_sheets_current;
 DROP TABLE picture_reference_versions;
+DROP FUNCTION picture_reference_versions_orphan();
+DROP TABLE picture_reference_orphans;
 DROP TABLE lore_place_views;
 DROP TABLE actor_reference_sheets;

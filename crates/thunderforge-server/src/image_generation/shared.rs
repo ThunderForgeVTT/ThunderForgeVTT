@@ -88,6 +88,20 @@ impl ShareableKind for LocalAi {
         Ok(row.map_or((false, None), |r| (r.online, r.reported_model_label)))
     }
 
+    async fn references(
+        &self,
+        conn: &mut PgConnection,
+        connection_id: Uuid,
+    ) -> Result<Option<String>, sqlx::Error> {
+        sqlx::query_scalar!(
+            "SELECT reported_references FROM local_ai_keys WHERE id = $1",
+            connection_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map(Option::flatten)
+    }
+
     /// Approved: the job joins the queue now (D7). Declined or lapsed: the
     /// job ends, counting against no limit (D6).
     async fn on_decided(
@@ -159,6 +173,7 @@ pub struct Pending {
     pub prompt: String,
     pub negative_prompt: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
+    pub reference_count: i64,
 }
 
 /// The requests awaiting `sharer`'s decision, oldest first.
@@ -170,14 +185,18 @@ pub async fn pending_for(
         Pending,
         r#"SELECT r.id, r.world_id, w.name AS world_name, r.asker_name, j.target_kind,
                   j.target_id, j.target_role,
-                  COALESCE(a.label, l.title, tw.name, sc.name, '') AS "target_label!",
-                  j.prompt, j.negative_prompt, r.created_at
+                  COALESCE(a.label, l.title, pe.title, tw.name, sc.name, '') AS "target_label!",
+                  j.prompt, j.negative_prompt, r.created_at,
+                  (SELECT count(*) FROM image_generation_references x
+                   WHERE x.job_id = j.id) AS "reference_count!"
            FROM shared_requests r
            JOIN connection_shares s ON s.id = r.share_id
            JOIN worlds w ON w.id = r.world_id
            JOIN image_generation_jobs j ON j.id = r.subject_id AND j.shared_request_id = r.id
-           LEFT JOIN world_actors a ON j.target_kind = 'actor' AND a.id = j.target_id
+           LEFT JOIN world_actors a ON j.target_kind IN ('actor', 'actor_sheet') AND a.id = j.target_id
            LEFT JOIN world_lore_entries l ON j.target_kind = 'lore_entry' AND l.id = j.target_id
+           LEFT JOIN lore_place_views pv ON j.target_kind = 'place_view' AND pv.id = j.target_id
+           LEFT JOIN world_lore_entries pe ON pe.id = pv.lore_entry_id
            LEFT JOIN worlds tw ON j.target_kind = 'world' AND tw.id = j.target_id
            LEFT JOIN scenes sc ON j.target_kind = 'scene' AND sc.scene_id = j.target_id
            WHERE s.sharer_id = $1 AND s.kind = $2 AND r.approval = 'awaiting'

@@ -76,6 +76,12 @@ pub enum IdKind {
     /// Spec 125: one of the caller's own connections (`shareConnection`).
     /// Account-scoped: the resolver checks ownership and records a miss.
     OwnConnection,
+    /// Spec 129: a view of a location, and an approved picture of a sheet
+    /// or view. Both reach only for whoever may change what they show
+    /// ([`own_world_of`]): to anyone else they read as an id that leads
+    /// nowhere (FR-020, FR-021).
+    PlaceView,
+    PictureReference,
     /// Belongs to an account, not a world (collections, compendiums): the
     /// resolvers already confine it to the person.
     AccountScoped,
@@ -121,6 +127,9 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("shareId", IdKind::ConnectionShare),
     ("sharedRequestId", IdKind::SharedRequest),
     ("connectionId", IdKind::OwnConnection),
+    // Spec 129: a location's view, and one approved picture.
+    ("viewId", IdKind::PlaceView),
+    ("versionId", IdKind::PictureReference),
 ];
 
 /// Tools whose top-level argument is a bare `id`, and what it names. A
@@ -140,6 +149,8 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("imageGenerationJob", IdKind::ImageJob),
     // Spec 121 US7: the staged piece the Game Master asked to adopt.
     ("adoptStagedContent", IdKind::StagedContent),
+    ("updatePlaceView", IdKind::PlaceView),
+    ("removePlaceView", IdKind::PlaceView),
 ];
 
 /// Names that mean one thing in one tool only, wherever they sit in its
@@ -158,6 +169,7 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("updateAbilityEffect", "effectId", IdKind::AbilityEffect),
     ("reorderObjectives", "ids", IdKind::Objective),
     ("reorderObjectiveTasks", "ids", IdKind::Task),
+    ("reorderPlaceViews", "ids", IdKind::PlaceView),
     // A multiattack names abilities (of the same world, the resolver says).
     ("setItemAttack", "multiattack", IdKind::Ability),
     ("setAbilityAttack", "multiattack", IdKind::Ability),
@@ -173,6 +185,8 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("detachAbilityFromActor", "entryId", IdKind::ActorAbility),
     // Spec 112: `input.target.id`.
     ("generateImage", "id", IdKind::ImageTarget),
+    // Spec 129: `target.id`, what the suggested references are for.
+    ("imageGenerationStatus", "id", IdKind::ImageTarget),
     // Spec 118: a `jobId` is a D&D Beyond import to these, not a picture.
     ("dndBeyondImportJob", "jobId", IdKind::DndBeyondJob),
     ("dndBeyondImportReview", "jobId", IdKind::DndBeyondJob),
@@ -663,6 +677,19 @@ pub async fn world_of(
         )
         .fetch_one(&mut *conn)
         .await?,
+        IdKind::PlaceView => {
+            sqlx::query_scalar!("SELECT e.world_id FROM lore_place_views v JOIN world_lore_entries e ON e.id = v.lore_entry_id WHERE v.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::PictureReference => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM picture_reference_versions WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
         IdKind::LoreImage => {
             sqlx::query_scalar!("SELECT e.world_id FROM world_lore_image_assets i JOIN world_lore_entries e ON e.id = i.lore_entry_id WHERE i.id = $1", id)
                 .fetch_optional(&mut *conn)
@@ -780,6 +807,22 @@ pub async fn own_world_of(
             .fetch_optional(&mut *conn)
             .await?
         }
+        IdKind::PlaceView | IdKind::PictureReference => {
+            if crate::picture_references::may_reach(conn, caller, id).await? {
+                world_of(conn, kind, id).await?
+            } else {
+                None
+            }
+        }
+        // Spec 129: `generateImage` also names a view, as what to draw or
+        // as a reference.
+        IdKind::ImageTarget => match world_of(conn, kind, id).await? {
+            Some(world) => Some(world),
+            None if crate::picture_references::may_reach(conn, caller, id).await? => {
+                world_of(conn, IdKind::PlaceView, id).await?
+            }
+            None => None,
+        },
         other => world_of(conn, other, id).await?,
     })
 }

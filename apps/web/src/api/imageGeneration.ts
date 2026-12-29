@@ -1,7 +1,12 @@
 import { postGraphQL } from "@/api/graphqlClient";
+import type { PictureReferenceInput } from "@/api/pictureReferences";
 
 /** Spec 116: what a model does with "leave out" text. */
 export type NegativePromptSupport = "HONOURED" | "IGNORED" | "UNKNOWN";
+
+/** Spec 129: whether a generator can paint from reference pictures;
+ * UNKNOWN when it has not said, which counts as no. */
+export type ReferenceSupport = "SUPPORTED" | "UNSUPPORTED" | "UNKNOWN";
 
 /**
  * Spec 112: pictures made on a person's own local AI suite, and the keys
@@ -10,7 +15,14 @@ export type NegativePromptSupport = "HONOURED" | "IGNORED" | "UNKNOWN";
  */
 
 export type ImageGenerationTargetKind =
-  "LORE_ENTRY" | "ACTOR" | "WORLD" | "SCENE";
+  | "LORE_ENTRY"
+  | "ACTOR"
+  | "WORLD"
+  | "SCENE"
+  /** Spec 129: a character's reference sheet, by actor. */
+  | "ACTOR_SHEET"
+  /** Spec 129: one of a location's views, by view. */
+  | "PLACE_VIEW";
 export type ImageShape = "SQUARE" | "PORTRAIT" | "LANDSCAPE" | "WIDE";
 export type ImageGenerationState =
   | "WAITING"
@@ -60,6 +72,18 @@ export interface GeneratedImageAsset {
   height: number;
 }
 
+/** Spec 129: a picture this one was painted from. Everything but the place
+ * is null for whoever may not change what it shows. */
+export interface UsedPictureReference {
+  position: number;
+  kind: "SHEET" | "VIEW" | "PORTRAIT" | null;
+  version: number | null;
+  /** The picture used is gone; a replaced one is not. */
+  removed: boolean;
+  name: string | null;
+  id: string | null;
+}
+
 export interface ImageGenerationRecord {
   prompt: string;
   /** As it was asked. */
@@ -78,6 +102,8 @@ export interface ImageGenerationRecord {
   /** Spec 125: who shared the generator that made it; null when it was the
    * asker's own. */
   sharedBy: string | null;
+  /** Spec 129: what it was painted from, in order. */
+  references: UsedPictureReference[];
 }
 
 /** Spec 125: how a request through a share stands with its sharer. */
@@ -103,6 +129,10 @@ export interface GeneratorChoice {
   state: SharedGeneratorState;
   remainingToday: number | null;
   resetsAt: string | null;
+  /** Spec 129: null for one's own when none is connected. */
+  references: ReferenceSupport | null;
+  /** Spec 129: where reference pictures go; null when it is one's own. */
+  referencesNotice: string | null;
 }
 
 export interface ImageGenerationJob {
@@ -126,6 +156,9 @@ export interface ImageGenerationJob {
   notice: string | null;
   /** Spec 125: null for a job on the asker's own generator. */
   sharedRequest: SharedRequestForAsker | null;
+  /** Spec 129: it was painted from something players can't see, and they
+   * would see it here: using it needs a yes. */
+  hiddenReferences: boolean;
 }
 
 export interface ImageGenerationStatus {
@@ -135,6 +168,8 @@ export interface ImageGenerationStatus {
   modelLabel: string | null;
   /** Spec 116: null when no generator is connected. */
   negativePrompt: NegativePromptSupport | null;
+  /** Spec 129: null when no generator is connected. */
+  references: ReferenceSupport | null;
   /** How to steer a model that ignores "leave out" text; empty otherwise. */
   promptTips: string[];
   shapes: ImageShape[];
@@ -154,6 +189,8 @@ export interface LocalAiKey {
   reportedVersion: string | null;
   /** Spec 116: null until it has said hello. */
   reportedNegativePrompt: NegativePromptSupport | null;
+  /** Spec 129: null until it has said hello. */
+  references: ReferenceSupport | null;
   createdAt: string;
   ownerName: string | null;
 }
@@ -166,6 +203,12 @@ export interface GenerateImageInput {
   seed?: number | null;
   /** Spec 125: a generator shared with the world; null for one's own. */
   shareId?: string | null;
+  /** Spec 129: what the character is, for a reference sheet only. */
+  subject?: string | null;
+  /** Spec 129: start a reference sheet from the current portrait. */
+  fromPortrait?: boolean;
+  /** Spec 129: what to paint from; none unless given. */
+  references?: PictureReferenceInput[];
 }
 
 const ASSET = `id assetKind assetId url thumbnailUrl attached width height`;
@@ -180,9 +223,11 @@ const JOB = `
   generation {
     prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
     requestedByName assistantClient createdAt sharedBy
+    references { position kind version removed name id }
   }
+  hiddenReferences
 `;
-const KEY = `id name connected lastSeenAt reportedModelLabel reportedVersion reportedNegativePrompt createdAt ownerName`;
+const KEY = `id name connected lastSeenAt reportedModelLabel reportedVersion reportedNegativePrompt references createdAt ownerName`;
 
 export async function fetchImageGenerationStatus(
   worldId: string,
@@ -192,9 +237,9 @@ export async function fetchImageGenerationStatus(
   }>(
     `query ImageGenerationStatus($worldId: UUID!) {
       imageGenerationStatus(worldId: $worldId) {
-        available reason message modelLabel negativePrompt promptTips shapes
+        available reason message modelLabel negativePrompt references promptTips shapes
         remainingToday inFlight
-        generators { shareId label state remainingToday resetsAt }
+        generators { shareId label state remainingToday resetsAt references referencesNotice }
       }
     }`,
     { worldId },
@@ -259,14 +304,15 @@ export async function cancelImageGeneration(
 
 export async function acceptGeneratedImage(
   jobId: string,
+  confirmHidden: boolean,
 ): Promise<GeneratedImageAsset> {
   const data = await postGraphQL<{
     acceptGeneratedImage: GeneratedImageAsset;
   }>(
-    `mutation AcceptGeneratedImage($jobId: UUID!) {
-      acceptGeneratedImage(jobId: $jobId) { ${ASSET} }
+    `mutation AcceptGeneratedImage($jobId: UUID!, $confirmHidden: Boolean!) {
+      acceptGeneratedImage(jobId: $jobId, confirmHidden: $confirmHidden) { ${ASSET} }
     }`,
-    { jobId },
+    { jobId, confirmHidden },
   );
   return data.acceptGeneratedImage;
 }

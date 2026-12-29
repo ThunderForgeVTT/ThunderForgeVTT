@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO picture_reference_versions\n             (id, world_id, actor_id, view_id, version, object_key, width, height, byte_size,\n              subject, words, created_by, updated_by)\n         SELECT $1, $2, $3, $4, 1, object_key, width, height, byte_size, subject, words, $5, $5\n         FROM picture_reference_versions WHERE id = $6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a04374ad2c89e7c021bd1faf87735dd91c6d5fc708167d8b5ee01b16bc09e74"
+}

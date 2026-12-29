@@ -104,6 +104,40 @@ pub const GATED_LORE: &[(&str, &str)] = &[
         "generateImage",
         r#"mutation { generateImage(input: { target: { kind: ACTOR, id: "{actor}", role: "portrait" }, prompt: "a knight" }) { __typename } }"#,
     ),
+    // Spec 129: a character's sheet refuses as its art does, a location's
+    // views as its entry does.
+    (
+        "requestActorSheetUpload",
+        r#"mutation { requestActorSheetUpload(actorId: "{actor}", subject: "a knight") { __typename } }"#,
+    ),
+    (
+        "updateActorReferenceSheet",
+        r#"mutation { updateActorReferenceSheet(actorId: "{actor}", subject: "a knight") { __typename } }"#,
+    ),
+    (
+        "removeActorReferenceSheet",
+        r#"mutation { removeActorReferenceSheet(actorId: "{actor}") }"#,
+    ),
+    (
+        "requestPlaceViewUpload",
+        r#"mutation { requestPlaceViewUpload(viewId: "{placeView}") { __typename } }"#,
+    ),
+    (
+        "addPlaceView",
+        r#"mutation { addPlaceView(entryId: "{place}", name: "The yard", words: "a yard") { __typename } }"#,
+    ),
+    (
+        "updatePlaceView",
+        r#"mutation { updatePlaceView(id: "{placeView}", name: "The gate", words: "a gate") { __typename } }"#,
+    ),
+    (
+        "reorderPlaceViews",
+        r#"mutation { reorderPlaceViews(entryId: "{place}", ids: ["{placeView}"]) { __typename } }"#,
+    ),
+    (
+        "removePlaceView",
+        r#"mutation { removePlaceView(id: "{placeView}") }"#,
+    ),
     (
         "acceptGeneratedImage",
         r#"mutation { acceptGeneratedImage(jobId: "{imageJob}") { __typename } }"#,

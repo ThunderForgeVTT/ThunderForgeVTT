@@ -190,6 +190,12 @@ export const IMAGE_GENERATION_SETUP: GuidedSetupDefinition = {
       keys: ["feature.image_generation"],
     },
     {
+      id: "references",
+      title: "Consistent pictures",
+      why: "Whether people may keep approved reference pictures of their characters and locations, and paint new pictures from them. It does nothing while image generation is off. Off keeps the ones already approved.",
+      keys: ["feature.picture_references"],
+    },
+    {
       id: "limits",
       title: "How many pictures a day",
       why: "How many pictures each person, and the whole instance, may make in a day. 0 stops new pictures without turning the feature off.",

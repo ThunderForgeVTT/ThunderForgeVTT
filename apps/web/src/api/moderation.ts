@@ -1,6 +1,7 @@
 import { postGraphQL } from "@/api/graphqlClient";
 import type {
   ModerationActionType,
+  ModerationCasePicture,
   ModerationCaseRecord,
   SubmitCounterNoticeInput,
   SubmitTakedownNoticeInput,
@@ -138,6 +139,27 @@ export function getModerationCase(
     `,
     { caseId },
   ).then((data) => data.moderationCase);
+}
+
+/** Compliance-staff-only: what was painted from a case's reference picture. */
+export function getModerationCasePictures(
+  caseId: string,
+): Promise<ModerationCasePicture[]> {
+  return postGraphQL<{ moderationCasePictures: ModerationCasePicture[] }>(
+    `
+      query ModerationCasePictures($caseId: UUID!) {
+        moderationCasePictures(caseId: $caseId) {
+          worldId
+          targetKind
+          targetId
+          assetId
+          url
+          createdAt
+        }
+      }
+    `,
+    { caseId },
+  ).then((data) => data.moderationCasePictures);
 }
 
 type RepeatInfringerFlagsQuery = {

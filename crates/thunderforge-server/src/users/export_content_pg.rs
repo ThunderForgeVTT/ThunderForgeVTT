@@ -9,8 +9,9 @@ use uuid::Uuid;
 use super::export_content::{
     ExportedAbility, ExportedActor, ExportedActorImport, ExportedBroughtCharacter,
     ExportedCollection, ExportedCollectionMember, ExportedContent, ExportedImage,
-    ExportedInventoryLine, ExportedItem, ExportedLoreEntry, ExportedScene, ExportedSheetVersion,
-    ExportedSystemData, WithheldFromExport, sheet_zip_path,
+    ExportedInventoryLine, ExportedItem, ExportedLoreEntry, ExportedPlaceView,
+    ExportedReferencePicture, ExportedScene, ExportedSheetVersion, ExportedSystemData,
+    WithheldFromExport, sheet_zip_path,
 };
 use crate::compendium::ContentOrigin;
 use crate::models::{WorldAbility, WorldItem};
@@ -383,6 +384,29 @@ pub async fn load_content_pg(
 
     let (brought_characters, actor_imports) = load_sheets(conn, user_id, &actor_ids).await?;
 
+    let place_views = sqlx::query_as!(
+        ExportedPlaceView,
+        "SELECT p.id, e.world_id, p.lore_entry_id, p.name, p.words, p.created_at, p.updated_at
+         FROM lore_place_views p
+         JOIN world_lore_entries e ON e.id = p.lore_entry_id
+         WHERE p.created_by = $1
+         ORDER BY p.created_at ASC, p.id",
+        user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let reference_pictures = sqlx::query_as!(
+        ExportedReferencePicture,
+        "SELECT id, world_id, actor_id, view_id, version, subject, words, width, height,
+                byte_size, created_at
+         FROM picture_reference_versions
+         WHERE created_by = $1 AND removed_at IS NULL
+         ORDER BY created_at ASC, id",
+        user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
     // The books on this person's shelf, which the export does not carry,
     // decided by each book's origin: an uploaded book is named, with the
     // reason every other route gives, rather than silently left out.
@@ -415,5 +439,7 @@ pub async fn load_content_pg(
         withheld,
         brought_characters,
         actor_imports,
+        place_views,
+        reference_pictures,
     })
 }

@@ -222,6 +222,8 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "unregisterDiscordServer",
     // Spec 117: a link to look at one's own waiting picture.
     "imageCandidateLink",
+    // Spec 129: a link to look at an approved picture.
+    "pictureReferenceLink",
     "imageGenerationJobUpdated",
     // Spec 124 US5: reporting a generated picture tells the administrators
     // and changes nothing in its world.

@@ -480,6 +480,9 @@ pub struct QueryRoot(
     image_assets::ImageAssetQuery,
     // Spec 112: pictures made on the person's own local AI suite.
     crate::image_generation::graphql::ImageGenerationQuery,
+    // Spec 129: a character's reference sheet.
+    crate::picture_references::graphql::PictureReferenceQuery,
+    crate::picture_references::graphql_views::PlaceViewQuery,
     crate::sharing::graphql::SharingQuery,
     // Spec 124 US5: picture reports, and a record opened only from one.
     crate::image_generation::reports::PictureReportQuery,
@@ -684,6 +687,9 @@ pub struct MutationRoot(
     image_assets::ImageAssetMutation,
     // Spec 112: generate, accept, discard; worker keys.
     crate::image_generation::graphql::ImageGenerationMutation,
+    crate::picture_references::graphql::PictureReferenceMutation,
+    crate::picture_references::graphql_views::PlaceViewMutation,
+    crate::picture_references::link::PictureReferenceLinkMutation,
     crate::sharing::graphql::SharingMutation,
     // Spec 124 US5: reporting a generated picture; closing a report.
     crate::image_generation::reports::PictureReportMutation,

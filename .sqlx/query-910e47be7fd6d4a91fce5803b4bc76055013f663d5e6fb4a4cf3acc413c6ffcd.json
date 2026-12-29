@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'accepted', asset_kind = 'actor_image', asset_id = $2,\n             finished_at = now(), accepted_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "910e47be7fd6d4a91fce5803b4bc76055013f663d5e6fb4a4cf3acc413c6ffcd"
+}

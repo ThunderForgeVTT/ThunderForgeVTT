@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO lore_place_views\n               (id, lore_entry_id, name, words, position, created_by, updated_by)\n             VALUES ($1, $2, 'The gate', 'a gate', 0, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0647accd31e75315f1e6d08f3cb40fd53792ef7e1c274b376b177a8f6e93bc27"
+}

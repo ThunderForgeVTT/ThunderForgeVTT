@@ -9838,6 +9838,7 @@ dependencies = [
  "mbr-mcp-http",
  "mbr-mcp-testkit",
  "mbr-seal",
+ "mbr-storyboard",
  "mbr-testkit-http",
  "once_cell",
  "opentelemetry",

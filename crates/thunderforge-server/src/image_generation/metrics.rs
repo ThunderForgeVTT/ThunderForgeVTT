@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use opentelemetry::KeyValue;
 
+use crate::picture_references::uses::Kind;
+
 /// Jobs waiting or running, as the sweep last counted them.
 pub static IN_FLIGHT: AtomicI64 = AtomicI64::new(0);
 /// Worker keys seen within the connected window, as the sweep last counted.
@@ -57,7 +59,15 @@ const REFUSALS: &[&str] = &[
     "SHARE_TARGET",
     "SHARED_GENERATOR_OFFLINE",
     "SHARE_DAILY_CAP",
+    // Spec 129: refusals about reference pictures.
+    "REFERENCE_NOT_AVAILABLE",
+    "TOO_MANY_REFERENCES",
+    "GENERATOR_WITHOUT_REFERENCES",
+    "HIDDEN_REFERENCES",
 ];
+
+/// How many references a picture may carry: a bucket each, none to four.
+pub const REFERENCE_BOUNDARIES: &[f64] = &[0.0, 1.0, 2.0, 3.0, 4.0];
 
 fn bounded(value: &str, list: &[&'static str]) -> &'static str {
     list.iter()
@@ -103,6 +113,21 @@ pub fn refused(code: &str) {
     }
 }
 
+/// A picture was asked for with these references, or with none: how many,
+/// and what kinds. Never which.
+pub fn references(kinds: impl Iterator<Item = Kind>) {
+    if let Some(r) = crate::telemetry::instruments::recorders() {
+        let mut carried = 0u32;
+        for kind in kinds {
+            carried += 1;
+            r.image_generation_references
+                .add(1, &[KeyValue::new("kind", kind.as_str())]);
+        }
+        r.image_generation_references_per_request
+            .record(f64::from(carried), &[]);
+    }
+}
+
 pub fn set_in_flight(n: i64) {
     IN_FLIGHT.store(n, Ordering::Relaxed);
 }
@@ -113,6 +138,18 @@ pub fn set_workers_connected(n: i64) {
 
 #[cfg(test)]
 mod unit {
+    #[test]
+    fn a_reference_refusal_is_counted_by_its_own_reason() {
+        for code in [
+            "REFERENCE_NOT_AVAILABLE",
+            "TOO_MANY_REFERENCES",
+            "GENERATOR_WITHOUT_REFERENCES",
+            "HIDDEN_REFERENCES",
+        ] {
+            assert_eq!(super::bounded(code, super::REFUSALS), code);
+        }
+    }
+
     #[test]
     fn a_label_off_its_list_is_other() {
         assert_eq!(super::bounded("finished", super::OUTCOMES), "finished");

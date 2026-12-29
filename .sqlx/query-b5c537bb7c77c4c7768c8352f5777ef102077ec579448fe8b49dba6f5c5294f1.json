@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM image_generation_jobs j\n             WHERE j.id = $1\n               AND CASE j.target_kind\n                   WHEN 'world' THEN true\n                   WHEN 'scene' THEN true\n                   WHEN 'actor' THEN EXISTS (\n                       SELECT 1 FROM world_actors a WHERE a.id = j.target_id\n                         AND (NOT a.is_npc OR a.visible_to_players\n                              OR EXISTS (SELECT 1 FROM world_reveals w\n                                         WHERE w.target_actor_id = a.id)))\n                   WHEN 'lore_entry' THEN EXISTS (\n                       SELECT 1 FROM world_lore_entries e WHERE e.id = j.target_id\n                         AND (NOT e.hidden\n                              OR EXISTS (SELECT 1 FROM world_reveals w\n                                         WHERE w.target_lore_entry_id = e.id)))\n                   ELSE false END\n               AND EXISTS (\n                   SELECT 1 FROM image_generation_references r\n                   JOIN picture_reference_versions v ON v.id = r.version_id\n                   LEFT JOIN world_actors a ON a.id = v.actor_id\n                   LEFT JOIN lore_place_views p ON p.id = v.view_id\n                   LEFT JOIN world_lore_entries e ON e.id = p.lore_entry_id\n                   WHERE r.job_id = j.id\n                     AND ((a.is_npc AND NOT a.visible_to_players\n                           AND NOT EXISTS (SELECT 1 FROM world_reveals w\n                                           WHERE w.target_actor_id = a.id\n                                             AND w.to_actor_id IS NULL))\n                       OR (e.hidden\n                           AND NOT EXISTS (SELECT 1 FROM world_reveals w\n                                           WHERE w.target_lore_entry_id = e.id\n                                             AND w.to_actor_id IS NULL))))\n           ) AS \"hidden!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b5c537bb7c77c4c7768c8352f5777ef102077ec579448fe8b49dba6f5c5294f1"
+}

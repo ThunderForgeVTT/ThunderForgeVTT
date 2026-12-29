@@ -92,6 +92,7 @@ pub async fn accept(
     is_admin: bool,
     connection_id: Option<Uuid>,
     job_id: Uuid,
+    confirm_hidden: bool,
 ) -> GraphQLResult<Accepted> {
     // Spec 124 (R6): whose it is first, so a stranger learns nothing from
     // the guard below, and cannot hold it.
@@ -114,6 +115,15 @@ pub async fn accept(
         // Refuse before anything is stored: the candidate stays usable.
         let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
         crate::graphql::image_assets::refuse_if_in_play(&mut conn, target.id).await?;
+    }
+    still_has_its_references(state, &job).await?;
+    if !confirm_hidden {
+        use crate::picture_references::record;
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+        if record::hidden_onto_visible(&mut conn, job_id).await? {
+            super::metrics::refused("HIDDEN_REFERENCES");
+            return Err(record::hidden_refusal());
+        }
     }
     // One use across every server process: the hub above only sees this
     // one. A conditional update claims the picture before anything is
@@ -184,6 +194,49 @@ pub async fn accept(
     }
     state.image_generation.changed(job_id);
     Ok(accepted)
+}
+
+/// Spec 129 (FR-022): a picture painted from a reference its asker may no
+/// longer use, or that is gone, is not used either: it fails, says why, and
+/// the finished picture goes.
+async fn still_has_its_references(state: &AppState, job: &JobRow) -> GraphQLResult<()> {
+    use crate::picture_references::{ask, uses};
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let gone = match ask::asker_now(&mut conn, job.requested_by).await? {
+        Some(asker) => uses::recheck(&mut conn, asker, job.id).await?.err(),
+        None => return Err(refusal("JOB_UNKNOWN", "No such picture")),
+    };
+    let Some(gone) = gone else {
+        return Ok(());
+    };
+    let message = gone.message();
+    // One being stored by another server is left to it.
+    let moved = sqlx::query!(
+        "UPDATE image_generation_jobs
+         SET state = 'failed', reason_code = $2, reason_message = $3, candidate_key = NULL,
+             updated_at = now()
+         WHERE id = $1 AND state = 'finished'
+           AND (accepted_at IS NULL OR accepted_at < now() - make_interval(secs => $4))",
+        job.id,
+        thunderforge_imagegen::protocol::REFERENCE_UNAVAILABLE,
+        message,
+        CLAIM_LAPSE.as_secs_f64(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?
+    .rows_affected();
+    drop(conn);
+    if moved == 1 {
+        super::metrics::job(
+            jobs::FAILED,
+            Some(thunderforge_imagegen::protocol::REFERENCE_UNAVAILABLE),
+        );
+        candidate::delete(state, job.candidate_key.as_deref()).await;
+        state.image_generation.changed(job.id);
+    }
+    super::metrics::refused("REFERENCE_NOT_AVAILABLE");
+    Err(refusal("REFERENCE_NOT_AVAILABLE", message))
 }
 
 async fn store(
@@ -278,6 +331,27 @@ async fn store(
                 height: job.height,
             })
         }
+        TargetKind::ActorSheet | TargetKind::PlaceView => {
+            use crate::picture_references::store::{Owner, approve};
+            let (owner, words) = if target.kind == TargetKind::ActorSheet {
+                let subject = reference_subject(state, job.id).await?;
+                let actor_id = target.id;
+                (Owner::Sheet { actor_id, subject }, &job.prompt)
+            } else {
+                (Owner::View { view_id: target.id }, &job.prompt)
+            };
+            let version = approve(state, &owner, Some(words), bytes, user_id).await?;
+            Ok(Accepted {
+                job_id: job.id,
+                asset_kind: super::provenance::AssetKind::Reference.as_str(),
+                asset_id: version.id,
+                url: crate::picture_references::url(version.id),
+                thumbnail_url: None,
+                attached: true,
+                width: version.width,
+                height: version.height,
+            })
+        }
         TargetKind::Scene => {
             let background = target.role.as_deref() == Some("background");
             let kind = if background {
@@ -318,6 +392,19 @@ async fn store(
             })
         }
     }
+}
+
+/// The short description a sheet was asked for with.
+async fn reference_subject(state: &AppState, job_id: Uuid) -> GraphQLResult<String> {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    sqlx::query_scalar!(
+        "SELECT subject FROM image_generation_jobs WHERE id = $1",
+        job_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(|| Error::new("The sheet has no short description"))
 }
 
 async fn set_lore_role(

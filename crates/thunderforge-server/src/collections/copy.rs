@@ -40,6 +40,7 @@ use crate::state::AppState;
 /// Newtype so the transaction closure returns one error type — the same
 /// orphan-rule workaround `mutations_item_shares.rs` and
 /// `mutations_ability_shares.rs` each declare for themselves.
+#[derive(Debug)]
 pub struct CopyError(pub String);
 
 impl From<sqlx::Error> for CopyError {
@@ -140,6 +141,7 @@ pub async fn copy_shared_collection_to_world_impl(
         CopyContext {
             destination_world_id,
             user_id,
+            rescue: false,
             ability_map: HashMap::new(),
             item_map: HashMap::new(),
             actor_map: HashMap::new(),
@@ -162,6 +164,8 @@ pub(crate) use pg::rescue_actors;
 pub struct CopyContext {
     pub destination_world_id: Uuid,
     pub user_id: Uuid,
+    /// Characters going to their player's own world, not a shared copy.
+    pub rescue: bool,
     pub ability_map: HashMap<Uuid, Uuid>,
     pub item_map: HashMap<Uuid, Uuid>,
     pub actor_map: HashMap<Uuid, Uuid>,
@@ -172,6 +176,14 @@ pub struct CopyContext {
 }
 
 impl CopyContext {
+    fn references(&self) -> crate::picture_references::copy::Copying {
+        crate::picture_references::copy::Copying {
+            by: self.user_id,
+            destination_world_id: self.destination_world_id,
+            rescue: self.rescue,
+        }
+    }
+
     pub fn record(&mut self, member_type: &str, id: Uuid, name: &str) {
         self.created.push(CopiedRecord {
             member_type: member_type.to_string(),

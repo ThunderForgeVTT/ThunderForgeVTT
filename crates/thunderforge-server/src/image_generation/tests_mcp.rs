@@ -144,7 +144,7 @@ fn generate(kind: &str, id: Uuid, role: Option<&str>, prompt: &str) -> Value {
 }
 
 /// The worker side: claim the one waiting job and send its picture.
-async fn make_it(state: &AppState, key: &str) {
+pub(crate) async fn make_it(state: &AppState, key: &str) {
     let (_, body) = call(state, "POST", "/local-ai/claim", Some(key), json!({})).await;
     let url = body["job"]["upload"]["url"]
         .as_str()
@@ -244,7 +244,8 @@ fn an_assistant_asks_follows_and_uses_a_picture_as_its_person() {
             .await
             .unwrap();
         }
-        assert!(started.elapsed() < Duration::from_secs(15));
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(15), "took {took:?}");
         worker.await.unwrap();
 
         let used = tool(

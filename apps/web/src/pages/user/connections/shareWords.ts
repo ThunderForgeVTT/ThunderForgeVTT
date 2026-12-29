@@ -28,6 +28,8 @@ export const TARGET_KIND_WORDS: Record<ImageGenerationTargetKind, string> = {
   LORE_ENTRY: "lore entry",
   WORLD: "world",
   SCENE: "scene",
+  ACTOR_SHEET: "character's reference sheet",
+  PLACE_VIEW: "view of a place",
 };
 
 export const REQUEST_STATE_WORDS: Record<ImageGenerationState, string> = {

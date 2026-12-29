@@ -518,12 +518,18 @@ pub const WORLD_IMAGES_PREFIX: &str = "world-images/";
 /// Duplicated from `image_generation::CANDIDATE_PREFIX` and pinned.
 pub const GENERATED_PREFIX: &str = "generated/";
 
+/// Approved reference pictures (spec 129). Copies of one may name the same
+/// object, so only `picture_references::store` deletes them, once no row
+/// names it. Duplicated from `picture_references::store::PREFIX` and pinned.
+pub const REFERENCES_PREFIX: &str = "picture-references/";
+
 /// Every prefix `delete_object` will touch, and no other.
 pub const DELETABLE_PREFIXES: &[&str] = &[
     FEEDBACK_PREFIX,
     SHEETS_PREFIX,
     WORLD_IMAGES_PREFIX,
     GENERATED_PREFIX,
+    REFERENCES_PREFIX,
 ];
 
 #[cfg(test)]
@@ -590,6 +596,11 @@ mod tests {
         assert!(matches!(refused, Err(StorageError::DeleteRefused(_))));
         let refused = delete_object(&cfg, "notfeedback/x.webp").await;
         assert!(matches!(refused, Err(StorageError::DeleteRefused(_))));
+    }
+
+    #[test]
+    fn the_references_prefix_is_the_one_approved_pictures_are_written_under() {
+        assert_eq!(REFERENCES_PREFIX, crate::picture_references::store::PREFIX);
     }
 
     #[test]

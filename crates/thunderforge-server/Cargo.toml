@@ -223,6 +223,8 @@ mbr-mcp-http = { git = "https://github.com/mbround18/mbround18-shared", tag = "v
 # Spec 112: the worker protocol's types, shared with the local AI suite. No
 # adapter: the server never calls a generator.
 thunderforge-imagegen = { path = "../thunderforge-imagegen", default-features = false }
+# Spec 129: what a generator reads when it is given reference pictures.
+mbr-storyboard = { workspace = true }
 
 [dependencies.thunderforge-core]
 path = "../thunderforge-core"

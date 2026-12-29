@@ -62,6 +62,8 @@ pub struct ExportCounts {
     pub brought_characters: usize,
     pub sheet_versions: usize,
     pub actor_imports: usize,
+    pub place_views: usize,
+    pub reference_pictures: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -114,6 +116,8 @@ pub struct UserDataExport {
     /// reading, and the files under `sheets/` in the ZIP.
     pub brought_characters: Vec<export_content::ExportedBroughtCharacter>,
     pub actor_imports: Vec<export_content::ExportedActorImport>,
+    pub place_views: Vec<export_content::ExportedPlaceView>,
+    pub reference_pictures: Vec<export_content::ExportedReferencePicture>,
     /// Spec 118 FR-005, FR-121: the person's connections to other services.
     /// A stored sign-in is named, with its dates, never its value.
     pub connections: ExportedConnections,
@@ -304,7 +308,8 @@ pub async fn export_user_data_payload(
             // tokens were never in it (ADR-040).
             // v4: characters brought in from sheets, and their files in the
             // ZIP under `sheets/` (spec 048).
-            schema_version: "v4",
+            // v5: place views and approved reference pictures (spec 129).
+            schema_version: "v5",
             exported_at: Utc::now(),
             counts: ExportCounts {
                 worlds: owned_worlds.len(),
@@ -323,6 +328,8 @@ pub async fn export_user_data_payload(
                     .map(|c| c.versions.len())
                     .sum(),
                 actor_imports: content.actor_imports.len(),
+                place_views: content.place_views.len(),
+                reference_pictures: content.reference_pictures.len(),
             },
         },
         user: PublicUser::from(user),
@@ -338,6 +345,8 @@ pub async fn export_user_data_payload(
         withheld: content.withheld,
         brought_characters: content.brought_characters,
         actor_imports: content.actor_imports,
+        place_views: content.place_views,
+        reference_pictures: content.reference_pictures,
         connections: ExportedConnections {
             dndbeyond_username,
             credentials,
@@ -812,7 +821,7 @@ mod tests {
             .await
             .expect("export");
 
-        assert_eq!(export.manifest.schema_version, "v4");
+        assert_eq!(export.manifest.schema_version, "v5");
         let exported_actor = export
             .actors
             .iter()

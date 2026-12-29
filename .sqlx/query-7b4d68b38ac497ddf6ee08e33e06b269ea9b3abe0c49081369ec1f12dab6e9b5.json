@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE actor_reference_sheets SET current_version_id = $2 WHERE actor_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b4d68b38ac497ddf6ee08e33e06b269ea9b3abe0c49081369ec1f12dab6e9b5"
+}

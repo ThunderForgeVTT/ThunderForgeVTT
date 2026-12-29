@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO image_generation_references\n             (job_id, position, kind, version_id, portrait_asset_id, version,\n              created_by, updated_by)\n         SELECT j.id, r.position, r.kind, r.version_id, r.portrait_asset_id, r.version, $3, $3\n         FROM image_generation_jobs j\n         JOIN image_generation_references r ON r.job_id = j.copied_from\n         WHERE j.asset_kind = $1 AND j.target_id = $2\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "694efa331bb2f756a1054dd3e3311968cad7488b8780e9aafdc07ed5501f6af7"
+}

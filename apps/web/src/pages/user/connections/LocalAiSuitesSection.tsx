@@ -7,7 +7,12 @@ import { Label } from "@thunderforge/ui/label.tsx";
 import type { ConnectionShare } from "@/api/connectionSharing";
 import { useConnectionShares } from "@/hooks/useConnectionShares";
 import { useLocalAiKeys } from "@/hooks/useLocalAiKeys";
-import { leaveOutLabel } from "@/components/images/promptGuidance";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
+import { FEATURE_PICTURE_REFERENCES } from "@/api/featureFlags";
+import {
+  leaveOutLabel,
+  referencesLabel,
+} from "@/components/images/promptGuidance";
 import { ConnectionSharesList } from "./ConnectionSharesList";
 import { useShareable } from "./shareable";
 import { useReportConnection } from "./useReportConnection";
@@ -38,6 +43,7 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
  */
 export function LocalAiSuitesSection() {
   const { keys, error, refetch, create, revoke } = useLocalAiKeys();
+  const referencesOn = useFeatureFlag(FEATURE_PICTURE_REFERENCES);
   const [name, setName] = useState("");
   const [secret, setSecret] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -229,6 +235,14 @@ export function LocalAiSuitesSection() {
                 ? ` · last seen ${dateTime.format(new Date(key.lastSeenAt))}`
                 : " · never seen"}
             </p>
+            {referencesOn && referencesLabel(key.references) ? (
+              <p
+                className="text-sm text-muted-foreground"
+                data-testid="local-ai-key-references"
+              >
+                {referencesLabel(key.references)}
+              </p>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {canShare ? (

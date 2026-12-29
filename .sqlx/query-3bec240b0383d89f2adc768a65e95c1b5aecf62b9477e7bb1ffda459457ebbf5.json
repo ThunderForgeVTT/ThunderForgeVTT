@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO actor_reference_sheets (actor_id, subject, created_by, updated_by)\n                 VALUES ($1, $2, $3, $3)\n                 ON CONFLICT (actor_id) DO UPDATE\n                 SET subject = $2, updated_by = $3, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3bec240b0383d89f2adc768a65e95c1b5aecf62b9477e7bb1ffda459457ebbf5"
+}

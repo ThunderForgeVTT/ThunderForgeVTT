@@ -25,7 +25,7 @@
 //! Items, abilities, lore and collections are theirs if they created them.
 //! Scenes are theirs if they own them.
 
-use chrono::NaiveDateTime;
+use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -213,6 +213,39 @@ pub struct ExportedContent {
     pub withheld: Vec<WithheldFromExport>,
     pub brought_characters: Vec<ExportedBroughtCharacter>,
     pub actor_imports: Vec<ExportedActorImport>,
+    pub place_views: Vec<ExportedPlaceView>,
+    pub reference_pictures: Vec<ExportedReferencePicture>,
+}
+
+/// A location's view the person described (spec 129).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ExportedPlaceView {
+    pub id: Uuid,
+    pub world_id: Uuid,
+    pub lore_entry_id: Uuid,
+    pub name: String,
+    pub words: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// A picture the person approved for a character's sheet or a location's view
+/// (spec 129), as facts, like every other picture in the export.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ExportedReferencePicture {
+    pub id: Uuid,
+    pub world_id: Uuid,
+    /// The character, for a sheet.
+    pub actor_id: Option<Uuid>,
+    /// The view, for a location.
+    pub view_id: Option<Uuid>,
+    pub version: i32,
+    pub subject: Option<String>,
+    pub words: Option<String>,
+    pub width: i32,
+    pub height: i32,
+    pub byte_size: i32,
+    pub created_at: DateTime<Utc>,
 }
 
 /// A character the person brought in from a sheet (spec 048 T083), with

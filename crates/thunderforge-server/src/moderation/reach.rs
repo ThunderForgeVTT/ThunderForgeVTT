@@ -185,6 +185,19 @@ async fn name_of_pg(
             .fetch_optional(conn)
             .await
         }
+        // Spec 129: the character it draws, or the view.
+        crate::picture_references::ENTITY_TYPE => {
+            sqlx::query_scalar!(
+                r#"SELECT COALESCE(a.label, p.name) AS "name!"
+                   FROM picture_reference_versions v
+                   LEFT JOIN world_actors a ON a.id = v.actor_id
+                   LEFT JOIN lore_place_views p ON p.id = v.view_id
+                   WHERE v.id = $1"#,
+                entity_id
+            )
+            .fetch_optional(conn)
+            .await
+        }
         _ => Ok(None),
     }
 }
