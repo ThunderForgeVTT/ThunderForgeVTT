@@ -82,16 +82,16 @@ carried the sheet; turn it off and see it did not.
 
 - [X] T031 [P] [US1] Tests in `G/tests_references.rs`: sheet candidate, approve, replace leaves old pictures unchanged; no sheet before approval; from the portrait; a player with their own character and no other; a paused world refuses (FR-003, FR-004, FR-005)
 - [X] T032 [P] [US1] Tests in `S/image_upload_tickets.rs`: a sheet upload passes the portrait's checks, needs a short description, and gets no generation record (FR-002, FR-007, FR-031)
-- [ ] T033 [P] [US1] Add US1 scenarios to `apps/web/e2e/image-generation-references.spec.ts`
+- [X] T033 [P] [US1] Add US1 scenarios to `apps/web/e2e/image-generation-references.spec.ts`
 
 ### Implementation
 
 - [X] T034 [US1] Accept `ACTOR_SHEET`, `subject`, `fromPortrait` and `references` in `G/graphql.rs` and `G/admission.rs`; store an approved sheet in `G/accept.rs`
-- [ ] T035 [US1] Add `actorReferenceSheet`, `updateActorReferenceSheet`, `removeActorReferenceSheet` to `R/graphql.rs`, and `suggestedReferences` to the availability answer (FR-011)
+- [X] T035 [US1] Add `actorReferenceSheet`, `updateActorReferenceSheet`, `removeActorReferenceSheet` to `R/graphql.rs`, and `suggestedReferences` to the availability answer (FR-011)
 - [X] T036 [US1] Add the `ActorSheet` ticket target and `requestActorSheetUpload` to `S/image_upload_tickets.rs` and `S/graphql/image_assets.rs`
-- [ ] T037 [US1] Add `W/api/pictureReferences.ts`, `W/hooks/usePictureReferences.ts` and `W/pages/world/actor/ReferenceSheetPanel.tsx`, with words filled in from the last portrait request (FR-006); mount it in `ActorImageryPanel.tsx`
-- [ ] T038 [US1] Add `W/components/images/ReferencePicker.tsx` to `GenerateImageDialog.tsx`: the preselected sheet, turn it off, and "Generate without references" (contracts/ui.md)
-- [ ] T039 [US1] Regenerate `.sqlx/`; run the US1 tests and `image-generation-references.spec.ts`
+- [X] T037 [US1] Add `W/api/pictureReferences.ts`, `W/hooks/usePictureReferences.ts` and `W/pages/world/actor/ReferenceSheetPanel.tsx`, with words filled in from the last portrait request (FR-006); mount it in `ActorImageryPanel.tsx`
+- [X] T038 [US1] Add `W/components/images/ReferencePicker.tsx` to `GenerateImageDialog.tsx`: the preselected sheet, turn it off, and "Generate without references" (contracts/ui.md)
+- [X] T039 [US1] Regenerate `.sqlx/`; run the US1 tests and `image-generation-references.spec.ts`
 
 **Checkpoint**: US1 works alone.
 
@@ -105,15 +105,15 @@ see the job carried only that picture.
 ### Tests first
 
 - [X] T040 [P] [US2] Tests in `R/tests.rs` and `G/tests_references.rs`: add, reword, reorder; the 13th refused, also when two are added at once; not a location; kind changed and changed back; a view drawn without the others (FR-014); a view with no picture cannot be used (FR-001)
-- [ ] T041 [P] [US2] Add US2 scenarios to `apps/web/e2e/image-generation-references.spec.ts`
+- [X] T041 [P] [US2] Add US2 scenarios to `apps/web/e2e/image-generation-references.spec.ts`
 
 ### Implementation
 
 - [X] T042 [US2] Add `placeViews`, `addPlaceView`, `updatePlaceView`, `reorderPlaceViews`, `removePlaceView` to `R/graphql.rs`
 - [X] T043 [US2] Accept `PLACE_VIEW` in `G/graphql.rs`, `G/admission.rs` and `G/accept.rs`; the approved prompt becomes the view's words
 - [X] T044 [US2] Add the `PlaceView` ticket target and `requestPlaceViewUpload` (`lore:write`) to `S/image_upload_tickets.rs` and `S/graphql/mutations_lore_images.rs`
-- [ ] T045 [US2] Add `W/pages/world/lore/PlaceViewsEditor.tsx`, for location entries, and the view choice in `ReferencePicker.tsx`
-- [ ] T046 [US2] Regenerate `.sqlx/`; run the US2 tests and the references spec file
+- [X] T045 [US2] Add `W/pages/world/lore/PlaceViewsEditor.tsx`, for location entries, and the view choice in `ReferencePicker.tsx`
+- [X] T046 [US2] Regenerate `.sqlx/`; run the US2 tests and the references spec file
 
 **Checkpoint**: US1 and US2 work alone.
 
@@ -127,13 +127,13 @@ stated order, all named in the record.
 ### Tests first
 
 - [X] T047 [P] [US3] Tests in `G/tests_references.rs`: three and one; a fourth, a second view and a repeat refused; order (FR-010); the record for someone who may change them and someone who may not; removed references said so (FR-030); a hidden character onto a visible target needs `confirmHidden`, onto a hidden one does not (FR-023)
-- [ ] T048 [P] [US3] Add US3 scenarios to `apps/web/e2e/image-generation-references.spec.ts`
+- [X] T048 [P] [US3] Add US3 scenarios to `apps/web/e2e/image-generation-references.spec.ts`
 
 ### Implementation
 
 - [X] T049 [US3] Return a job's and record's `references` and `hiddenReferences` in `G/graphql.rs` and `G/provenance.rs`; require `confirmHidden` in `G/accept.rs`
-- [ ] T050 [US3] Extend `ReferencePicker.tsx` to other characters and places, with the ones needing a picture and a link to draw it; add the hidden notice and the record's text to `GenerateImageDialog.tsx`
-- [ ] T051 [US3] Shared generators: `referencesNotice` in `G/graphql.rs`, `referenceCount` on an awaiting request in `S/sharing/graphql.rs`, and both screens; a test that the sharer sees nothing else (FR-025)
+- [X] T050 [US3] Extend `ReferencePicker.tsx` to other characters and places, with the ones needing a picture and a link to draw it; add the hidden notice and the record's text to `GenerateImageDialog.tsx`
+- [X] T051 [US3] Shared generators: `referencesNotice` in `G/graphql.rs`, `referenceCount` on an awaiting request in `S/sharing/graphql.rs`, and both screens; a test that the sharer sees nothing else (FR-025)
 
 **Checkpoint**: US1 to US3 work.
 
@@ -147,7 +147,7 @@ sheet, make a portrait from it, and read back its references.
 ### Tests first
 
 - [X] T052 [P] [US4] Tests in `G/tests_mcp.rs`: each tool's scope; a connection as one character reaches only its own sheet and no views; no removal without `content:delete`; an older connection without `images:generate` sees no new tool and no trace of references (FR-051)
-- [ ] T053 [P] [US4] Create `apps/web/e2e/image-generation-references-assistant.spec.ts` with the independent test above
+- [X] T053 [P] [US4] Create `apps/web/e2e/image-generation-references-assistant.spec.ts` with the independent test above
 
 ### Implementation
 
@@ -161,13 +161,14 @@ sheet, make a portrait from it, and read back its references.
 
 - [X] T057 [P] Create `R/copy.rs` and call it from `copy_actor_pg` and `copy_lore_pg` in `S/collections/copy_pg.rs`; tests: rescue carries, a share or collection carries only for someone who could change the original, and says nothing otherwise (FR-033)
 - [X] T058 [P] Delete references' objects with their character, entry, world or account (`S/users/deletion_pg.rs` and the entity deletions), keeping objects other rows name; include a person's own references in `S/users/export_content_pg.rs`; tests
-- [ ] T059 [P] Add moderation entity type `picture_reference` to `S/moderation/`: a version taken down is unusable, copies are reached, and the pictures made from it are listed on the administrator's case screen (FR-032); tests
+- [X] T059 [P] Add moderation entity type `picture_reference` to `S/moderation/`: a version taken down is unusable, copies are reached, and the pictures made from it are listed on the administrator's case screen (FR-032); tests
 - [X] T060 [P] Write `R/leak_tests.rs`: as a player, try each path in FR-020 (queries, tools, live updates, picture links, copies, errors, records, reports) and learn nothing (SC-004)
 - [X] T061 [P] Add reference counts and refusal reasons to `S/telemetry/instruments.rs` and `crates/thunderforge-telemetry-policy/src/lists.rs`, with the policy test (FR-053)
-- [ ] T062 [P] Add the switch to `W/pages/admin` beside `ImageGenerationSection.tsx` and to `guidedSetups.ts`; extend `apps/web/e2e/image-generation-flag.spec.ts`: off keeps references, and spec 112 behaves as today (FR-052)
-- [ ] T063 [P] Update `docs/guides/local-ai-suite.md` (upgrade with the same key, the ComfyUI option, removing old models: FR-044) and `docs/guides/ai-assistants.md`; amend the contracts of specs 112 and 116 with a pointer here
-- [ ] T064 Extend the `image-generation` slice in `scripts/e2e/slices.json` with the neighbours and paths named in plan.md
-- [ ] T065 **Proof**: run `pnpm e2e:image-generation` and record its result and stage time here
+- [X] T062 [P] Add the switch to `W/pages/admin` beside `ImageGenerationSection.tsx` and to `guidedSetups.ts`; extend `apps/web/e2e/image-generation-flag.spec.ts`: off keeps references, and spec 112 behaves as today (FR-052)
+- [X] T063 [P] Update `docs/guides/local-ai-suite.md` (upgrade with the same key, the ComfyUI option, removing old models: FR-044) and `docs/guides/ai-assistants.md`; amend the contracts of specs 112 and 116 with a pointer here
+- [X] T064 Extend the `image-generation` slice in `scripts/e2e/slices.json` with the neighbours and paths named in plan.md
+- [X] T065 **Proof**: run `pnpm e2e:image-generation` and record its result and stage time here
+  - 2026-12-29: 42 passed, 0 failed, 0 flaky, 0 skipped; 18.2 min of browser time in one shard, on commit c3f22100.
 - [ ] T066 Run `make ci` once on the finished branch and record the result here
 - [ ] T067 **Owner**: SC-001, SC-002, SC-003 and SC-006 on the real card, as in quickstart.md; record the counts here
 
