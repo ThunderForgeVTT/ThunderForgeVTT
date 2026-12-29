@@ -1,5 +1,7 @@
 # Contract: UI
 
+**Extended by**: [spec 129](../../129-consistent-pictures/contracts/ui.md): the reference picker in the Generate dialog, and what a generator that cannot use references shows.
+
 ## Generate dialog, "More options"
 
 | `status.negativePrompt` | Shows |

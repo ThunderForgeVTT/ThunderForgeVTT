@@ -1,5 +1,7 @@
 # Contract: worker protocol (amends spec 112 contracts/worker-protocol.md §1)
 
+**Extended by**: [spec 129](../../129-consistent-pictures/contracts/worker-protocol.md): `references`, reported and routed as `negativePrompt` is.
+
 ## POST /api/local-ai/hello
 
 ```json

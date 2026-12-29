@@ -18,6 +18,9 @@ import { graphql } from "./helpers";
 
 export const FLAG = "feature.image_generation";
 
+/** Spec 129: reference sheets and views, a second switch beside it. */
+export const REFERENCES_FLAG = "feature.picture_references";
+
 const REPO = resolve(__dirname, "../../../..");
 
 export function workerBinary(): string {
@@ -31,11 +34,17 @@ export function workerBuilt(): boolean {
 
 /** Starts a `mem` worker for `key` against `server`. `negativePrompt`
  * (spec 116) is what it says its model does with "leave out" text; unset,
- * it says nothing, as a worker from before spec 116. */
+ * it says nothing, as a worker from before spec 116. `log` is a file it
+ * writes every request to, one line of JSON each; `noReferences` (spec 129)
+ * makes it one that cannot paint from reference pictures. */
 export function startWorker(
   server: string,
   key: string,
-  options: { negativePrompt?: "honoured" | "ignored" } = {},
+  options: {
+    negativePrompt?: "honoured" | "ignored";
+    log?: string;
+    noReferences?: boolean;
+  } = {},
 ): ChildProcess {
   const child = spawn(workerBinary(), ["run"], {
     env: {
@@ -46,6 +55,8 @@ export function startWorker(
       IMAGEGEN_BACKEND: "mem",
       IMAGEGEN_MEM_DELAY_MS: "800",
       IMAGEGEN_MODEL_LABEL: "Test generator",
+      ...(options.log ? { IMAGEGEN_MEM_LOG: options.log } : {}),
+      ...(options.noReferences ? { IMAGEGEN_MEM_NO_REFERENCES: "true" } : {}),
       THUNDERFORGE_TEST_STACK: "1",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -90,21 +101,24 @@ export async function createKey(page: Page, name: string): Promise<string> {
 }
 
 /** Switches the flag on for a spec, and back to what it was after. */
-export async function flagOnForSpec(browser: Browser): Promise<{
+export async function flagOnForSpec(
+  browser: Browser,
+  flag: string = FLAG,
+): Promise<{
   admin: Page;
   restore: () => Promise<void>;
   fixed: boolean;
 }> {
   const admin = await openAdminPage(browser);
-  const found = await readSetting(admin, FLAG);
+  const found = await readSetting(admin, flag);
   const original = found.source === "INSTANCE" ? found.value : null;
   const fixed = found.source === "ENVIRONMENT";
-  if (!fixed) await writeSettingOrThrow(admin, FLAG, "true");
+  if (!fixed) await writeSettingOrThrow(admin, flag, "true");
   return {
     admin,
     fixed,
     restore: async () => {
-      if (!fixed) await writeSetting(admin, FLAG, original);
+      if (!fixed) await writeSetting(admin, flag, original);
       await admin.context().close();
     },
   };

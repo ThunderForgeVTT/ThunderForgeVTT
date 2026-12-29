@@ -203,6 +203,37 @@ Some models cannot leave things out. Before asking, an assistant checks
 in the picture rather than writing "no beard". If it sends some anyway, the
 picture is still made without it, and the job's `notice` says so.
 
+### Pictures that match
+
+Where your instance allows it, an assistant can keep a character or a place
+looking the same from picture to picture, the way you can on their own pages
+(see [Keeping a character the same](local-ai-suite.md#keeping-a-character-the-same)):
+
+- **Reference sheets.** `actorReferenceSheet` reads a character's sheet and
+  `updateActorReferenceSheet` corrects its description. To draw one, the
+  assistant uses `generateImage` with an `ACTOR_SHEET` target and approves
+  the result with `acceptGeneratedImage`; `requestActorSheetUpload` takes a
+  picture you already have.
+- **A location's views.** `placeViews` lists them, and `addPlaceView`,
+  `updatePlaceView` and `reorderPlaceViews` look after them. Each is drawn
+  with a `PLACE_VIEW` target, or filled with `requestPlaceViewUpload`.
+- **Painting from them.** `generateImage` takes `references`: up to three
+  characters and one view. `imageGenerationStatus` suggests which fit, and
+  whether the generator can use them at all. None is ever added without
+  being asked for.
+- **Looking first.** `pictureReferenceLink` gives a short-lived link to an
+  approved reference picture.
+
+An assistant reaches only the reference pictures you could change yourself;
+for any other it gets the same answer as for one that does not exist.
+Connected as a character, it has that character's sheet and no views.
+Removing a sheet or a view needs the delete permission.
+
+If a finished picture was painted from something its viewers cannot see, the
+assistant is told, and must confirm before using it. If the generator is
+someone else's, shared with your world, it is told that the reference
+pictures will be sent to their computer, so it can tell you.
+
 ### A generator shared with a world
 
 If someone in the world [shares their generator](local-ai-suite.md#sharing-your-generator-with-a-world),
