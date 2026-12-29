@@ -56,7 +56,7 @@ reports the capability; the owner judges the likeness.
 
 ## Phase 3: Foundational (blocks US1 to US4)
 
-- [ ] T019 Write `crates/thunderforge-server/migrations/202612271000010000_picture_references.{up,down}.sql` from data-model.md; prove up, down, up on the test database
+- [X] T019 Write `crates/thunderforge-server/migrations/202612271000010000_picture_references.{up,down}.sql` from data-model.md; prove up, down, up on the test database
 - [ ] T020 [P] Tests in `R/tests.rs`: who may (own character, locked art, hand-granted Editor, GM, lore Editor, stranger); the refusal is identical for hidden, absent, unreferenced, taken down and no-longer-a-location (FR-021); limits; versions replace and remove; objects swept only when no open job and no other row needs them (research R9)
 - [ ] T021 Create `R/mod.rs` (rights through `may_change_actor_imagery` and `require_lore_permission`, limits, the one refusal) and `R/store.rs` (versions, approve, replace, remove); sweep from `G/sweep.rs`
 - [ ] T022 Create `R/wording.rs`: an `mbr-storyboard` `Library` from rows, returning `painted_prompt` and the ordered references; tests for names, order, sheet and view wording (FR-012)
