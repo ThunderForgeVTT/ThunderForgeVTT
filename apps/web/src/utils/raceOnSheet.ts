@@ -41,9 +41,7 @@ export function raceOnSheet(
   const source = raceSourceOf(manifest);
   if (!source || !systemData) return null;
   const slot = systemData[slotKey(source.slot)] as
-    | Record<string, unknown>
-    | null
-    | undefined;
+    Record<string, unknown> | null | undefined;
   const value = slot?.[source.field];
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }

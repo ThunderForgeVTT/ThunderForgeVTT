@@ -18,11 +18,7 @@ export interface RulesForm {
   repeat: "" | "end_of_turn" | "start_of_turn";
   concentration: boolean;
   durationKind:
-    | ""
-    | "rounds"
-    | "minutes"
-    | "end_of_next_turn"
-    | "start_of_next_turn";
+    "" | "rounds" | "minutes" | "end_of_next_turn" | "start_of_next_turn";
   durationAmount: string;
   criticalFrom: string;
   criticalSource: string;

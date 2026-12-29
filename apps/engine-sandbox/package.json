@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Standalone harness for the Bevy engine \u2014 no server, no auth, no GraphQL.",
+  "description": "Standalone harness for the Bevy engine — no server, no auth, no GraphQL.",
   "scripts": {
     "maps": "node scripts/extract-maps.mjs && node scripts/stage-space-art.mjs",
     "dev": "pnpm run maps && vite",
@@ -22,7 +22,7 @@
     "@thunderforge/engine": "workspace:^"
   },
   "devDependencies": {
-    "@playwright/test": "^1.62.1",
-    "vite": "^5.0.0"
+    "@playwright/test": "^1.66.1",
+    "vite": "^5.4.21"
   }
 }

@@ -13,5 +13,5 @@ workspace = true
 # and their fixed refusal reasons, posts and the world's post choices. No
 # sqlx, no network; the row shapes are plain serde values.
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

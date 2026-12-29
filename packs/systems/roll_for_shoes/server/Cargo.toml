@@ -16,10 +16,10 @@ license.workspace = true
 # reads and writes it. The validators still touch no database; only
 # `settings/` does.
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 inventory = "0.3"
-tokio = { version = "1.53", features = ["full"] }
+tokio = { version = "1.55", features = ["full"] }
 thunderforge-canvas-core = { path = "../../../../crates/thunderforge-canvas-core" }
 # Bringing a character in from the one-page sheet (spec 048 US4).
 thunderforge-pdf = { path = "../../../../crates/thunderforge-pdf" }
@@ -44,12 +44,12 @@ async-graphql = { version = "7.2.1", features = [
   "log",
   "uuid",
 ] }
-chrono = { version = "0.4.45", features = ["serde"] }
-uuid = { version = "1.26.0", features = ["serde", "v7"] }
+chrono = { version = "0.4.46", features = ["serde"] }
+uuid = { version = "1.30.0", features = ["serde", "v7"] }
 # The Game Master's difficulty dice, in a world that rolls for difficulty, are
 # rolled server-side (`table/`). The generator is handed to the server's own
 # roll path; this crate resolves no dice itself.
-rand = "0.10.2"
+rand = "0.10.5"
 
 [dev-dependencies]
 # The server's shared fixtures — `insert_test_world`, `test_app_state`. Behind

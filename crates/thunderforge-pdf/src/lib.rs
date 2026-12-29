@@ -136,6 +136,7 @@ impl Default for Limits {
 /// An open document.
 pub struct Document {
     inner: lopdf::Document,
+    repaired: bool,
 }
 
 impl Document {
@@ -151,13 +152,32 @@ impl Document {
     /// tried again — see [`repair`]. That is not an edge case: 37% of a real
     /// 246-book library fails to open without it.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, PdfError> {
-        match lopdf::Document::load_mem(bytes) {
-            Ok(inner) => Ok(Self { inner }),
+        Self::load(bytes, lopdf::DEFAULT_MAX_DECOMPRESSED_SIZE)
+    }
+
+    /// `max_inflated` bounds each object and cross-reference stream lopdf
+    /// inflates while it loads.
+    fn load(bytes: &[u8], max_inflated: usize) -> Result<Self, PdfError> {
+        let parse = |bytes: &[u8]| {
+            lopdf::Document::load_mem_with_options(
+                bytes,
+                lopdf::LoadOptions {
+                    max_decompressed_size: Some(max_inflated),
+                    ..Default::default()
+                },
+            )
+        };
+        match parse(bytes) {
+            // lopdf mends some damaged tables itself, and says so.
+            Ok(inner) => Ok(Self {
+                repaired: inner.xref_recovery.is_some(),
+                inner,
+            }),
             Err(first) => {
                 let Some(repaired) = repair::rebuild_xref(bytes) else {
                     return Err(PdfError::Unreadable(first.to_string()));
                 };
-                let mut inner = lopdf::Document::load_mem(&repaired)
+                let mut inner = parse(&repaired)
                     // The original complaint, not the repaired one: "invalid
                     // file trailer" says what is wrong with the document a
                     // person has, and a second failure after repair is this
@@ -168,7 +188,10 @@ impl Document {
                 // that live compressed inside other objects, and for many
                 // books the page tree is one of them.
                 repair::absorb_object_streams(&mut inner);
-                Ok(Self { inner })
+                Ok(Self {
+                    inner,
+                    repaired: true,
+                })
             }
         }
     }
@@ -198,8 +221,8 @@ impl Document {
         // here within bounds and scanned the same way before lopdf expands
         // them (spec 127 follow-up).
         object_streams::check(bytes, limits)?;
-        let document = Self::from_bytes(bytes)?;
-        if document.inner.is_encrypted() {
+        let document = Self::load(bytes, object_streams::inflate_limit(limits))?;
+        if document.inner.is_encrypted() || document.inner.was_encrypted() {
             return Err(PdfError::Encrypted);
         }
         let pages = u32::try_from(document.page_count()).unwrap_or(u32::MAX);
@@ -210,6 +233,13 @@ impl Document {
             });
         }
         Ok(document)
+    }
+
+    /// Whether the document's cross-reference table was damaged and had to be
+    /// mended to open it. Worth telling a person: the document may be missing
+    /// something.
+    pub fn was_repaired(&self) -> bool {
+        self.repaired
     }
 
     /// How many pages the document has.

@@ -37,6 +37,10 @@ pub struct Operation {
     pub operands: Vec<Operand>,
 }
 
+/// How far one page's content streams may inflate together. A dense page is a
+/// few hundred KiB; vector maps reach tens of MiB.
+const MAX_PAGE_CONTENT: usize = 64 * 1024 * 1024;
+
 /// How deep a `TJ` operand's arrays are followed. Real ones are one level.
 const MAX_OPERAND_DEPTH: usize = 32;
 
@@ -49,7 +53,7 @@ pub(crate) fn operand_of(object: &Object) -> Operand {
 fn operand_at(object: &Object, depth: usize) -> Operand {
     match object {
         Object::Integer(i) => Operand::Number(*i as f64),
-        Object::Real(r) => Operand::Number(*r as f64),
+        Object::Real(r) => Operand::Number(*r),
         Object::String(bytes, _) => Operand::Bytes(bytes.clone()),
         Object::Name(name) => Operand::Name(String::from_utf8_lossy(name).into_owned()),
         Object::Array(_) if depth >= MAX_OPERAND_DEPTH => Operand::Other,
@@ -72,9 +76,10 @@ fn operand_at(object: &Object, depth: usize) -> Operand {
 ///
 /// A stream nesting deeper than [`crate::MAX_NESTING`] yields nothing too,
 /// checked before lopdf tokenises it: its parser recurses once per level,
-/// and the file-level scan cannot see inside a compressed stream.
+/// and the file-level scan cannot see inside a compressed stream. So does a
+/// page inflating past [`MAX_PAGE_CONTENT`].
 pub fn operations(document: &Document, page_id: (u32, u16)) -> Vec<Operation> {
-    let Ok(data) = document.get_page_content(page_id) else {
+    let Ok(data) = document.get_page_content_with_limit(page_id, MAX_PAGE_CONTENT) else {
         return Vec::new();
     };
     if crate::nesting::content_nesting_exceeds(&data, crate::MAX_NESTING) {

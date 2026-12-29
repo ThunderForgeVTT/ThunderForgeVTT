@@ -263,8 +263,7 @@ fn more_object_streams_than_the_cap_are_refused() {
 
 #[test]
 fn an_object_stream_under_a_filter_the_scan_does_not_decode_is_refused() {
-    // lopdf would decode LZW (and a PNG predictor after Flate) itself, with
-    // no bound and out of the scan's sight.
+    // lopdf would decode each of these itself, out of the scan's sight.
     let lzw = with_object_stream("/Filter /LZWDecode", 4, b"\x80\x0b\x60\x50\x22");
     assert!(matches!(open(&lzw), Err(PdfError::Unreadable(_))));
     let predicted = with_object_stream(
@@ -273,6 +272,153 @@ fn an_object_stream_under_a_filter_the_scan_does_not_decode_is_refused() {
         &zlib(b"4 0 1"),
     );
     assert!(matches!(open(&predicted), Err(PdfError::Unreadable(_))));
+    for encoding in [
+        "/Filter /BrotliDecode",
+        "/Filter /RunLengthDecode",
+        "/Filter /ASCIIHexDecode",
+        "/Filter [/ASCII85Decode /FlateDecode]",
+        "/Filter /Fl /DecodeParms << /Predictor 2 >>",
+        "/F#69lter /LZWDecode",
+    ] {
+        let bytes = with_object_stream(encoding, 4, &zlib(b"4 0 1"));
+        assert!(
+            matches!(open(&bytes), Err(PdfError::Unreadable(_))),
+            "{encoding}"
+        );
+    }
+}
+
+/// Zlib data for an object stream of one number and `mib` MiB of spaces.
+fn bomb(mib: usize) -> Vec<u8> {
+    let mut payload = b"4 0 1".to_vec();
+    payload.resize(mib * 1024 * 1024, b' ');
+    zlib(&payload)
+}
+
+fn assert_too_large(bytes: &[u8]) {
+    match open(bytes) {
+        Err(PdfError::TooLarge { .. }) => {}
+        Err(other) => panic!("expected a size refusal, got {other}"),
+        Ok(_) => panic!("expected a size refusal, the document opened"),
+    }
+}
+
+/// A Flate stream object with `keys` in its dictionary.
+fn stream_object(keys: &str, body: &[u8]) -> Vec<u8> {
+    let mut stream = format!(
+        "<< {keys} /Filter /FlateDecode /Length {} >>\nstream\n",
+        body.len()
+    )
+    .into_bytes();
+    stream.extend(body);
+    stream.extend(b"\nendstream");
+    stream
+}
+
+fn catalog_and_pages() -> Vec<Vec<u8>> {
+    vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [] /Count 0 >>".to_vec(),
+    ]
+}
+
+#[test]
+fn an_object_stream_that_does_not_say_it_is_one_is_still_bounded() {
+    // lopdf expands whatever container the cross-reference table names, to
+    // resolve an indirect `/Length`, without asking for its `/Type`.
+    for keys in [
+        "/N 1 /First 4",
+        "/N 1 /F#69rst 4",
+        "/Type /Other /N 1 /First 4",
+    ] {
+        let mut objects = catalog_and_pages();
+        objects.push(stream_object(keys, &bomb(32)));
+        assert_too_large(&raw_pdf(&objects));
+    }
+}
+
+#[test]
+fn object_streams_share_one_budget() {
+    // Each is inside the limit on its own; together they are not.
+    let mut objects = catalog_and_pages();
+    for _ in 0..3 {
+        objects.push(stream_object("/Type /ObjStm /N 1 /First 4", &bomb(4)));
+    }
+    assert_too_large(&raw_pdf(&objects));
+}
+
+#[test]
+fn an_object_stream_no_table_names_is_still_bounded() {
+    // Inside another stream's body, where only a rebuild of the table by
+    // scanning for headers would find it, and with no table to begin with.
+    let mut hidden = b"\n9 0 obj\n".to_vec();
+    hidden.extend(stream_object("/Type /ObjStm /N 1 /First 4", &bomb(32)));
+    hidden.extend(b"\nendobj\n");
+    let mut outer = format!("<< /Length {} >>\nstream\n", hidden.len()).into_bytes();
+    outer.extend(hidden);
+    outer.extend(b"\nendstream");
+    let mut objects = catalog_and_pages();
+    objects.push(outer);
+    let whole = raw_pdf(&objects);
+    assert_too_large(&whole);
+    let table = whole
+        .windows(5)
+        .rposition(|w| w == b"\nxref")
+        .expect("a table");
+    assert_too_large(&whole[..table]);
+}
+
+#[test]
+fn a_length_that_lies_does_not_hide_a_bomb() {
+    let body = bomb(32);
+    let mut stream =
+        b"<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length 3 >>\nstream\n".to_vec();
+    stream.extend(body);
+    stream.extend(b"\nendstream");
+    let mut objects = catalog_and_pages();
+    objects.push(stream);
+    assert_too_large(&raw_pdf(&objects));
+}
+
+#[test]
+fn an_encrypted_document_is_refused_before_it_is_read() {
+    let mut objects = catalog_and_pages();
+    objects.push(b"<< /Filter /Standard /V 1 /R 2 >>".to_vec());
+    let bytes = raw_pdf(&objects);
+    let text = String::from_utf8(bytes).expect("ascii");
+    let encrypted = text.replace("trailer\n<<", "trailer\n<< /Encrypt 3 0 R");
+    assert_ne!(text, encrypted);
+    assert!(matches!(
+        open(encrypted.as_bytes()),
+        Err(PdfError::Encrypted)
+    ));
+}
+
+#[test]
+fn hostile_index_numbers_do_not_panic_the_repair_path() {
+    // No table, so our own repair and its reading of object streams run.
+    let huge = usize::MAX;
+    for keys in [
+        format!("/Type /ObjStm /N {} /First 24", i64::MAX),
+        "/Type /ObjStm /N 1 /First 24".to_string(),
+    ] {
+        let payload = format!("4 {huge:020}  1");
+        let mut objects = catalog_and_pages();
+        objects.push(stream_object(&keys, &zlib(payload.as_bytes())));
+        let whole = raw_pdf(&objects);
+        let table = whole
+            .windows(5)
+            .rposition(|w| w == b"\nxref")
+            .expect("a table");
+        let _ = open(&whole[..table]);
+        let stream = lopdf::Stream::new(
+            lopdf::dictionary! { "Type" => "ObjStm", "N" => i64::MAX, "First" => 23 },
+            payload.into_bytes(),
+        );
+        let mut document = lopdf::Document::new();
+        document.objects.insert((3, 0), stream.into());
+        crate::repair::absorb_object_streams(&mut document);
+    }
 }
 
 #[test]

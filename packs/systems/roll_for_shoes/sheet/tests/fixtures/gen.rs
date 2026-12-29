@@ -201,7 +201,7 @@ fn text_string(value: &str) -> Object {
 }
 
 fn real(value: f64) -> Object {
-    Object::Real(((value * 100.0).round() / 100.0) as f32)
+    Object::Real((value * 100.0).round() / 100.0)
 }
 
 fn write(pages: &[(Vec<Run>, Vec<Widget>)]) -> Vec<u8> {

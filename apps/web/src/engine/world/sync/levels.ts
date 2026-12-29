@@ -78,8 +78,7 @@ export function levelEventKind(
   }
 
   const payload = (event.token_event ?? event.tokenEvent) as
-    | { scene_id?: string; sceneId?: string }
-    | undefined;
+    { scene_id?: string; sceneId?: string } | undefined;
   const eventSceneId = payload?.scene_id ?? payload?.sceneId;
   if (eventSceneId && eventSceneId !== sceneId) {
     return null;

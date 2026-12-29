@@ -21,9 +21,7 @@ import { postGraphQL } from "@/api/graphqlClient";
 export type SettingSource = "ENVIRONMENT" | "INSTANCE" | "DEFAULT";
 export type SecretState = "SET" | "NOT_SET";
 export type SettingRequirement =
-  | "OPTIONAL"
-  | "REQUIRED_AT_SETUP"
-  | "REQUIRED_FOR_CAPABILITY";
+  "OPTIONAL" | "REQUIRED_AT_SETUP" | "REQUIRED_FOR_CAPABILITY";
 
 export type SettingKind =
   | "TEXT"

@@ -261,10 +261,7 @@ export function getMyWorldMemberRole(
  * Derived server-side from the row, never stored, so it cannot drift.
  */
 export type WorldAccessLinkState =
-  | "ACTIVE"
-  | "EXPIRED"
-  | "EXHAUSTED"
-  | "REVOKED";
+  "ACTIVE" | "EXPIRED" | "EXHAUSTED" | "REVOKED";
 
 export interface WorldInviteRecord {
   id: string;

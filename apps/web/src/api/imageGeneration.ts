@@ -10,10 +10,7 @@ export type NegativePromptSupport = "HONOURED" | "IGNORED" | "UNKNOWN";
  */
 
 export type ImageGenerationTargetKind =
-  | "LORE_ENTRY"
-  | "ACTOR"
-  | "WORLD"
-  | "SCENE";
+  "LORE_ENTRY" | "ACTOR" | "WORLD" | "SCENE";
 export type ImageShape = "SQUARE" | "PORTRAIT" | "LANDSCAPE" | "WIDE";
 export type ImageGenerationState =
   | "WAITING"
@@ -85,12 +82,7 @@ export interface ImageGenerationRecord {
 
 /** Spec 125: how a request through a share stands with its sharer. */
 export type SharedRequestApproval =
-  | "NOT_NEEDED"
-  | "AWAITING"
-  | "APPROVED"
-  | "DECLINED"
-  | "LAPSED"
-  | "STOPPED";
+  "NOT_NEEDED" | "AWAITING" | "APPROVED" | "DECLINED" | "LAPSED" | "STOPPED";
 
 /** Spec 125: a job asked through a share, as its asker sees it. */
 export interface SharedRequestForAsker {

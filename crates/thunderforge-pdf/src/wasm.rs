@@ -71,12 +71,11 @@ pub fn read_pdf(bytes: &[u8], from: u32, count: u32) -> Result<String, JsValue> 
 /// [`read_pdf`] without the JavaScript boundary, so a host test can pin its
 /// output.
 fn read_pdf_json(bytes: &[u8], from: u32, count: u32) -> Result<String, String> {
+    let document = Document::from_bytes(bytes).map_err(|error| error.to_string())?;
     // Whether it needed repairing is worth reporting rather than hiding: 37%
     // of a real library does, and a caller that knows can say "this file was
     // damaged and we read it anyway" instead of leaving a person wondering.
-    let repaired = lopdf::Document::load_mem(bytes).is_err();
-
-    let document = Document::from_bytes(bytes).map_err(|error| error.to_string())?;
+    let repaired = document.was_repaired();
 
     let pages = document.pages();
     let mut lines = Vec::new();
@@ -215,9 +214,9 @@ pub fn read_content(
         ));
     }
 
-    let repaired = lopdf::Document::load_mem(bytes).is_err();
     let document = Document::from_bytes(bytes)
         .map_err(|error| JsValue::from_str(&format!("could not read the document: {error}")))?;
+    let repaired = document.was_repaired();
 
     let pages = document.pages();
     let (lines, silent_pages) = crate::book::source_lines(&document, from, count);

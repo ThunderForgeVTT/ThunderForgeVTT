@@ -9,19 +9,11 @@ import type { HitPointChange } from "@/types/combat";
 import type { Advantage, RollResolutionRecord } from "@/types/roll";
 
 export type ActionCost =
-  | "ACTION"
-  | "BONUS_ACTION"
-  | "REACTION"
-  | "LEGENDARY"
-  | "FREE";
+  "ACTION" | "BONUS_ACTION" | "REACTION" | "LEGENDARY" | "FREE";
 
 /** Spec 126: `CRITICAL` is a hit that is a critical hit; its to-hit facets say why. */
 export type AttackOutcome =
-  | "HIT"
-  | "CRITICAL"
-  | "MISS"
-  | "NO_DEFENCE"
-  | "NO_TARGET";
+  "HIT" | "CRITICAL" | "MISS" | "NO_DEFENCE" | "NO_TARGET";
 
 export type AttackFlag =
   | "OUT_OF_REACH"
@@ -49,11 +41,7 @@ export interface AttackPartyRecord {
 
 /** Spec 126: what taking an offer does. */
 export type OfferKind =
-  | "DAMAGE"
-  | "HEALING"
-  | "CONDITION"
-  | "CONDITION_END"
-  | "EFFECT_END";
+  "DAMAGE" | "HEALING" | "CONDITION" | "CONDITION_END" | "EFFECT_END";
 
 /** Spec 126 US3: one typed part of an offer's damage. */
 export interface OfferPartRecord {

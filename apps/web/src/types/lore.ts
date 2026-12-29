@@ -186,12 +186,7 @@ export type LoreImageAssetRecord = {
  * autocomplete; `ABILITY` is added by spec 025. Keep this in sync with
  * `GraphQLLoreLinkTargetKind` (crates/thunderforge-server/src/graphql/queries/lore.rs). */
 export type LoreLinkTargetKind =
-  | "LORE_ENTRY"
-  | "ACTOR"
-  | "ITEM"
-  | "ABILITY"
-  | "SCENE"
-  | "OBJECTIVE";
+  "LORE_ENTRY" | "ACTOR" | "ITEM" | "ABILITY" | "SCENE" | "OBJECTIVE";
 
 export type LoreLinkTargetRecord = {
   id: string;

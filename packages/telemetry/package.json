@@ -20,8 +20,8 @@
     "web-vitals": "6.2.3"
   },
   "devDependencies": {
-    "@types/node": "^26.2.0",
+    "@types/node": "^26.6.12",
     "typescript": "6.0.3",
-    "vite": "^8.0.10"
+    "vite": "^8.4.6"
   }
 }

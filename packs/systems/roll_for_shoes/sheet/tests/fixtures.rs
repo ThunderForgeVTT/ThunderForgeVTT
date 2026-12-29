@@ -17,19 +17,19 @@ use thunderforge_pdf::Document;
 const PINNED: &[(&str, &str)] = &[
     (
         "wren-4.pdf",
-        "55eb7538a353495f21aa46acd70519f333f5f3977addd6c1639f6848763a7322",
+        "efc00abfb3dd352be009ba4fa6313a176aefc64c190f7fe1f8d632f691acfc2b",
     ),
     (
         "wren-5.pdf",
-        "c570c2b3b96a6bca5424311000c7e6491fa6ba23dc8b7daf18271e825d97e928",
+        "b1e94302fd70a1b40283052c14a7c83868212477fe3f7c028ba4c7b8b089484e",
     ),
     (
         "misprinted-lineage.pdf",
-        "67d01ae325f58f83193b945220b47df6cba6566d11b790afba14295c14f8672a",
+        "f50832e738b25f27b065c3af14ab3b19d1b8e89fc0a77e4cdbbf0c92ce40c2c9",
     ),
     (
         "not-a-rfs-sheet.pdf",
-        "534baf89a427c2880fd6e6f8614b5ea3048f0370f14dd8c8ac0fee336240c0f9",
+        "104322454edeaa7d9f64333f2dcad7609b038254a1390266c7333f78ad615ef7",
     ),
 ];
 

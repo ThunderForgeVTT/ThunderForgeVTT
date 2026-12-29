@@ -35,10 +35,18 @@ fn sqlstate(e: &sqlx::Error) -> Option<String> {
 
 /// A row of our own to lock, in a table only these tests use.
 async fn lockable_row(pool: &sqlx::PgPool) -> i64 {
+    // One at a time: two sessions creating it at once can both pass the
+    // `IF NOT EXISTS` check, and the later one fails on `pg_type`.
+    let mut tx = pool.begin().await.expect("begin");
+    sqlx::query("SELECT pg_advisory_xact_lock(127)")
+        .execute(&mut *tx)
+        .await
+        .expect("one at a time");
     sqlx::query("CREATE TABLE IF NOT EXISTS spec127_lock_probe (id BIGINT PRIMARY KEY)")
-        .execute(pool)
+        .execute(&mut *tx)
         .await
         .expect("table");
+    tx.commit().await.expect("commit");
     let id = (uuid::Uuid::now_v7().as_u128() & 0x7fff_ffff_ffff) as i64;
     sqlx::query("INSERT INTO spec127_lock_probe (id) VALUES ($1)")
         .bind(id)

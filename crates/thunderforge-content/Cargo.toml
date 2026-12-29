@@ -20,7 +20,7 @@ path = "src/lib.rs"
 thunderforge-canvas-core = { path = "../thunderforge-canvas-core" }
 # Spec 126 (R17): the rules block the phrase reader yields.
 thunderforge-rules = { path = "../thunderforge-rules" }
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 
 [lints]
 workspace = true

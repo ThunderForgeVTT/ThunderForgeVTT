@@ -25,20 +25,16 @@ function feedOf(
   rolls: WorldRollEntry[],
 ): FeedItem[] {
   return [
-    ...messages.map(
-      (message): FeedItem => ({
-        kind: "message",
-        at: feedInstant(message.createdAt),
-        message,
-      }),
-    ),
-    ...rolls.map(
-      (roll): FeedItem => ({
-        kind: "roll",
-        at: feedInstant(roll.createdAt),
-        roll,
-      }),
-    ),
+    ...messages.map((message): FeedItem => ({
+      kind: "message",
+      at: feedInstant(message.createdAt),
+      message,
+    })),
+    ...rolls.map((roll): FeedItem => ({
+      kind: "roll",
+      at: feedInstant(roll.createdAt),
+      roll,
+    })),
   ].sort((a, b) => a.at - b.at);
 }
 

@@ -8,10 +8,7 @@ import { postGraphQL, postGraphQLMultipart } from "@/api/graphqlClient";
 
 export type FieldCertainty = "READ" | "UNCERTAIN" | "UNREAD" | "CORRECTED";
 export type ContentResolution =
-  | "WORLD"
-  | "STAGED_EXISTING"
-  | "STAGED_NEW"
-  | "DIFFERS";
+  "WORLD" | "STAGED_EXISTING" | "STAGED_NEW" | "DIFFERS";
 
 export interface SheetSource {
   page: number;

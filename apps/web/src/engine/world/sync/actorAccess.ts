@@ -39,8 +39,7 @@ export function applyActorAccessWorldEvent(
   }
 
   const payload = (event.token_event ?? event.tokenEvent) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
   const actorId = payload?.actorId;
   // An event that names no actor gives nothing to re-read. Dropped rather
   // than treated as "every actor": no caller could act on that.

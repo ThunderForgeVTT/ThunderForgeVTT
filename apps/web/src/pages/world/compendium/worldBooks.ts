@@ -311,8 +311,7 @@ export interface EntryAddress {
 
 /** An entry's content: fields or prose, never both (049 FR-001b). */
 export type EntryContent =
-  | { fieldValues: Record<string, ReadValue> }
-  | { proseText: string };
+  { fieldValues: Record<string, ReadValue> } | { proseText: string };
 
 const ADDRESS_ARGS = `
   $worldId: UUID!

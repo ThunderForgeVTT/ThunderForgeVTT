@@ -48,21 +48,21 @@ name = "library_deltas"
 required-features = ["test-support"]
 
 [dependencies]
-tokio = { version = "1.53.1", features = ["full"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-clap = { version = "4.6.6", features = ["derive"] }
-serde_derive = "1.0.229"
+tokio = { version = "1.55.1", features = ["full"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+clap = { version = "4.6.10", features = ["derive"] }
+serde_derive = "1.0.230"
 base64 = "0.23.1"
 include_dir = "0.7.4"
 dotenvy = "0.15.7"
 argon2 = "0.6.0"
-async-recursion = "1.1.1"
+async-recursion = "1.2.0"
 axum = { version = "0.8.9", features = ["multipart"] }
 # Spec 041 FR-002. `default-features = false` drops the `image` and `svg`
 # renderers: this crate is used for `to_colors()` and nothing else, because a
 # server-rendered image or SVG string is the delivery this feature rejected.
-qrcode = { version = "0.14.1", default-features = false }
+qrcode = { version = "0.15.0", default-features = false }
 # Spec 127: `limit`/`load-shed`/`timeout`/`util` for the route classes'
 # concurrency cap, load shedding and time budgets.
 tower = { version = "0.5.3", features = ["limit", "load-shed", "timeout", "util"] }
@@ -70,7 +70,7 @@ tower = { version = "0.5.3", features = ["limit", "load-shed", "timeout", "util"
 # uncompressed. It is ~24.7MB release-built and ~4.15MB after brotli, so this
 # is a ~6x cut in first-load bytes for one feature flag — a bigger lever than
 # anything in the bundle itself.
-tower-http = { version = "0.7.0", features = [
+tower-http = { version = "0.7.1", features = [
   "fs",
   "trace",
   "cors",
@@ -83,13 +83,13 @@ tower-http = { version = "0.7.0", features = [
   "timeout",
 ] }
 tower-cookies = { version = "0.11.0", features = ["private"] }
-tracing = "0.1.44"
+tracing = "0.1.45"
 # Spec 086: the API only. The SDK and exporters live in the binary, which
 # installs them; without an installed provider every call here is a no-op.
-opentelemetry = "0.33.0"
+opentelemetry = "0.33.1"
 thunderforge-telemetry-policy = { path = "../thunderforge-telemetry-policy" }
-tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
-tracing-bunyan-formatter = "0.3.10"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
+tracing-bunyan-formatter = "0.3.12"
 futures-util = "0.3.34"
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tokio-postgres = { version = "0.7", features = ["with-chrono-0_4"] }
@@ -102,7 +102,7 @@ async-graphql = { version = "7.2.1", features = [
 async-graphql-axum = "7.2.1"
 # Spec 127 US3: a body without a length is cut off at its route's cap.
 http-body-util = "0.1.5"
-chrono = { version = "0.4.45", features = ["serde"] }
+chrono = { version = "0.4.46", features = ["serde"] }
 # The database driver: checked queries, the pool and the migrator. With
 # `migrate`, `test_support` also creates and migrates the test database on
 # demand, from the migration files on disk (no embedding, so a new migration
@@ -117,7 +117,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
   "uuid",
   "json",
 ] }
-uuid = { version = "1.26.0", features = ["serde", "v4", "v7"] }
+uuid = { version = "1.30.0", features = ["serde", "v4", "v7"] }
 once_cell = "1.21.4"
 # `world_hooks` collects each pack's world-creation hook through the linker.
 inventory = "0.3"
@@ -150,26 +150,26 @@ thunderforge-axum-auth-core = { path = "../../crates/thunderforge-axum-auth-core
 thunderforge-axum-oauth = { path = "../../crates/thunderforge-axum-oauth" }
 thunderforge-repo-host = { path = "../../crates/thunderforge-repo-host" }
 thunderforge-axum-oidc = { path = "../../crates/thunderforge-axum-oidc" }
-reqwest = { version = "0.13.4", default-features = false, features = [
+reqwest = { version = "0.13.5", default-features = false, features = [
   "form",
   "json",
   "rustls",
 ] }
-rand = "0.10.2"
-sha2 = "0.11.0"
-url = "2.5.8"
-thiserror = "2.0.20"
+rand = "0.10.5"
+sha2 = "0.11.3"
+url = "2.5.9"
+thiserror = "2.0.27"
 aes-gcm = "0.11.1"
 # ADR-125: credentials users bring are sealed with the shared mbr-seal and
 # held as SecretString (redacted Debug, zeroed on drop).
-mbr-seal = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.3.0" }
+mbr-seal = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.6" }
 secrecy = "0.10.3"
 totp-rs = { version = "6.0.0", features = ["otpauth"] }
-data-encoding = "2.11.1"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+data-encoding = "2.12.0"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 tempfile = "3.27.0"
-aws-sdk-s3 = "1.144.0"
-aws-sdk-sts = "1.113.0"
+aws-sdk-s3 = "1.167.0"
+aws-sdk-sts = "1.135.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
 # Lossy WebP encoding. `image`'s WebP encoder is lossless-only, which measured
 # 2-5x larger than necessary on photographic art — see `storage::transcode`.
@@ -177,18 +177,18 @@ webp = "0.3.1"
 # SVG uploads are drawn to pixels before they join the WebP pipeline — see
 # `storage::svg`. No text, system fonts or embedded raster images: an upload
 # must not reach the host's font directory or its disk.
-resvg = { version = "0.47.0", default-features = false }
-comrak = "0.54.0"
+resvg = { version = "0.51.0", default-features = false }
+comrak = "1.5.0"
 # Spec 117: unified diffs of lore Markdown for assistants (a dry run, a
 # revision compared). Already in the tree through `mbr-mcp-testkit`.
 similar = "3.3.0"
-ammonia = "4.1.4"
+ammonia = "4.2.8"
 slug = "0.1.6"
-regex = "1.13.1"
+regex = "1.13.2"
 # Spec 044 B7: a stored hero spec is checked against HERO_SPEC_SCHEMA, the
 # JSON Schema `packages/heroes` emits. Already in the tree through
 # `thunderforge-pack-system-spec`, at the same version.
-jsonschema = "0.52.0"
+jsonschema = "0.67.0"
 # Spec 040 US4: SMTP. `lettre` is the only maintained Rust SMTP client with a
 # native async Tokio transport, and the TLS choice matters more than the crate
 # choice: the first-party dependency tree is rustls throughout (`reqwest` is
@@ -218,8 +218,8 @@ rmcp = { version = ">=3.12.1, <4", default-features = false, features = [
   "macros",
   "transport-streamable-http-server",
 ] }
-mbr-mcp-core = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0", default-features = false }
-mbr-mcp-http = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0" }
+mbr-mcp-core = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.6", default-features = false }
+mbr-mcp-http = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.6" }
 # Spec 112: the worker protocol's types, shared with the local AI suite. No
 # adapter: the server never calls a generator.
 thunderforge-imagegen = { path = "../thunderforge-imagegen", default-features = false }
@@ -250,15 +250,15 @@ default-features = false
 features = ["mem"]
 
 [dev-dependencies.tokio-util]
-version = "0.7.19"
+version = "0.7.20"
 
 [dev-dependencies.mbr-mcp-testkit]
 git = "https://github.com/mbround18/mbround18-shared"
-tag = "v0.2.0"
+tag = "v0.6.6"
 
 [dev-dependencies.mbr-testkit-http]
 git = "https://github.com/mbround18/mbround18-shared"
-tag = "v0.2.0"
+tag = "v0.6.6"
 
 # The bundled packs, for this crate's tests only.
 #
@@ -292,10 +292,10 @@ path = "../../packs/systems/roll_for_shoes/server"
 # The in-memory meter for the instrument tests (spec 086). The library itself
 # depends only on the `opentelemetry` API crate.
 [dev-dependencies.opentelemetry_sdk]
-version = "0.33.0"
+version = "0.33.1"
 features = ["testing"]
 
 # Paused time, so the background loop's test is deterministic.
 [dev-dependencies.tokio]
-version = "1.53.1"
+version = "1.55.1"
 features = ["full", "test-util"]

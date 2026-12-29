@@ -45,8 +45,7 @@ export interface FormState {
 }
 
 export type SaveResult =
-  | { key: Key; saved: true }
-  | { key: Key; saved: false; error: string };
+  { key: Key; saved: true } | { key: Key; saved: false; error: string };
 
 /** `mail.enabled` is sent last, so the server details land before mail is on. */
 const LAST = "mail.enabled";

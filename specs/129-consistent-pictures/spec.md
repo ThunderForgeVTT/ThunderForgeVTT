@@ -14,6 +14,12 @@ them; places are location lore entries, not scenes; every assistant tool has
 a matching screen; hidden characters never leak; storyboards, films and sound
 are later specs.
 
+**Amended in planning, 2026-12-26**: FR-007 added (short description);
+FR-001 (a view may wait for its picture), FR-033 (which copies carry
+references, since a whole-world copy does not exist and a shared copy could
+leak them) and FR-051 (which permission covers reading and editing) made
+exact.
+
 ## Overview
 
 Spec 112 lets a person make a picture on their own graphics card. Each
@@ -209,8 +215,9 @@ cannot; a request with references is refused before it is queued.
   person asks.
 - **A character drawn twice, or a wrong detail**: models do this. "Try
   again" keeps the same references.
-- **The world is copied, or a character is moved to its player's account**:
-  its approved references go with it.
+- **A character is moved to its player's account**: its approved references
+  go with it. **A character or place is copied some other way**: they go
+  with it only for someone who could change the original (FR-033).
 - **Play is paused**: drawing, uploading and approving are refused as an
   upload to that character or entry is.
 
@@ -221,8 +228,9 @@ cannot; a request with references is refused before it is queued.
 **Reference sheets and views**
 
 - **FR-001**: A character MUST be able to have one approved reference sheet.
-  A location lore entry MUST be able to have up to 12 approved views, each
-  with a name and words of its own. A scene MUST NOT have either.
+  A location lore entry MUST be able to have up to 12 views, each with a
+  name, words and one approved picture of its own; a view with no approved
+  picture yet counts towards the 12 and cannot be used as a reference. A scene MUST NOT have either.
 - **FR-002**: A sheet or view MUST be made in one of two ways: generated as
   a candidate and approved, or uploaded. A sheet MAY be generated starting
   from the character's current portrait. Uploads and candidates MUST pass
@@ -239,6 +247,11 @@ cannot; a request with references is refused before it is queued.
 - **FR-006**: The words for a sheet MUST be suggested from what is already
   written for the character's pictures, and MUST always be the person's to
   edit before anything is drawn.
+- **FR-007**: A sheet MUST also have a short description of what the
+  character is ("a tall woman in dented silver plate"), whether it is drawn
+  or uploaded, and the person MUST be able to correct it later. It stands in
+  for the character's name in what the generator reads, because a generator
+  has never heard the name.
 
 **Painting from references**
 
@@ -292,9 +305,11 @@ cannot; a request with references is refused before it is queued.
 - **FR-032**: References MUST fall under the instance's notice-and-takedown
   handling. A reference taken down MUST NOT be usable, and the pictures made
   from it MUST be listed to the administrator answering the notice.
-- **FR-033**: References MUST be copied with their world and with a
-  character copied to an account, and deleted with their character, entry
-  or world.
+- **FR-033**: References MUST go with a character moved to its player's
+  account. Any other copy of a character or entry (a shared character, a
+  collection) MUST carry them only when the person making the copy could
+  change the original, and MUST otherwise say nothing about them (FR-020).
+  References MUST be deleted with their character, entry or world.
 
 **The local AI suite**
 
@@ -328,12 +343,13 @@ cannot; a request with references is refused before it is queued.
   | Upload a sheet or a view | an upload link for it |
   | Approve, discard or try again | accept, discard, or ask again |
   | See a character's sheet or a place's views | read them |
-  | Rename, reword or reorder views | edit them |
+  | Rename, reword or reorder views; correct a sheet's short description | edit them |
   | Remove a sheet or a view | remove it |
   | Choose references in Generate | name them in the request |
 
-- **FR-051**: Drawing, approving and using references MUST sit under the
-  existing image-generation assistant permission; uploads under the one
+- **FR-051**: Reading, drawing, naming, wording, ordering, approving and
+  using references MUST sit under the existing image-generation assistant
+  permission; uploads under the one
   that covers that target's uploads today; removals under the
   content-deletion permission. No permission MUST widen: a connection
   approved before this feature gains no access to a character or entry it
@@ -348,7 +364,8 @@ cannot; a request with references is refused before it is queued.
 ### Key Entities
 
 - **Reference sheet**: the approved picture of how a character looks.
-  Belongs to one character; has the words it was drawn from, a version, and
+  Belongs to one character; has a short description of what the character
+  is, the words it was drawn from (if it was drawn), a version, and
   a generation record if it was generated.
 - **Place view**: the approved picture of a location lore entry from one
   standpoint. Has a name, words, an order, a version, and a generation
@@ -385,6 +402,8 @@ cannot; a request with references is refused before it is queued.
   addition if asked for.
 - Two views of one place agree in words and style, not in every object;
   the generator cannot promise more.
+- There is no way to copy a whole world today. If one is added, references
+  go with it under FR-033's rule.
 - References raise likeness; they do not guarantee it. "Try again" remains
   the answer to a bad picture.
 - The proposed default model is FLUX.2 [klein] 4B. The shared session

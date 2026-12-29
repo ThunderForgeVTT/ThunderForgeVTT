@@ -29,12 +29,7 @@ export interface Attestation {
  * own, so its agreements are always a collection's.
  */
 export type CoveredKind =
-  | "collection"
-  | "actor"
-  | "item"
-  | "ability"
-  | "lore"
-  | "scene";
+  "collection" | "actor" | "item" | "ability" | "lore" | "scene";
 
 const ATTESTATION_FIELDS = `
   id

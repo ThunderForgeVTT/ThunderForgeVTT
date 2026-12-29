@@ -24,8 +24,7 @@ interface WireResource {
   kind: string;
   disclosure: string;
   entries:
-    | { current: number; max: number | null; label: string | null }[]
-    | null;
+    { current: number; max: number | null; label: string | null }[] | null;
   proportion: number | null;
   quarter: number | null;
   /** What the table sees. Present only for someone who runs the world. */

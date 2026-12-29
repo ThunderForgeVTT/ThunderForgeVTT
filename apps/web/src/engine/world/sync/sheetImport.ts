@@ -33,8 +33,7 @@ export function applySheetImportWorldEvent(
 ): void {
   const eventCode = event.event_code ?? event.eventCode;
   const payload = (event.token_event ?? event.tokenEvent) as
-    | Record<string, unknown>
-    | undefined;
+    Record<string, unknown> | undefined;
 
   if (
     eventCode === SHEET_IMPORT_APPLIED_EVENT_CODE ||

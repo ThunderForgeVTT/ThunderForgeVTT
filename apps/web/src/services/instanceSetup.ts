@@ -82,9 +82,7 @@ export type SettingKind =
 export type SettingSource = "ENVIRONMENT" | "INSTANCE" | "DEFAULT";
 
 export type SettingRequirement =
-  | "REQUIRED_AT_SETUP"
-  | "REQUIRED_FOR"
-  | "OPTIONAL";
+  "REQUIRED_AT_SETUP" | "REQUIRED_FOR" | "OPTIONAL";
 
 /** One entry of `required_settings`, as `contracts/setup.md` renders it. */
 export interface RequiredSetting {
@@ -130,11 +128,7 @@ export interface SetupStatusWithSettings extends SetupStatus {
 }
 
 export type SetupStepKind =
-  | "account"
-  | "settings"
-  | "providers"
-  | "second-factor"
-  | "review";
+  "account" | "settings" | "providers" | "second-factor" | "review";
 
 export interface SetupStep {
   /** Stable across renders and reloads; the testid suffix. */

@@ -2,11 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 /** A piece of a scene the board waits on before the loading overlay lifts. */
 export type SceneLoadResource =
-  | "background"
-  | "walls"
-  | "tokens"
-  | "lights"
-  | "shapes";
+  "background" | "walls" | "tokens" | "lights" | "shapes";
 export type SceneLoadState =
   | { status: "loading" }
   | { status: "ready" }

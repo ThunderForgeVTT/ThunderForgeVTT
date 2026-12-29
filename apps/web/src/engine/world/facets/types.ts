@@ -58,11 +58,7 @@ export interface FacetPrincipal {
  * conflating them makes both harder to read.
  */
 export type RefusalReason =
-  | "not-yours"
-  | "gm-only"
-  | "observer"
-  | "unknown-subject"
-  | "not-connected";
+  "not-yours" | "gm-only" | "observer" | "unknown-subject" | "not-connected";
 
 /**
  * What became of an intent.

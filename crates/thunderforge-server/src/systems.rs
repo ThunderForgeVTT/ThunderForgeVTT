@@ -423,7 +423,7 @@ async fn install_game_system(
             ));
         }
 
-        if (*file.name()).ends_with('/') {
+        if file.is_dir() {
             // It's a directory
             std::fs::create_dir_all(&outpath).map_err(|e| {
                 (
