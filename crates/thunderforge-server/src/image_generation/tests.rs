@@ -39,8 +39,8 @@ pub(crate) const REFERENCES_ON: &[(&str, Option<&str>)] = &[
 pub(crate) fn on() -> Vec<(&'static str, Option<&'static str>)> {
     vec![
         (FLAG, Some("true")),
-        // Off on this thread, whatever another test set for the process.
-        ("THUNDERFORGE_FEATURE_PICTURE_REFERENCES", None),
+        // Said, not unset: another test may have stored the switch as on.
+        ("THUNDERFORGE_FEATURE_PICTURE_REFERENCES", Some("false")),
         ("THUNDERFORGE_IMAGEGEN_DAILY_PER_INSTANCE", Some("100000")),
         ("THUNDERFORGE_IMAGEGEN_DAILY_PER_USER", Some("40")),
         ("THUNDERFORGE_IMAGEGEN_MAX_IN_FLIGHT_PER_USER", Some("1")),
