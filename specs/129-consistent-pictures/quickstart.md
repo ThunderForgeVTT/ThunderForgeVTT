@@ -36,6 +36,20 @@
    with the words it was painted from.
 3. The owner looks. Good enough: go on. Poor: stop and rethink.
 
+### Verdict, 2026-12-29: good enough, go on
+
+The owner voted on the twelve pictures (seed 1, RTX 3090 Ti, 79 s in all):
+twelve of twelve up. "Scaling is a bit off between the races and placement on
+the scene but it looks great for a start."
+
+Known limits, seen in the same run:
+
+- Three characters in one picture (picture 7): Maren was missing and Issarel
+  was painted twice. One try, one seed; User Story 3 still has to show it.
+- The relative size of the characters, and where they stand in the place.
+- A flaw in a sheet carries into every picture made from it (the white mark
+  on Maren's forehead).
+
 ## At the end
 
 - SC-001: ten pictures each of three characters, shown without names; 27 of

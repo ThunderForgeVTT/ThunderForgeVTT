@@ -50,7 +50,7 @@ reports the capability; the owner judges the likeness.
 - [X] T015 [US5] Update `compose.local-ai.yml`: `sd-server` by default, `comfyui` behind a profile, `restart: ${RESTART_POLICY:-no}`, key and address variables unchanged (FR-043); update `scripts/local-ai-fetch-models.sh`, which must delete nothing (FR-044)
 - [X] T016 [US5] Add a `likeness` command to `LA/src/main.rs` and three descriptions and one place in `specs/129-consistent-pictures/likeness/`: paints sheets, views and pictures from them locally, worded by `mbr-storyboard`, with no server
 - [X] T017 [US5] Run `cargo test` and clippy for `thunderforge-imagegen` and `thunderforge-local-ai`, and `cargo check -p thunderforge-server --tests`
-- [ ] T018 [US5] **STOP, owner**: run `likeness` on the owner's card (needs working `nvidia-smi`) and show the pictures; record the verdict in `specs/129-consistent-pictures/quickstart.md`. If poor, no later task starts
+- [X] T018 [US5] **STOP, owner**: run `likeness` on the owner's card (needs working `nvidia-smi`) and show the pictures; record the verdict in `specs/129-consistent-pictures/quickstart.md`. If poor, no later task starts
 
 **Checkpoint**: the owner has said the likeness is good enough.
 
