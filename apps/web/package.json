@@ -20,7 +20,7 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.1",
+    "@axe-core/playwright": "4.13.0",
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
