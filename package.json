@@ -132,6 +132,6 @@
     "layout:fixtures": "node --test apps/web/e2e-layout/mock/fixtures.test.ts"
   },
   "devDependencies": {
-    "rimraf": "6.1.3"
+    "rimraf": "6.1.7"
   }
 }

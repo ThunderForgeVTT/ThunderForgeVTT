@@ -17,7 +17,7 @@
     "check": "tsc --noEmit && node --test src/*.test.ts"
   },
   "dependencies": {
-    "@axe-core/playwright": "4.13.0"
+    "@axe-core/playwright": "4.14.1"
   },
   "peerDependencies": {
     "@playwright/test": "^1.62.1"
