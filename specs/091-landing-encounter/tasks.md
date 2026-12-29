@@ -574,6 +574,12 @@ the demo's build changes. The full suite is never used as a gate.
       where the first announcement lands, so nothing moves under the
       pointer. The layout detector finds nothing; `a11y.spec.ts` passes
       at every width and scheme, the room completed included.
-- [ ] T062 Owner: approve or replace the copy (spec Open question 1; plan
+- [X] T062 Owner: approve or replace the copy (spec Open question 1; plan
   Decisions): the simulation sentence, each goal's announcement, the
   ending, and the away state.
+
+  Approved 2026-12-29, "as long as we keep it on brand and a little
+  whimsical". The words are the ones in `words.ts`, which had moved on
+  from the plan's placeholders. The simulation sentence had lost what
+  FR-008 asks of it, so it gained a line: "It all runs in your browser,
+  where this page has borrowed the server's hat and checks every step."
