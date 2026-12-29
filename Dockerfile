@@ -340,7 +340,9 @@ FROM nginx:stable-alpine AS landing
 # alpine fixes released after the base image was cut (brotli, libxml2, expat).
 RUN apk upgrade --no-cache \
   && apk add --no-cache openssl
-ENV GITHUB_TOKEN=""
+# The nameservers of /etc/resolv.conf, for the template's `resolver`.
+ENV GITHUB_TOKEN="" \
+  NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY --chmod=755 apps/landing/github-auth.sh /docker-entrypoint.d/40-github-auth.sh
 # Spec 086: browser telemetry to the project's endpoint, on by default.
 # `TELEMETRY=false` serves `{"enabled":false}` and the pages load nothing for it.

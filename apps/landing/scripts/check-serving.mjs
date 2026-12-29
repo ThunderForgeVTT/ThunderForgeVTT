@@ -68,6 +68,7 @@ docker(
   "run", "-d", "--rm", "--name", name,
   "-p", `127.0.0.1:${port}:8080`,
   "-e", "GITHUB_TOKEN=",
+  "-e", "NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1",
   "-e", "TELEMETRY=false",
   "-e", "THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT=https://telemetry.thunderforge.dev",
   "-e", "THUNDERFORGE_BROWSER_TELEMETRY_SAMPLE_RATE=1.0",
