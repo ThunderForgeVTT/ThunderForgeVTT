@@ -491,7 +491,7 @@ the demo's build changes. The full suite is never used as a gate.
     the 2000 px column check, which runs at the desktop width only.
   - `pnpm -F @thunderforge/demo e2e`: 51 passed (2.8 min).
   - Click weight on the release engine: see T061.
-- [ ] T061 Hand pass, recorded here. On the release engine served by nginx
+- [X] T061 Hand pass, recorded here. On the release engine served by nginx
   (`check-serving.mjs`'s container, or thunderforge-dev after deploy),
   play the room:
   - at 390 px with touch;
@@ -539,8 +539,15 @@ the demo's build changes. The full suite is never used as a gate.
       token it mints holds Contents write, the least GitHub lists
       stargazers to (its `X-Accepted-GitHub-Permissions` says
       `metadata=read; contents=write`; metadata alone is a 403).
-  - Still owed to the owner: the Orca + Chromium screen-reader pass. A
-    script cannot judge how the room sounds.
+  - The screen-reader pass was left to the owner: a script cannot judge
+    how the room sounds. Settled 2026-12-29: the owner reports the hand
+    pass "all fine", with nothing to fix. The walkthrough they were given
+    covered Orca and Chromium in words only, then keyboard, mouse and
+    touch, on the landing image `landing-sha-5cea2ae1-dns-66e39af7`
+    (release engine, nginx). Its room is `main`'s but for the intro line
+    (T062). A scripted words-only walk of the dungeon beforehand reached
+    the open chest, with one announcement per action and no engine
+    request.
   - Owner's play on 2026-10-14, three findings, all fixed:
     - A drag on the table carried the hero across walls, and a drop past
       one was then refused in words while the engine kept the token
