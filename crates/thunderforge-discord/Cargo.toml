@@ -30,7 +30,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
   "uuid",
   "json",
 ] }
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1.45"
 uuid = { version = "1.30.0", features = ["serde", "v4", "v7"] }
 # Research D10: twilight, the Discord side only (`twilight.rs`).
@@ -40,4 +40,4 @@ twilight-model = { workspace = true }
 twilight-util = { workspace = true }
 
 [dev-dependencies]
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }
+tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "sync", "time", "test-util"] }

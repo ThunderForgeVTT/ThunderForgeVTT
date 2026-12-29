@@ -6,8 +6,16 @@
 # GitHub App or a GITHUB_TOKEN, and keeps an App's token fresh. No browser
 # ever sees it. Without one the star chart shows contributors only.
 
+# `resolve` looks the name up again whenever its DNS answer expires. Without it
+# nginx keeps one address until its next reload, long after GitHub may have
+# moved, and an egress policy that allows by name stops recognising it.
+# The resolvers are the container's own, from the image's entrypoint
+# (NGINX_ENTRYPOINT_LOCAL_RESOLVERS).
+resolver ${NGINX_LOCAL_RESOLVERS};
+
 upstream github_api {
-  server api.github.com:443;
+  zone github_api 64k;
+  server api.github.com:443 resolve;
   keepalive 4;
 }
 

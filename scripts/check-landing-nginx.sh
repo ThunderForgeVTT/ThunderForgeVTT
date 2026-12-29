@@ -40,9 +40,11 @@ if [[ $TEMPLATE_ONLY == 1 ]]; then
   chmod -R a+rX "$STUB"
   RUN_ARGS=(
     -v "$PWD/apps/landing/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro"
+    -v "$PWD/apps/landing/github-auth.sh:/docker-entrypoint.d/40-github-auth.sh:ro"
     -v "$STUB:/usr/share/nginx/html:ro"
     # The image's defaults, as the Dockerfile's `landing` stage sets them.
     -e GITHUB_TOKEN=
+    -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
     -e TELEMETRY=true
     -e THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT=https://telemetry.thunderforge.dev
     -e THUNDERFORGE_BROWSER_TELEMETRY_SAMPLE_RATE=1.0

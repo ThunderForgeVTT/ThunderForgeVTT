@@ -16,7 +16,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 axum = "0.8.9"
-tokio = { version = "1.55.0", features = ["full"] }
+tokio = { version = "1.55.1", features = ["full"] }
 tower-http = { version = "0.7", features = ["cors"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -25,4 +25,4 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # Lossy WebP. `image`'s own WebP encoder is lossless-only, which measured 2-3x
 # *larger* than the source for photographic map art — see `server::encode_webp`.
 webp = "0.3.1"
-thiserror = "2.0.24"
+thiserror = "2.0.27"

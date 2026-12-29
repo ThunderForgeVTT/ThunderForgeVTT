@@ -48,7 +48,7 @@ name = "library_deltas"
 required-features = ["test-support"]
 
 [dependencies]
-tokio = { version = "1.55.0", features = ["full"] }
+tokio = { version = "1.55.1", features = ["full"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 clap = { version = "4.6.10", features = ["derive"] }
@@ -158,14 +158,14 @@ reqwest = { version = "0.13.5", default-features = false, features = [
 rand = "0.10.5"
 sha2 = "0.11.3"
 url = "2.5.9"
-thiserror = "2.0.24"
+thiserror = "2.0.27"
 aes-gcm = "0.11.1"
 # ADR-125: credentials users bring are sealed with the shared mbr-seal and
 # held as SecretString (redacted Debug, zeroed on drop).
-mbr-seal = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.3.0" }
+mbr-seal = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.6" }
 secrecy = "0.10.3"
 totp-rs = { version = "6.0.0", features = ["otpauth"] }
-data-encoding = "2.11.1"
+data-encoding = "2.12.0"
 zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 tempfile = "3.27.0"
 aws-sdk-s3 = "1.167.0"
@@ -178,11 +178,11 @@ webp = "0.3.1"
 # `storage::svg`. No text, system fonts or embedded raster images: an upload
 # must not reach the host's font directory or its disk.
 resvg = { version = "0.51.0", default-features = false }
-comrak = "1.4.0"
+comrak = "1.5.0"
 # Spec 117: unified diffs of lore Markdown for assistants (a dry run, a
 # revision compared). Already in the tree through `mbr-mcp-testkit`.
 similar = "3.3.0"
-ammonia = "4.2.7"
+ammonia = "4.2.8"
 slug = "0.1.6"
 regex = "1.13.2"
 # Spec 044 B7: a stored hero spec is checked against HERO_SPEC_SCHEMA, the
@@ -218,8 +218,8 @@ rmcp = { version = ">=3.12.1, <4", default-features = false, features = [
   "macros",
   "transport-streamable-http-server",
 ] }
-mbr-mcp-core = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0", default-features = false }
-mbr-mcp-http = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0" }
+mbr-mcp-core = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.6", default-features = false }
+mbr-mcp-http = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.6" }
 # Spec 112: the worker protocol's types, shared with the local AI suite. No
 # adapter: the server never calls a generator.
 thunderforge-imagegen = { path = "../thunderforge-imagegen", default-features = false }
@@ -254,11 +254,11 @@ version = "0.7.20"
 
 [dev-dependencies.mbr-mcp-testkit]
 git = "https://github.com/mbround18/mbround18-shared"
-tag = "v0.2.0"
+tag = "v0.6.6"
 
 [dev-dependencies.mbr-testkit-http]
 git = "https://github.com/mbround18/mbround18-shared"
-tag = "v0.2.0"
+tag = "v0.6.6"
 
 # The bundled packs, for this crate's tests only.
 #
@@ -297,5 +297,5 @@ features = ["testing"]
 
 # Paused time, so the background loop's test is deterministic.
 [dev-dependencies.tokio]
-version = "1.55.0"
+version = "1.55.1"
 features = ["full", "test-util"]
