@@ -154,7 +154,8 @@ import another and the homepage must not pull in the game server.
 **Slice**: `scripts/e2e/slices.json` gains `homepage-server`, with a
 `standalone` command, no integration half, and paths for
 `apps/landing-server/**`, `crates/thunderforge-site/**` and the check scripts.
-`crates/thunderforge-site/**` is also added to `telemetry`. The root
+`crates/thunderforge-site/**` is added to `telemetry` with phase 1, as the
+crate lands, so that slice proves the move. The root
 `package.json` scripts come from `node scripts/check-e2e-slices.mjs --fix`.
 
 ## Phases
@@ -162,11 +163,12 @@ import another and the homepage must not pull in the game server.
 Each phase can be merged alone and leaves `main` shippable.
 
 1. **Shared crate.** Create `thunderforge-site` and move the game server onto
-   it. Its behaviour changes only by the two demo differences listed
+   it. Its behaviour changes only where the kept rule differs from its own, listed
    in [research R3](./research.md#r3-where-the-two-demo-servers-differ-fr-019).
 2. **The app.** Serving, GitHub window, token renewal, log, metrics and
    limits, with their tests. CI gains a `cargo test` step for the two crates:
-   it runs no Rust tests today, only clippy.
+   it runs no Rust tests today, only clippy. An app that only answers its
+   health check comes with phase 1, so the build and CI wiring land once.
 3. **Image and checks.** Add the image stage. Generalise the serving checks,
    run them on both images, and compare speed, memory and size.
 4. **Monitoring for both.** Dashboard, alerts, pod monitor and
@@ -184,7 +186,7 @@ Each phase can be merged alone and leaves `main` shippable.
 | A leaked token can write to the repository | Fixed outgoing requests, no redirects followed, redacted types, a test that searches every output for the token |
 | The switch silences an alert | Both images are supported first; both alerts are rehearsed |
 | Moving code changes the game server | Its existing tests run unchanged before and after the move |
-| Compressing the engine for browsers without brotli costs processor time | Same as today; measured in phase 3 |
+| Compressing the engine for browsers without brotli costs processor time | Same as today; measured in T034 |
 
 ## Complexity Tracking
 

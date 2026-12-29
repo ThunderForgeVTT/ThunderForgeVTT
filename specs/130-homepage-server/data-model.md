@@ -18,7 +18,6 @@ constructed, so it cannot reach GitHub.
 | Field | Meaning |
 |---|---|
 | `body` | JSON from GitHub, at most 2 MiB |
-| `content_type` | as GitHub sent it |
 | `fetched_at` | when the good answer arrived |
 
 Each key also has `retry_after` (no request before this time) and

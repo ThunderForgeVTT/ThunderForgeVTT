@@ -2,7 +2,7 @@
 
 What nginx does today was read from `apps/landing/nginx.conf.template`,
 `apps/landing/github-auth.sh` and the two check scripts. Items marked
-**measure** are settled by a check in phase 3, not by this document.
+**measure** are settled by a check (T034), not by this document.
 
 ## R1. Server and layout
 
@@ -38,13 +38,16 @@ keeps the crate free of it.
 | Caching of the demo's page | says nothing | `no-cache` | `no-cache`, on both |
 | Precompressed `.br` for `/demo/assets` | yes | no | yes, on both |
 | `nosniff` and `Referrer-Policy` on demo answers | sent | not set by the demo routes | sent, on both |
+| A hashed file's 304 answer ("you have it already") | kept for a year | says nothing | kept for a year, on both |
+| `/demo` without the slash | 301 to `/demo/` | the demo's page | each keeps its own; the homepage adds its redirect itself |
 | Instance id in the served config | absent | present | each keeps its own: the homepage has no instance |
 | `environment` in the served config | `production` | `self-hosted` by default | each keeps its own default |
 | Sample rate that is not a number | broken JSON | falls back to 1.0 | falls back to 1.0 |
 | Admin switch and feature flag | none | both | game server only |
 
-The second and third rows change what a game server sends for its demo. They
-are improvements, and each gets a test.
+The second, third and fourth rows change what a game server sends. They are
+improvements, and each gets a test. The fourth also reaches the web client's
+bundle, which follows the same caching rule.
 
 ## R4. Other accepted differences from nginx
 

@@ -21,6 +21,7 @@ deployment sets none of them.
 | `LANDING_LISTEN` | `0.0.0.0:8080` | public address |
 | `LANDING_METRICS_LISTEN` | `0.0.0.0:9113` | private address for metrics |
 | `LANDING_GITHUB_API` | `https://api.github.com` | for tests: `https`, or `http` on loopback |
+| `THUNDERFORGE_BROWSER_TELEMETRY_ENVIRONMENT` | `production` | the environment browsers report; the game server already reads this name, with its own default `self-hosted` |
 | `RUST_LOG` | `info` | the server's own messages |
 
 An empty value counts as unset.
@@ -29,7 +30,8 @@ An empty value counts as unset.
 
 | Problem | What happens |
 |---|---|
-| telemetry endpoint cannot be read | starts; warns; tier Anonymous; no outside origin allowed |
+| telemetry endpoint is not a URL | starts; warns; tier Anonymous; no outside origin allowed |
+| telemetry endpoint is a URL browsers cannot send to (`ftp://…`) | starts; warns; the tier the shared rule gives; no outside origin allowed |
 | sample rate is not a number, or is out of range | starts; warns; 1.0, or the nearest limit |
 | App key is not valid | starts; logs that, without the key; retries |
 | only one of the two App settings | starts; warns; uses `GITHUB_TOKEN` or nothing |
