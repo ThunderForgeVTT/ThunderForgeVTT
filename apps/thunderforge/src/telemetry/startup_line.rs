@@ -34,7 +34,7 @@ pub fn startup_line(status: &TelemetryStatus) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use thunderforge_server::telemetry::BrowserTelemetry;
+    use thunderforge_site::served_config::BrowserTelemetry;
     use thunderforge_telemetry_policy::{PROJECT_TELEMETRY_ENDPOINT, Tier};
 
     const MINE: &str = "https://otel.example.org";

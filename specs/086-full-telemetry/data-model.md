@@ -62,7 +62,7 @@ unchanged. An operator who deletes the row gets a new id on the next start.
 (FR-006). It is shown as `anonymous` or `full` in Appendix A's text, and
 `anonymous` or `operator` in the served config and in resource attributes.
 
-### `BrowserTelemetry` (`crates/thunderforge-server/src/telemetry/served_config.rs`)
+### `BrowserTelemetry` (`crates/thunderforge-site/src/served_config.rs`)
 
 `BrowserTelemetry` is built by the app and handed to `AppState`, so that the
 server crate never decides a tier (R3).

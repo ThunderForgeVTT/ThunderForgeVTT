@@ -4,7 +4,8 @@
 //! (`apps/thunderforge/src/telemetry`) decides the tier with
 //! `thunderforge_telemetry_policy::tier_for`, builds the values below, and
 //! hands them to `AppState`. What lives here is what a request reads: the
-//! instance id, the served browser config and the admin status.
+//! instance id and the admin status. The served browser config is in
+//! `thunderforge_site`, shared with the homepage server (spec 130).
 
 pub mod event_names;
 pub mod first_session;
@@ -14,7 +15,6 @@ pub mod instance_id;
 pub mod instruments;
 pub mod pool_events;
 pub mod redact;
-pub mod served_config;
 pub mod status;
 
 /// The target of every span this crate opens for OpenTelemetry. The app's
@@ -43,7 +43,6 @@ pub const SPAN_FIELDS: &[&str] = &[
 ];
 
 pub use instance_id::INSTANCE_ID_KEY;
-pub use served_config::BrowserTelemetry;
 pub use status::TelemetryStatus;
 /// Re-exported, never redefined: `tier_for` is the only decision (FR-006).
 pub use thunderforge_telemetry_policy::{PROJECT_TELEMETRY_ENDPOINT, Tier};

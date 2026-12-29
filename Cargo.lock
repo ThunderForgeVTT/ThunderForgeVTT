@@ -9362,6 +9362,7 @@ dependencies = [
  "thunderforge-pg-sockets",
  "thunderforge-presence",
  "thunderforge-server",
+ "thunderforge-site",
  "thunderforge-system-blades-in-the-dark",
  "thunderforge-system-cypher-system",
  "thunderforge-system-dnd5e",
@@ -9623,6 +9624,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "thunderforge-landing-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "thunderforge-local-ai"
 version = "0.1.0"
 dependencies = [
@@ -9834,6 +9846,7 @@ dependencies = [
  "thunderforge-repo-host",
  "thunderforge-rules",
  "thunderforge-sheet-import",
+ "thunderforge-site",
  "thunderforge-system-blades-in-the-dark",
  "thunderforge-system-cypher-system",
  "thunderforge-system-dnd5e",
@@ -9868,6 +9881,20 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "thunderforge-pdf",
+]
+
+[[package]]
+name = "thunderforge-site"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde_json",
+ "tempfile",
+ "thunderforge-telemetry-policy",
+ "tokio",
+ "tower",
+ "tower-http 0.7.1",
+ "url",
 ]
 
 [[package]]

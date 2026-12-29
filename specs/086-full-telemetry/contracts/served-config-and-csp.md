@@ -3,7 +3,7 @@
 The runtime switch for browsers. There are three producers, and all of them
 agree on the content:
 
-- the server, through `crates/thunderforge-server/src/telemetry/served_config.rs`;
+- the server, through `crates/thunderforge-site/src/served_config.rs`;
 - the landing's nginx, through `apps/landing/nginx.conf.template`;
 - the dev and preview servers, through `packages/telemetry/src/vite.ts`.
 
@@ -96,7 +96,7 @@ There is one builder on each side, and each uses the same config as the file:
 
 Where it is sent:
 
-- **Server.** `static_files::demo_router` adds the header to every response
+- **Server.** `thunderforge_site::demo::router` adds the header to every response
   under `/demo` and `/demo/assets`, through a `SetResponseHeaderLayer` built
   once at start.
 - **Landing nginx.** `location /demo/` and `location = /demo` send it.

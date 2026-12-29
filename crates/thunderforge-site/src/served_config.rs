@@ -1,5 +1,6 @@
 //! The served browser config and the demo's `connect-src`
 //! (contracts/served-config-and-csp.md). Both are pure, so a table tests them.
+//! The shapes are in `specs/086-full-telemetry/contracts/`.
 
 use axum::Router;
 use axum::http::header;
@@ -7,7 +8,8 @@ use axum::routing::get;
 use serde_json::{Value, json};
 use thunderforge_telemetry_policy::{PROJECT_TELEMETRY_ENDPOINT, Tier};
 
-/// What browsers are told. Built by the app, so this crate never decides a tier.
+/// What browsers are told. Read from the environment by
+/// [`crate::browser_telemetry::read`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct BrowserTelemetry {
     pub enabled: bool,
@@ -15,7 +17,8 @@ pub struct BrowserTelemetry {
     pub sample_rate: f64,
     pub environment: String,
     pub tier: Tier,
-    pub instance_id: String,
+    /// The game server's instance. The homepage has none, and says nothing.
+    pub instance_id: Option<String>,
 }
 
 impl BrowserTelemetry {
@@ -27,7 +30,7 @@ impl BrowserTelemetry {
             sample_rate: 1.0,
             environment: "self-hosted".to_string(),
             tier: Tier::Anonymous,
-            instance_id: String::new(),
+            instance_id: None,
         }
     }
 
@@ -44,14 +47,17 @@ impl BrowserTelemetry {
         if !self.enabled {
             return json!({ "enabled": false });
         }
-        json!({
+        let mut served = json!({
             "enabled": true,
             "endpoint": self.endpoint,
             "sampleRate": self.clamped_rate(),
             "environment": self.environment,
             "tier": self.tier.as_str(),
-            "instanceId": self.instance_id,
-        })
+        });
+        if let Some(id) = &self.instance_id {
+            served["instanceId"] = json!(id);
+        }
+        served
     }
 
     /// The `Content-Security-Policy` value for the demo.
@@ -65,20 +71,20 @@ impl BrowserTelemetry {
 
 /// `/telemetry.json` and `/demo/telemetry.json`: `200`, JSON, never cached.
 /// The body is built once, at start (ADR-114), and chosen per request: while
-/// the admin switch's gate is closed it is off (spec 115, ADR-124), so the
-/// browser's next page loads no telemetry code.
-pub fn router<S>(telemetry: &BrowserTelemetry) -> Router<S>
+/// `is_open` says no, it is off, so the browser's next page loads no telemetry
+/// code. The game server passes its admin switch (spec 115, ADR-124); a server
+/// without one passes `|| true`.
+pub fn router<S>(
+    telemetry: &BrowserTelemetry,
+    is_open: impl Fn() -> bool + Clone + Send + Sync + 'static,
+) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
     let on = telemetry.served_json().to_string();
     let off = json!({ "enabled": false }).to_string();
     let serve = move || {
-        let body = if super::gate::is_open() {
-            on.clone()
-        } else {
-            off.clone()
-        };
+        let body = if is_open() { on.clone() } else { off.clone() };
         async move {
             (
                 [
@@ -95,7 +101,7 @@ where
 }
 
 /// `scheme://authority` of an http(s) URL, or nothing.
-fn origin_of(endpoint: &str) -> Option<String> {
+pub(crate) fn origin_of(endpoint: &str) -> Option<String> {
     let url = url::Url::parse(endpoint.trim()).ok()?;
     if url.scheme() != "https" && url.scheme() != "http" {
         return None;
@@ -115,7 +121,7 @@ mod tests {
             sample_rate: 1.0,
             environment: "self-hosted".to_string(),
             tier,
-            instance_id: "4f6c1c2e-8a53-4d8e-9a3b-0e2b9e7c6d11".to_string(),
+            instance_id: Some("4f6c1c2e-8a53-4d8e-9a3b-0e2b9e7c6d11".to_string()),
         }
     }
 
@@ -146,6 +152,50 @@ mod tests {
         );
         let op = on("https://otel.example.org", Tier::Operator);
         assert_eq!(op.served_json()["tier"], "operator");
+    }
+
+    #[test]
+    fn a_server_without_an_instance_leaves_the_id_out() {
+        let mut b = on(PROJECT_TELEMETRY_ENDPOINT, Tier::Anonymous);
+        b.instance_id = None;
+        assert_eq!(
+            b.served_json(),
+            json!({
+                "enabled": true,
+                "endpoint": "https://telemetry.thunderforge.dev",
+                "sampleRate": 1.0,
+                "environment": "self-hosted",
+                "tier": "anonymous",
+            })
+        );
+    }
+
+    /// The switch is asked on every request, not once at start.
+    #[tokio::test]
+    async fn a_closed_switch_serves_off() {
+        use axum::body::{Body, to_bytes};
+        use axum::http::Request;
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tower::ServiceExt as _;
+
+        let open = Arc::new(AtomicBool::new(true));
+        let asked = open.clone();
+        let config = on(PROJECT_TELEMETRY_ENDPOINT, Tier::Anonymous);
+        let app: Router = router(&config, move || asked.load(Ordering::Relaxed));
+        for (switch, body) in [
+            (true, config.served_json().to_string()),
+            (false, r#"{"enabled":false}"#.to_string()),
+        ] {
+            open.store(switch, Ordering::Relaxed);
+            for path in ["/telemetry.json", "/demo/telemetry.json"] {
+                let request = Request::get(path).body(Body::empty()).unwrap();
+                let response = app.clone().oneshot(request).await.unwrap();
+                assert_eq!(response.headers()["cache-control"], "no-store", "{path}");
+                let served = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                assert_eq!(served, body.as_bytes(), "{path} {switch}");
+            }
+        }
     }
 
     #[test]

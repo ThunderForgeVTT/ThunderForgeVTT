@@ -175,7 +175,8 @@ impl AdminQuery {
 #[cfg(test)]
 mod telemetry_status_tests {
     use super::*;
-    use crate::telemetry::{BrowserTelemetry, TelemetryStatus, Tier};
+    use crate::telemetry::{TelemetryStatus, Tier};
+    use thunderforge_site::served_config::BrowserTelemetry;
 
     #[test]
     fn off_is_off_on_both_rows_with_no_destination() {

@@ -6,10 +6,11 @@
 #
 # What it runs is what needs no cluster and no database: every check in
 # `scripts/verify.mjs` (the pre-push hook's twenty-one), `make lint` (clippy
-# with -D warnings for the host and for wasm32), the web typecheck and the web
-# unit tests. Not here, and why:
+# with -D warnings for the host and for wasm32), the web typecheck, the web
+# unit tests, and `cargo test` for the homepage server and the crate it shares
+# with the game server (spec 130). Not here, and why:
 #
-# - `cargo test`: the server crate's tests need Postgres and RustFS, and
+# - every other `cargo test`: the server crate's tests need Postgres and RustFS, and
 #   `paws run` has no service containers. They stay `make test-rust`.
 # - e2e: proved per change with `pnpm e2e:<slice>`, locally. The exception is
 #   the layout suite's quick tier (spec 104 FR-017a): it needs no stack, so
@@ -77,6 +78,7 @@ steps=(
   'node scripts/verify.mjs'
   'make lint'
   'make check-sqlx'
+  'cargo test -p thunderforge-site -p thunderforge-landing-server'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
   "${layout_steps[@]}"
