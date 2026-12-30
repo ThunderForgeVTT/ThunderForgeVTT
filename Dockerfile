@@ -27,19 +27,18 @@
 # # Build time
 #
 # A cold build is long — tens of minutes on a laptop — because the workspace's
-# release profile is `lto = true, codegen-units = 1` and `wasm-opt` is
-# single-threaded over a ~25MB module. Neither scales with cores. cargo-chef
-# compiles every dependency before any source arrives (the `cook` stage), and
-# everything cargo writes lives in one BuildKit cache mount that outlives the
-# build, so a rebuild after a source change compiles only the workspace crates
-# that edit touched. The homepage image (`--target landing`) never builds the
-# server: its stages fork off before it. BUILD_PROFILE=dev (what `make push`
-# uses) skips LTO and wasm-opt altogether.
+# release profile is `lto = true, codegen-units = 1`, which does not scale
+# with cores. cargo-chef compiles every dependency before any source arrives
+# (the `cook` stage), and everything cargo writes lives in one BuildKit cache
+# mount that outlives the build, so a rebuild after a source change compiles
+# only the workspace crates that edit touched. The homepage image (`--target
+# landing`) never builds the server: its stages fork off before it.
+# BUILD_PROFILE=dev (what `make push` uses) skips LTO and wasm-opt altogether.
 
 ARG RUST_VERSION=1.100
 ARG NODE_VERSION=26
 ARG PNPM_VERSION=10.33.2
-ARG WASM_PACK_VERSION=0.15.0
+ARG WASM_PACK_VERSION=0.15.2
 ARG CARGO_CHEF_VERSION=0.1.78
 # `release` for anything a visitor downloads; `dev` for the dev cluster, where
 # the wait matters more than the size: an unoptimised engine (no wasm-opt) and
@@ -231,9 +230,8 @@ COPY apps/telemetry-gateway apps/telemetry-gateway
 # `dist/engine`, `dist/pdf`, `dist/dice`, `dist/combat` and `dist/sheet-*`:
 # pnpm workspace packages that wasm-pack writes, which `apps/web`, `apps/demo`
 # and `apps/landing` depend on, so they exist before any `pnpm install`.
-# `wasm-opt` over the release engine is minutes on its own (it already uses
-# every core; whole-module passes are the serial part), which is why this is a
-# stage of its own that only a Rust edit re-runs.
+# The release engine is minutes to compile, which is why this is a stage of its
+# own that only a Rust edit re-runs.
 #
 # And why the outputs are kept between builds: every package in `dist/` carries
 # a `pkg.sum` over its sources, both manifests, the lockfile, the profile and
