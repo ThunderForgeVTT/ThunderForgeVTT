@@ -705,6 +705,19 @@
       "standalone": "pnpm -F @thunderforge/hero-builder-app test:e2e"
     },
     {
+      "name": "homepage-server",
+      "summary": "thunderforge.dev on our own server: its image served and its window onto GitHub checked over HTTP, with a stand-in GitHub (specs/130-homepage-server); it needs no game server, so it has no integration half",
+      "own": [],
+      "neighbours": [],
+      "paths": [
+        "apps/landing-server/**",
+        "crates/thunderforge-site/**",
+        "apps/landing/scripts/check-serving.mjs",
+        "scripts/check-homepage-window.mjs"
+      ],
+      "standalone": "pnpm -F @thunderforge/landing check:homepage-server"
+    },
+    {
       "name": "image-generation",
       "summary": "Image generation on a person's own local AI suite: connecting it from the profile, generating, following, cancelling and using a picture, and the admin record (specs/112-image-generation). Needs the server and a debug build of the worker (`cargo build -p thunderforge-local-ai`), which paints test pictures instead of calling ComfyUI.",
       "own": ["image-generation-"],
