@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.subject, s.current_version_id, v.words\n           FROM actor_reference_sheets s\n           JOIN picture_reference_versions v ON v.id = s.current_version_id\n           WHERE s.actor_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "current_version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "current_version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "words",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_versions",
+            "name": "words"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "eacb40574d62b129719a01f4eb53bc1b0699b578d5e7f09c9eb0a2266c408014"
+}

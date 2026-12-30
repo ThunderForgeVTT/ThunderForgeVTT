@@ -16,6 +16,7 @@ fn request(kind: TargetKind, id: Uuid, role: Option<&str>, prompt: &str) -> Requ
         negative_prompt: Some("blurry".to_owned()),
         shape: None,
         seed: Some(11),
+        drawing: Default::default(),
     }
 }
 
@@ -86,7 +87,7 @@ fn a_token_is_used_and_a_discarded_picture_changes_nothing() {
             request(TargetKind::Actor, t.actor, Some("token"), "a round token"),
         )
         .await;
-        let used = accept::accept(&t.state, t.gm, false, None, token.id)
+        let used = accept::accept(&t.state, t.gm, false, None, token.id, false)
             .await
             .unwrap();
         assert_eq!(
@@ -116,7 +117,7 @@ fn a_token_is_used_and_a_discarded_picture_changes_nothing() {
             .await
             .unwrap();
         assert!(images.iter().all(|i| i.role != "portrait"));
-        let e = accept::accept(&t.state, t.gm, false, None, portrait.id)
+        let e = accept::accept(&t.state, t.gm, false, None, portrait.id, false)
             .await
             .unwrap_err();
         assert_eq!(code(&e), "JOB_NOT_FINISHED");
@@ -149,7 +150,7 @@ fn with_the_flag_off_a_picture_already_made_is_still_used_listed_and_its_key_rev
     let (gm, one, two, key_id, world) = made.lock().unwrap().take().unwrap();
     with(&[(FLAG, Some("false"))], || async {
         let state = test_app_state();
-        accept::accept(&state, gm, false, None, one)
+        accept::accept(&state, gm, false, None, one, false)
             .await
             .expect("a picture made before the switch is still used");
         accept::discard(&state, gm, two)
@@ -191,7 +192,7 @@ fn lore_world_and_scene_pictures_land_where_they_were_asked_for() {
             request(TargetKind::LoreEntry, entry, Some("cover"), "a temple"),
         )
         .await;
-        let used = accept::accept(&t.state, t.gm, false, None, cover.id)
+        let used = accept::accept(&t.state, t.gm, false, None, cover.id, false)
             .await
             .unwrap();
         assert!(used.attached);
@@ -212,7 +213,7 @@ fn lore_world_and_scene_pictures_land_where_they_were_asked_for() {
             request(TargetKind::LoreEntry, entry, None, "a statue"),
         )
         .await;
-        let used = accept::accept(&t.state, t.gm, false, None, loose.id)
+        let used = accept::accept(&t.state, t.gm, false, None, loose.id, false)
             .await
             .unwrap();
         assert_eq!((used.asset_kind, used.attached), ("lore_image", false));
@@ -226,7 +227,7 @@ fn lore_world_and_scene_pictures_land_where_they_were_asked_for() {
         )
         .await;
         assert_eq!((header.width, header.height), (1344, 768), "wide");
-        let used = accept::accept(&t.state, t.gm, false, None, header.id)
+        let used = accept::accept(&t.state, t.gm, false, None, header.id, false)
             .await
             .unwrap();
         assert_eq!((used.asset_kind, used.attached), ("world_image", true));
@@ -240,7 +241,7 @@ fn lore_world_and_scene_pictures_land_where_they_were_asked_for() {
             request(TargetKind::Scene, scene, Some("background"), "a crypt"),
         )
         .await;
-        let used = accept::accept(&t.state, t.gm, false, None, background.id)
+        let used = accept::accept(&t.state, t.gm, false, None, background.id, false)
             .await
             .unwrap();
         assert_eq!((used.asset_kind, used.attached), ("canvas_image", true));
@@ -264,7 +265,7 @@ fn lore_world_and_scene_pictures_land_where_they_were_asked_for() {
             request(TargetKind::Scene, scene, None, "a lantern"),
         )
         .await;
-        let used = accept::accept(&t.state, player, false, None, art.id)
+        let used = accept::accept(&t.state, player, false, None, art.id, false)
             .await
             .unwrap();
         assert_eq!((used.asset_kind, used.attached), ("canvas_image", false));
@@ -301,7 +302,7 @@ fn the_scene_in_play_keeps_its_background_and_a_paused_world_refuses() {
         .execute(&t.state.pg)
         .await
         .unwrap();
-        let e = accept::accept(&t.state, t.gm, false, None, background.id)
+        let e = accept::accept(&t.state, t.gm, false, None, background.id, false)
             .await
             .unwrap_err();
         assert_eq!(code(&e), "SCENE_IN_PLAY");
@@ -329,7 +330,7 @@ fn the_scene_in_play_keeps_its_background_and_a_paused_world_refuses() {
             .is_err()
         );
         assert!(
-            accept::accept(&t.state, t.gm, false, None, token.id)
+            accept::accept(&t.state, t.gm, false, None, token.id, false)
                 .await
                 .is_err()
         );
@@ -353,7 +354,7 @@ fn the_record_is_the_editors_the_mark_is_everyones_and_an_upload_has_neither() {
             request(TargetKind::Actor, t.actor, Some("portrait"), "a knight"),
         )
         .await;
-        accept::accept(&t.state, t.gm, false, None, job.id)
+        accept::accept(&t.state, t.gm, false, None, job.id, false)
             .await
             .unwrap();
         // And one uploaded the ordinary way, for the token.
@@ -422,7 +423,7 @@ fn a_copy_keeps_the_record_and_the_record_outlives_the_account() {
             request(TargetKind::Scene, scene, None, "a lantern"),
         )
         .await;
-        let used = accept::accept(&t.state, player, false, None, job.id)
+        let used = accept::accept(&t.state, player, false, None, job.id, false)
             .await
             .unwrap();
 
@@ -636,8 +637,8 @@ fn two_presses_of_use_this_store_the_picture_once() {
         )
         .await;
         let (one, two) = tokio::join!(
-            accept::accept(&t.state, t.gm, false, None, job.id),
-            accept::accept(&t.state, t.gm, false, None, job.id),
+            accept::accept(&t.state, t.gm, false, None, job.id, false),
+            accept::accept(&t.state, t.gm, false, None, job.id, false),
         );
         assert_eq!(
             usize::from(one.is_ok()) + usize::from(two.is_ok()),
@@ -676,7 +677,7 @@ fn two_servers_using_the_same_picture_store_it_once() {
                         .build()
                         .expect("a runtime");
                     start.wait();
-                    runtime.block_on(accept::accept(&server, gm, false, None, job.id))
+                    runtime.block_on(accept::accept(&server, gm, false, None, job.id, false))
                 })
             };
             let (one, two) = (press(), press());

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_place_views\n         SET current_version_id = $2, words = COALESCE($3, words), updated_by = $4,\n             updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "23225f250ca2dd3c352ad2742bc5ba5588f1afc2c5443b3b40ec224192122f29"
+}

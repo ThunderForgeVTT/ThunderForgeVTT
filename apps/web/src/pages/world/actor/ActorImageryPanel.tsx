@@ -12,6 +12,12 @@ import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { imageForRole } from "@/pages/world/actor/actorImagery";
 import { GenerateImageButton } from "@/components/images/GenerateImageButton";
 import { ImageProvenanceMark } from "@/components/images/ImageProvenanceMark";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
+import {
+  FEATURE_IMAGE_GENERATION,
+  FEATURE_PICTURE_REFERENCES,
+} from "@/api/featureFlags";
+import { ReferenceSheetPanel } from "@/pages/world/actor/ReferenceSheetPanel";
 import { useImageProvenance } from "@/hooks/useImageProvenance";
 import { LazyHeroBuilderDialog } from "@/pages/world/actor/heroBuilderLazy";
 
@@ -86,6 +92,9 @@ export function ActorImageryPanel({
   actorLabel,
 }: ActorImageryPanelProps) {
   const ofActor = actorLabel ? ` for ${actorLabel}` : " for this actor";
+  // Spec 129: sheets need both switches, as the server's answer does.
+  const imagesOn = useFeatureFlag(FEATURE_IMAGE_GENERATION);
+  const referencesOn = useFeatureFlag(FEATURE_PICTURE_REFERENCES) && imagesOn;
   const [images, setImages] = useState<ActorImageRecord[]>([]);
   const [busyRole, setBusyRole] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
@@ -306,6 +315,15 @@ export function ActorImageryPanel({
         >
           Build look
         </Button>
+      ) : null}
+
+      {canEdit && referencesOn ? (
+        <ReferenceSheetPanel
+          worldId={worldId}
+          actorId={actorId}
+          ofActor={ofActor}
+          portrait={imageForRole(images, ACTOR_IMAGE_PORTRAIT)?.assetId ?? null}
+        />
       ) : null}
 
       {building ? (

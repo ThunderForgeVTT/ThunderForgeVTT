@@ -14,7 +14,9 @@
 // privilege leak that motivated consolidating them.
 //
 // Re-exported here so existing import paths keep working.
-pub use crate::auth::permissioned_entities::{effective_lore_permission, require_lore_permission};
+pub use crate::auth::permissioned_entities::{
+    effective_lore_permission, effective_lore_permission_on, require_lore_permission,
+};
 
 #[cfg(test)]
 mod tests {

@@ -74,6 +74,7 @@ async fn pictured() -> Pictured {
             negative_prompt: None,
             shape: None,
             seed: None,
+            drawing: Default::default(),
         },
     )
     .await
@@ -82,7 +83,7 @@ async fn pictured() -> Pictured {
     let url = body["job"]["upload"]["url"].as_str().unwrap().to_owned();
     let (status, _) = put_picture(&t.state, &url, "image/png", tiny_png_bytes()).await;
     assert_eq!(status, StatusCode::CREATED);
-    accept::accept(&t.state, t.gm, false, None, job.id)
+    accept::accept(&t.state, t.gm, false, None, job.id, false)
         .await
         .unwrap();
     let mut conn = crate::db::acquire(&t.state.pg).await.unwrap();

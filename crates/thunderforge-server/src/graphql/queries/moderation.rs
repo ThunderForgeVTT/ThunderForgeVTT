@@ -157,6 +157,23 @@ impl ModerationQuery {
         moderation_case_impl(state, case_id).await
     }
 
+    /// The pictures painted from the reference picture a case is about, or
+    /// from copies of it (spec 129). Empty for any other case.
+    async fn moderation_case_pictures(
+        &self,
+        ctx: &Context<'_>,
+        case_id: Uuid,
+    ) -> GraphQLResult<Vec<crate::picture_references::takedown::PictureMadeFromReference>> {
+        let state = app_state(ctx)?;
+        admin_user(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| Error::new("Failed to get DB connection"))?;
+        crate::picture_references::takedown::made_from(&mut conn, case_id)
+            .await
+            .map_err(|_| Error::new("Failed to load the pictures made from it"))
+    }
+
     async fn moderation_history_for_account(
         &self,
         ctx: &Context<'_>,

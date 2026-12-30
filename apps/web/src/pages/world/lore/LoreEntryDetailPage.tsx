@@ -24,6 +24,8 @@ import { LazyLoreMarkdownEditor } from "@/pages/world/lore/LazyLoreMarkdownEdito
 import { LoreMarkdownRenderer } from "@/pages/world/lore/LoreMarkdownRenderer";
 import { LoreCover } from "@/pages/world/lore/LoreCover";
 import { LoreImageryEditor } from "@/pages/world/lore/LoreImageryEditor";
+import { PLACE_KIND } from "@/api/pictureReferences";
+import { PlaceViewsEditor } from "@/pages/world/lore/PlaceViewsEditor";
 import { LoreOrganisationPanel } from "@/pages/world/lore/LoreOrganisationPanel";
 import { LoreOwnershipBlock } from "@/pages/world/lore/LoreOwnershipBlock";
 import { LoreInfobox, LoreInfoboxEditor } from "@/pages/world/lore/LoreInfobox";
@@ -498,6 +500,10 @@ export default function LoreEntryDetailPage({
             entry={entry}
             onEntryChanged={(updated) => setEntry({ ...entry, ...updated })}
           />
+        ) : null}
+
+        {canEdit && mode === "edit" && entry.kind === PLACE_KIND ? (
+          <PlaceViewsEditor worldId={worldId} entryId={entry.id} />
         ) : null}
 
         {/* Spec 031 (T072, FR-038): where this entry files, what it is

@@ -96,6 +96,11 @@ pub(crate) const ADMIN_ONLY: &[(&str, &str)] = &[
         "legalDocumentVersion",
         r#"{ legalDocumentVersion(versionId: "sharing-terms@0000000000000000") { __typename } }"#,
     ),
+    // Spec 129 FR-032: pictures from any world, painted from one under notice.
+    (
+        "moderationCasePictures",
+        r#"{ moderationCasePictures(caseId: "00000000-0000-0000-0000-000000000001") { __typename } }"#,
+    ),
     // Spec 039 US5: anybody's strikes. A person's own standing is theirs
     // (`myStanding`); anyone else's is the notice handler's.
     (

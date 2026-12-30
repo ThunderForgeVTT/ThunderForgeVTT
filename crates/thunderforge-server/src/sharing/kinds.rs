@@ -49,6 +49,16 @@ pub trait ShareableKind: Send + Sync {
         connection_id: Uuid,
     ) -> Result<(bool, Option<String>), sqlx::Error>;
 
+    /// What it last said it does with reference pictures (spec 129); NULL for
+    /// a kind that has no such thing.
+    async fn references(
+        &self,
+        _conn: &mut PgConnection,
+        _connection_id: Uuid,
+    ) -> Result<Option<String>, sqlx::Error> {
+        Ok(None)
+    }
+
     /// Whether a share of it may wait for the sharer's approval.
     fn approval_possible(&self) -> bool {
         true

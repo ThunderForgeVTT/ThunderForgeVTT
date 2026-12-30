@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT j.id, j.world_id, j.target_kind, j.target_id,\n                  j.asset_kind AS \"asset_kind!\", j.asset_id AS \"asset_id!\", j.created_at\n           FROM content_moderation_actions a\n           JOIN image_generation_references r ON r.version_id = a.entity_id\n           JOIN image_generation_jobs j ON j.id = r.job_id\n           WHERE a.entity_type = $2 AND (a.case_id = $1 OR a.parent_case_id = $1)\n             AND j.state = 'accepted' AND j.asset_id IS NOT NULL\n           ORDER BY j.created_at DESC, j.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "target_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "target_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "asset_kind!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "asset_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "asset_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "50660fc2e5b9a7f781f419aafe87240f2a18384b9546af4f9cf4f22defb542c5"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM picture_reference_orphans o\n         WHERE EXISTS (SELECT 1 FROM picture_reference_versions v\n                       WHERE v.object_key = o.object_key AND v.object_deleted_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "8ddf0e882aaa3e4b785a024f499a3da2e7e4904bb16952886fca301d28138f2e"
+}

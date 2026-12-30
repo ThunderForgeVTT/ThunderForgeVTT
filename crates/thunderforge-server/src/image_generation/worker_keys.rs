@@ -26,6 +26,8 @@ pub struct KeyRow {
     pub reported_version: Option<String>,
     /// Spec 116: `honoured` | `ignored`; NULL: not said.
     pub reported_negative_prompt: Option<String>,
+    /// Spec 129: `supported` | `unsupported`; NULL: not said.
+    pub reported_references: Option<String>,
     pub capacity: i16,
     pub last_seen_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
@@ -113,7 +115,7 @@ pub async fn create(
         "INSERT INTO local_ai_keys (id, user_id, name, token_hash, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $2, $2)
          RETURNING id, user_id, name, reported_model_label, reported_version,
-                   reported_negative_prompt, capacity, last_seen_at, revoked_at, created_at",
+                   reported_negative_prompt, reported_references, capacity, last_seen_at, revoked_at, created_at",
         Uuid::now_v7(),
         user_id,
         name,
@@ -130,7 +132,7 @@ pub async fn list(conn: &mut PgConnection, user_id: Uuid) -> Result<Vec<KeyRow>,
     sqlx::query_as!(
         KeyRow,
         "SELECT id, user_id, name, reported_model_label, reported_version,
-                reported_negative_prompt, capacity, last_seen_at, revoked_at, created_at
+                reported_negative_prompt, reported_references, capacity, last_seen_at, revoked_at, created_at
          FROM local_ai_keys WHERE user_id = $1 AND revoked_at IS NULL
          ORDER BY created_at DESC",
         user_id
@@ -144,7 +146,8 @@ pub async fn list(conn: &mut PgConnection, user_id: Uuid) -> Result<Vec<KeyRow>,
 pub async fn list_all(conn: &mut PgConnection) -> Result<Vec<(KeyRow, String)>, sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT k.id, k.user_id, k.name, k.reported_model_label, k.reported_version,
-                k.reported_negative_prompt, k.capacity, k.last_seen_at, k.revoked_at, k.created_at, u.username
+                k.reported_negative_prompt, k.reported_references, k.capacity, k.last_seen_at,
+                k.revoked_at, k.created_at, u.username
          FROM local_ai_keys k JOIN users u ON u.id = k.user_id
          WHERE k.revoked_at IS NULL
          ORDER BY k.last_seen_at DESC NULLS LAST, k.created_at DESC
@@ -163,6 +166,7 @@ pub async fn list_all(conn: &mut PgConnection) -> Result<Vec<(KeyRow, String)>, 
                     reported_model_label: r.reported_model_label,
                     reported_version: r.reported_version,
                     reported_negative_prompt: r.reported_negative_prompt,
+                    reported_references: r.reported_references,
                     capacity: r.capacity,
                     last_seen_at: r.last_seen_at,
                     revoked_at: r.revoked_at,
@@ -328,6 +332,23 @@ pub async fn connected_negative_prompts(
 ) -> Result<Vec<Option<String>>, sqlx::Error> {
     sqlx::query_scalar!(
         "SELECT reported_negative_prompt FROM local_ai_keys
+         WHERE user_id = $1 AND revoked_at IS NULL
+           AND last_seen_at > now() - make_interval(secs => $2)",
+        user_id,
+        CONNECTED_WITHIN.num_seconds() as f64
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// Spec 129: what each of a person's connected keys last said about
+/// reference pictures, for [`super::reference_support::combine`].
+pub async fn connected_references(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+) -> Result<Vec<Option<String>>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT reported_references FROM local_ai_keys
          WHERE user_id = $1 AND revoked_at IS NULL
            AND last_seen_at > now() - make_interval(secs => $2)",
         user_id,

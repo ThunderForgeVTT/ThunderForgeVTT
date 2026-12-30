@@ -2,14 +2,17 @@
 #
 # Fetches the model files the local AI suite runs on (spec 112), verified.
 #
-#   scripts/local-ai-fetch-models.sh flux1-schnell-fp8
+#   scripts/local-ai-fetch-models.sh                     # the default model
+#   scripts/local-ai-fetch-models.sh flux1-schnell-fp8   # another one
 #
 # Reads apps/thunderforge-local-ai/models/<model>.lock: one line per file,
 # `<folder> <file> <bytes> <sha256> <url>`. Prints the model's licence first,
 # downloads each file from its publisher with resume into
 # ${MODELS_DIR:-<repo>/models}/<folder>/<file>, and checks its size and
 # SHA-256. A file that does not match is deleted and reported; run the script
-# again to fetch it again. Exits non-zero unless every file verifies.
+# again to fetch it again. Nothing else is ever deleted: the files of a model
+# you used before stay where they are. Exits non-zero unless every file
+# verifies.
 #
 # Needs bash, curl and sha256sum. The project never redistributes model
 # weights: they come from the publisher, under the publisher's licence, and
@@ -26,6 +29,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
 locks="$repo/apps/thunderforge-local-ai/models"
 models_dir="${MODELS_DIR:-$repo/models}"
+default_model="flux2-klein-4b"
 
 known_models() {
   local lock
@@ -36,7 +40,7 @@ known_models() {
 
 usage() {
   cat <<USAGE
-Usage: $(basename "$0") <model>
+Usage: $(basename "$0") [model]
 
 Downloads and verifies a model for ThunderForge's local AI suite into
 \${MODELS_DIR:-$repo/models}.
@@ -44,21 +48,26 @@ Downloads and verifies a model for ThunderForge's local AI suite into
 Models:
 $(known_models | sed 's/^/  /')
 
-The default is flux1-schnell-fp8 (FLUX.1 [schnell] fp8, about 17 GB).
+The default is $default_model (FLUX.2 [klein] 4B, about 9 GB). It needs no
+account.
 
-FLUX.1 [schnell] is gated on Hugging Face: accept its terms at
+flux1-schnell-fp8 (about 17 GB, for the ComfyUI profile) is gated on Hugging
+Face: accept its terms at
 https://huggingface.co/black-forest-labs/FLUX.1-schnell with your account,
 then either export HF_TOKEN=<a read token> or run \`hf auth login\` once.
 USAGE
 }
 
-if [[ $# -ne 1 || "$1" == "-h" || "$1" == "--help" ]]; then
-  usage
-  [[ $# -eq 1 ]] && exit 0
+if [[ $# -gt 1 ]]; then
+  usage >&2
   exit 2
 fi
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
 
-model="$1"
+model="${1:-$default_model}"
 lock="$locks/$model.lock"
 if [[ ! "$model" =~ ^[a-z0-9._-]+$ || ! -f "$lock" ]]; then
   echo "Unknown model: $model" >&2

@@ -258,3 +258,6 @@ packages/ui/test-results/
 
 # Spec 112: the local AI suite's model weights (scripts/local-ai-fetch-models.sh).
 /models/
+
+# Spec 129: what the local AI worker's likeness command paints.
+/likeness-out/

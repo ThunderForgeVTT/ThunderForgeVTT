@@ -69,6 +69,8 @@ pub struct Recorders {
     pub image_generation_jobs: Counter<u64>,
     pub image_generation_refusals: Counter<u64>,
     pub image_generation_duration: Histogram<f64>,
+    pub image_generation_references: Counter<u64>,
+    pub image_generation_references_per_request: Histogram<f64>,
     pub connection_refusals: Counter<u64>,
     pub discord_requests: Counter<u64>,
     pub discord_posts: Counter<u64>,
@@ -119,6 +121,13 @@ impl Recorders {
             image_generation_jobs: counter("thunderforge.image_generation.jobs"),
             image_generation_refusals: counter("thunderforge.image_generation.refusals"),
             image_generation_duration: histogram("thunderforge.image_generation.duration"),
+            image_generation_references: counter("thunderforge.image_generation.references"),
+            // A count of pictures, not a time: a bucket for each.
+            image_generation_references_per_request: meter
+                .f64_histogram("thunderforge.image_generation.references_per_request")
+                .with_unit(unit("thunderforge.image_generation.references_per_request"))
+                .with_boundaries(crate::image_generation::metrics::REFERENCE_BOUNDARIES.to_vec())
+                .build(),
             connection_refusals: counter("thunderforge.connections.refusals"),
             discord_requests: counter("thunderforge.discord.requests"),
             discord_posts: counter("thunderforge.discord.posts"),
@@ -452,6 +461,8 @@ mod tests {
         r.image_generation_jobs.add(1, &none);
         r.image_generation_refusals.add(1, &none);
         r.image_generation_duration.record(1.0, &none);
+        r.image_generation_references.add(1, &none);
+        r.image_generation_references_per_request.record(1.0, &none);
         r.connection_refusals.add(1, &none);
         r.discord_requests.add(1, &none);
         r.discord_posts.add(1, &none);

@@ -13,6 +13,7 @@ import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type { ModerationCaseRecord } from "@/types/moderation";
 import { CaseAgreement } from "./components/CaseAgreement";
+import { CaseMadePictures } from "./components/CaseMadePictures";
 import { TerminationPanel } from "./components/TerminationPanel";
 
 /**
@@ -166,6 +167,12 @@ export default function ModerationReviewPage() {
                 entityType={openedCase.entityType}
                 entityId={openedCase.entityId}
               />
+              {openedCase.entityType === "PICTURE_REFERENCE" ? (
+                <CaseMadePictures
+                  key={openedCase.caseId}
+                  caseId={openedCase.caseId}
+                />
+              ) : null}
             </div>
           ) : null}
         </Card>

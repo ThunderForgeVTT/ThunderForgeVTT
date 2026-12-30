@@ -20,6 +20,11 @@ pub fn fail_path(job_id: Uuid) -> String {
     format!("{ROUTE_PREFIX}/jobs/{job_id}/fail")
 }
 
+/// `/api/local-ai/jobs/{id}/references/{position}` (spec 129).
+pub fn reference_path(job_id: Uuid, position: u32) -> String {
+    format!("{ROUTE_PREFIX}/jobs/{job_id}/references/{position}")
+}
+
 /// The one capability the server acts on today.
 pub const CAPABILITY_IMAGE_GENERATION: &str = "image_generation";
 /// A claimed job's kind.
@@ -42,8 +47,13 @@ pub const FAIL_CODES: &[&str] = &[
     "bad_output",
     "cancelled",
     "timeout",
+    REFERENCE_UNAVAILABLE,
     "other",
 ];
+
+/// Spec 129: a job's reference picture could not be had, so nothing was
+/// painted.
+pub const REFERENCE_UNAVAILABLE: &str = "reference_unavailable";
 
 /// The longest fail message kept.
 pub const FAIL_MESSAGE_MAX_CHARS: usize = 200;
@@ -80,6 +90,34 @@ impl NegativePromptSupport {
     }
 }
 
+/// Spec 129: whether a generator can paint from reference pictures. Not
+/// saying is `None`, which the server treats as no.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReferenceSupport {
+    Supported,
+    Unsupported,
+}
+
+impl ReferenceSupport {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Supported => "supported",
+            Self::Unsupported => "unsupported",
+        }
+    }
+
+    /// `supported` or `unsupported`, any case, trimmed; anything else is
+    /// `None`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "supported" => Some(Self::Supported),
+            "unsupported" => Some(Self::Unsupported),
+            _ => None,
+        }
+    }
+}
+
 /// A value the server does not recognise reads as "not said", so a newer
 /// worker never fails an older server's hello, nor the reverse.
 fn lenient_support<'de, D>(de: D) -> Result<Option<NegativePromptSupport>, D::Error>
@@ -88,6 +126,15 @@ where
 {
     let raw = serde_json::Value::deserialize(de)?;
     Ok(raw.as_str().and_then(NegativePromptSupport::parse))
+}
+
+/// As [`lenient_support`], for [`ReferenceSupport`].
+fn lenient_references<'de, D>(de: D) -> Result<Option<ReferenceSupport>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(raw.as_str().and_then(ReferenceSupport::parse))
 }
 
 /// `POST /hello`.
@@ -109,6 +156,13 @@ pub struct Hello {
         skip_serializing_if = "Option::is_none"
     )]
     pub negative_prompt: Option<NegativePromptSupport>,
+    /// Spec 129. Absent: the worker predates references, so it has none.
+    #[serde(
+        default,
+        deserialize_with = "lenient_references",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub references: Option<ReferenceSupport>,
 }
 
 fn one() -> u8 {
@@ -143,6 +197,19 @@ pub struct ClaimedJob {
     pub seed: Option<u64>,
     pub deadline: DateTime<Utc>,
     pub upload: UploadTicket,
+    /// Spec 129: the pictures to paint from, in the order the prompt names
+    /// them ("image 1" is the first). Absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<ClaimedReference>,
+}
+
+/// One reference picture of a claimed job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimedReference {
+    /// From 1.
+    pub position: u32,
+    /// [`reference_path`], fetched with the worker's key.
+    pub path: String,
 }
 
 /// Where the picture goes: spec 111's ticket route. `url` is absolute or
@@ -275,8 +342,62 @@ mod tests {
     }
 
     #[test]
+    fn a_hello_carries_references_and_silence_or_nonsense_is_not_said() {
+        let read = |extra: &str| -> Hello {
+            serde_json::from_str(&format!(
+                r#"{{"version":"0.3.0","modelLabel":"FLUX.2 [klein] 4B"{extra}}}"#
+            ))
+            .unwrap()
+        };
+        let yes = read(r#","references":"supported""#);
+        assert_eq!(yes.references, Some(ReferenceSupport::Supported));
+        assert_eq!(
+            serde_json::to_value(&yes).unwrap()["references"],
+            "supported"
+        );
+        let no = read(r#","references":"unsupported""#);
+        assert_eq!(no.references, Some(ReferenceSupport::Unsupported));
+        let silent = read("");
+        assert_eq!(silent.references, None);
+        let sent = serde_json::to_value(&silent).unwrap();
+        assert!(sent.get("references").is_none(), "{sent}");
+        assert_eq!(read(r#","references":"some""#).references, None);
+        assert_eq!(read(r#","references":4"#).references, None);
+    }
+
+    #[test]
+    fn a_claim_reads_with_and_without_references() {
+        let id = Uuid::nil();
+        let mut claim = serde_json::json!({
+            "kind": KIND_IMAGE_GENERATION, "id": id, "prompt": "a stag",
+            "width": 832, "height": 1216, "deadline": "2099-01-01T00:00:00Z",
+            "upload": {"url": "/u", "expiresAt": "2099-01-01T00:00:00Z", "maxBytes": 10}
+        });
+        let plain: ClaimedJob = serde_json::from_value(claim.clone()).unwrap();
+        assert!(plain.references.is_empty());
+        let sent = serde_json::to_value(&plain).unwrap();
+        assert!(sent.get("references").is_none(), "{sent}");
+
+        claim["references"] = serde_json::json!([
+            {"position": 1, "path": reference_path(id, 1)},
+            {"position": 2, "path": reference_path(id, 2)},
+        ]);
+        let with: ClaimedJob = serde_json::from_value(claim).unwrap();
+        let positions: Vec<u32> = with.references.iter().map(|r| r.position).collect();
+        assert_eq!(positions, [1, 2]);
+        assert_eq!(
+            with.references[1].path,
+            "/api/local-ai/jobs/00000000-0000-0000-0000-000000000000/references/2"
+        );
+    }
+
+    #[test]
     fn an_unknown_fail_code_is_other_and_long_messages_are_cut() {
         assert_eq!(bounded_fail_code("out_of_memory"), "out_of_memory");
+        assert_eq!(
+            bounded_fail_code("reference_unavailable"),
+            REFERENCE_UNAVAILABLE
+        );
         assert_eq!(bounded_fail_code("rm -rf"), "other");
         assert_eq!(bounded_fail_message(&"x".repeat(500)).len(), 200);
     }

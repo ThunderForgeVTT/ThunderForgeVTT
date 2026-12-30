@@ -27,6 +27,7 @@ pub mod jobs;
 pub mod metrics;
 pub mod prompt_guidance;
 pub mod provenance;
+pub mod reference_support;
 pub mod reports;
 pub mod shared;
 pub mod sweep;

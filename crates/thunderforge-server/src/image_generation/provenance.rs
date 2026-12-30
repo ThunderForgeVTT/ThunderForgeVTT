@@ -23,6 +23,8 @@ pub enum AssetKind {
     Actor,
     World,
     Canvas,
+    /// An approved reference picture (spec 129); the asset is its version.
+    Reference,
 }
 
 impl AssetKind {
@@ -32,6 +34,7 @@ impl AssetKind {
             Self::Actor => "actor_image",
             Self::World => "world_image",
             Self::Canvas => "canvas_image",
+            Self::Reference => "reference",
         }
     }
 }
@@ -166,9 +169,31 @@ pub async fn generation(
     }
 }
 
+/// Whether someone may change the owner of a reference picture (spec 129), a
+/// character or a place; `None` for a job that makes any other picture.
+pub(super) async fn may_change_reference(
+    state: &AppState,
+    who: crate::picture_references::Caller,
+    job: &JobRow,
+) -> Option<bool> {
+    let target = super::candidate::target_of(job).filter(|t| t.is_reference())?;
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
+        return Some(false);
+    };
+    Some(
+        crate::picture_references::may_change_target(&mut conn, who, &target)
+            .await
+            .unwrap_or(false),
+    )
+}
+
 /// Whether someone may edit the image's target, as the app lets them edit it
 /// (a play pause does not hide a record from the Game Master).
 async fn may_edit(state: &AppState, user_id: Uuid, is_admin: bool, job: &JobRow) -> bool {
+    let who = crate::picture_references::Caller::person(user_id, is_admin);
+    if let Some(may) = may_change_reference(state, who, job).await {
+        return may;
+    }
     match job.target_kind.as_str() {
         "lore_entry" => crate::auth::lore_permissions::require_lore_permission(
             state,
@@ -248,6 +273,8 @@ pub async fn copy_records(
     )
     .execute(&mut *conn)
     .await?;
+    crate::picture_references::record::copy_to_records(conn, kind.as_str(), new_target, copied_by)
+        .await?;
     Ok(done.rows_affected())
 }
 

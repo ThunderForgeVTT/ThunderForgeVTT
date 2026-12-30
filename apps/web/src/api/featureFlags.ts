@@ -72,6 +72,13 @@ export const FEATURE_CONNECTION_SHARING = "feature.connection_sharing";
  */
 export const FEATURE_DISCORD_COMPANION = "feature.discord_companion";
 
+/**
+ * Guards consistent pictures (spec 129): characters' reference sheets,
+ * places' views, and pictures painted from them. The server refuses all of
+ * them while it is off.
+ */
+export const FEATURE_PICTURE_REFERENCES = "feature.picture_references";
+
 /** The settings group a flag is declared in, as the server names it. */
 export const FEATURES_GROUP = "Features";
 

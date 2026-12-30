@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{ShareRow, kinds};
 use crate::graphql::helpers::{app_state, authenticated_user};
 use crate::image_generation::graphql::{ImageGenerationState, ImageGenerationTarget};
+use crate::image_generation::reference_support::{self, ReferenceCapability};
 use crate::image_generation::targets::TargetKind;
 use crate::mcp::directive::mcp;
 
@@ -255,6 +256,10 @@ pub struct WorldConnectionShare {
     pub kind: ShareableKindName,
     pub sharer_name: String,
     pub model_label: Option<String>,
+    /// Whether it can paint from reference pictures; UNKNOWN is treated as no.
+    pub references: ReferenceCapability,
+    /// Where reference pictures sent through it go; null when it is yours.
+    pub references_notice: Option<String>,
     pub rules: ConnectionShareRules,
     /// For the caller.
     pub state: SharedGeneratorState,
@@ -280,6 +285,8 @@ impl From<super::WorldShareView> for WorldConnectionShare {
             kind: ShareableKindName::of(&v.share.kind),
             sharer_name: v.share.sharer_name.clone(),
             model_label: v.model_label,
+            references: ReferenceCapability::of_stored(v.references.as_deref()),
+            references_notice: (!v.mine).then(|| reference_support::notice(&v.share.sharer_name)),
             rules: ConnectionShareRules::from(&v.share),
             state: v.state,
             remaining_today: v.remaining_today,
@@ -408,6 +415,7 @@ impl SharingQuery {
                 target_label: p.target_label,
                 prompt: p.prompt,
                 negative_prompt: p.negative_prompt,
+                reference_count: p.reference_count as i32,
                 created_at: p.created_at,
                 lapses_at: p.created_at
                     + chrono::Duration::hours(super::approval::LAPSE_AFTER_HOURS),
@@ -476,6 +484,9 @@ pub struct PendingSharedRequest {
     pub target_label: String,
     pub prompt: String,
     pub negative_prompt: String,
+    /// How many reference pictures would be sent to your machine with it.
+    /// Not whose they are.
+    pub reference_count: i32,
     pub created_at: DateTime<Utc>,
     /// When it lapses if you have not decided.
     pub lapses_at: DateTime<Utc>,
@@ -629,6 +640,11 @@ pub struct GeneratorChoice {
     /// "Your generator" or "{sharer}'s generator".
     pub label: String,
     pub state: SharedGeneratorState,
+    /// Whether it can paint from reference pictures; UNKNOWN is treated as
+    /// no. Null: your own, with none connected.
+    pub references: Option<ReferenceCapability>,
+    /// Where reference pictures sent to it go; null when it is yours.
+    pub references_notice: Option<String>,
     pub remaining_today: Option<i32>,
     pub resets_at: Option<DateTime<Utc>>,
 }
@@ -652,6 +668,8 @@ pub async fn add_generators(
         } else {
             SharedGeneratorState::Offline
         },
+        references: status.references,
+        references_notice: None,
         remaining_today: Some(status.remaining_today),
         resets_at: None,
     });
@@ -681,6 +699,8 @@ pub async fn add_generators(
             share_id: Some(view.share.id),
             label: format!("{}'s generator", view.share.sharer_name),
             state: view.state,
+            references: Some(ReferenceCapability::of_stored(view.references.as_deref())),
+            references_notice: Some(reference_support::notice(&view.share.sharer_name)),
             remaining_today: view.remaining_today,
             resets_at: view.resets_at,
         });

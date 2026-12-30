@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_place_views\n         SET name = $2, words = $3, updated_by = $4, updated_at = now() WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7bf5e794a36ba7c564d24ceed13e3a569b62bbe4b5fd5f315bb409d23ccdbf9"
+}

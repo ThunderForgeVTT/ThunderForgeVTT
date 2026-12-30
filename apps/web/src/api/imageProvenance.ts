@@ -21,6 +21,7 @@ export type ProvenanceSource =
 const FIELDS = `generated generatedPictureId generation {
   prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
   requestedByName assistantClient createdAt sharedBy
+  references { position kind version removed name id }
 }`;
 
 type Row = ImageProvenance & { key: string };

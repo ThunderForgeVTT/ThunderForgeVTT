@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.kind, r.version_id, r.portrait_asset_id, j.target_id,\n                  v.actor_id AS \"actor_id?\", a.label AS \"label?\",\n                  p.lore_entry_id AS \"lore_entry_id?\", p.name AS \"view_name?\",\n                  (v.id IS NOT NULL AND v.removed_at IS NULL\n                     AND v.object_deleted_at IS NULL) AS \"there!\",\n                  EXISTS (SELECT 1 FROM world_actor_images i\n                          WHERE i.actor_id = j.target_id AND i.role = 'portrait'\n                            AND i.asset_id = r.portrait_asset_id) AS \"portrait_there!\"\n           FROM image_generation_references r\n           JOIN image_generation_jobs j ON j.id = r.job_id\n           LEFT JOIN picture_reference_versions v ON v.id = r.version_id\n           LEFT JOIN world_actors a ON a.id = v.actor_id\n           LEFT JOIN lore_place_views p ON p.id = v.view_id\n           WHERE r.job_id = $1\n           ORDER BY r.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_generation_references",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_references",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "portrait_asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_references",
+            "name": "portrait_asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "actor_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_versions",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "label?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "lore_entry_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_place_views",
+            "name": "lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "view_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_place_views",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "there!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "portrait_there!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "e8914e37255bc950a0d3d2e979518768b3ae9f4f93d005609d08e8014ea66fbe"
+}

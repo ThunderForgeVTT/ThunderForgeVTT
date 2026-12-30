@@ -17,7 +17,7 @@
 //
 // Re-exported here so existing import paths keep working.
 pub use crate::auth::permissioned_entities::{
-    effective_actor_permission, require_actor_permission,
+    effective_actor_permission, effective_actor_permission_on, require_actor_permission,
 };
 
 #[cfg(test)]

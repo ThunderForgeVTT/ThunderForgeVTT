@@ -14,11 +14,15 @@ use super::accept;
 use super::admission::{self, Request, Requester, feature_off, refusal};
 use super::jobs::{self, JobRow};
 use super::prompt_guidance::{self, PromptCapability};
+use super::reference_support::{self, ReferenceCapability};
 use super::targets::{Shape, Target, TargetKind};
 use super::worker_keys::{self, KeyRow};
 use crate::graphql::helpers::{app_state, authenticated_user, require_visible_world};
 use crate::graphql::mutations_sheet_import::GraphQLUserSummary;
 use crate::mcp::directive::mcp;
+use crate::picture_references::ask::Drawing;
+use crate::picture_references::graphql::{PictureReferenceInput, SuggestedReference, suggested};
+use crate::picture_references::record::{self, UsedPictureReference};
 use crate::state::AppState;
 
 #[derive(Enum, Copy, Clone, Debug, Eq, PartialEq)]
@@ -84,6 +88,15 @@ pub struct GenerateImageInput {
     /// picture is made on the sharer's computer, which receives the
     /// description to draw it. Null: your own generator.
     pub share_id: Option<Uuid>,
+    /// `ACTOR_SHEET` only, and required there: what the character is, in 1
+    /// to 120 characters ("a tall woman in dented silver plate").
+    pub subject: Option<String>,
+    /// `ACTOR_SHEET` only: start from the character's current portrait.
+    #[graphql(default)]
+    pub from_portrait: bool,
+    /// Characters (up to 3) and one place to paint from, so that they look
+    /// as they do in their approved pictures. Null or empty: none.
+    pub references: Option<Vec<PictureReferenceInput>>,
 }
 
 #[derive(SimpleObject, Debug, Clone)]
@@ -140,6 +153,7 @@ pub fn asset_urls(kind: &str, id: Uuid) -> (String, Option<String>) {
             format!("/lore-assets/{id}"),
             Some(format!("/lore-assets/{id}/thumb")),
         ),
+        "reference" => (crate::picture_references::url(id), None),
         _ => (format!("/api/canvas-assets/{id}.webp"), None),
     }
 }
@@ -173,10 +187,18 @@ pub struct ImageGeneration {
     pub created_at: DateTime<Utc>,
     #[graphql(skip)]
     pub requested_by_id: Option<Uuid>,
+    #[graphql(skip)]
+    pub job_id: Uuid,
 }
 
 #[ComplexObject]
 impl ImageGeneration {
+    /// The approved pictures it was painted from, in their order. Which
+    /// character or place each shows is for whoever may change it.
+    async fn references(&self, ctx: &Context<'_>) -> GraphQLResult<Vec<UsedPictureReference>> {
+        used_references(ctx, self.job_id).await
+    }
+
     /// The generator that made it. For a picture made through a share, only
     /// the generator's owner sees which of their machines it was.
     async fn worker_name(&self, ctx: &Context<'_>) -> GraphQLResult<Option<String>> {
@@ -239,8 +261,23 @@ impl From<&JobRow> for ImageGeneration {
             assistant_client: job.assistant_client.clone(),
             created_at: job.created_at,
             requested_by_id: job.requested_by,
+            job_id: job.id,
         }
     }
+}
+
+/// What a job was painted from, as the reader may see it. Being an
+/// administrator adds nothing (spec 124 R3).
+async fn used_references(
+    ctx: &Context<'_>,
+    job_id: Uuid,
+) -> GraphQLResult<Vec<UsedPictureReference>> {
+    let who = Requester {
+        is_admin: false,
+        ..requester(ctx)?
+    };
+    let mut conn = crate::db::acquire(&app_state(ctx)?.pg).await.map_err(db)?;
+    record::of_job_for(&mut conn, &who, job_id).await
 }
 
 /// Spec 125: a job made through a share, as its asker sees it.
@@ -283,6 +320,19 @@ pub struct ImageGenerationJob {
 
 #[ComplexObject]
 impl ImageGenerationJob {
+    /// The approved pictures it is painted from, in their order.
+    async fn references(&self, ctx: &Context<'_>) -> GraphQLResult<Vec<UsedPictureReference>> {
+        used_references(ctx, self.id).await
+    }
+
+    /// It is painted from a character or place that players can't see, and
+    /// players would see it on its target. Tell the person before accepting:
+    /// `acceptGeneratedImage` then needs `confirmHidden: true`.
+    async fn hidden_references(&self, ctx: &Context<'_>) -> GraphQLResult<bool> {
+        let mut conn = crate::db::acquire(&app_state(ctx)?.pg).await.map_err(db)?;
+        record::hidden_onto_visible(&mut conn, self.id).await
+    }
+
     /// Spec 125: set when it was asked of a generator shared with the
     /// world: whose, and whether it waits for their approval.
     async fn shared_request(
@@ -387,12 +437,20 @@ pub struct ImageGenerationStatus {
     /// How to steer the picture when "leave out" text is IGNORED: follow
     /// these when writing the prompt. Empty otherwise.
     pub prompt_tips: Vec<String>,
+    /// Whether the connected generators can paint from reference pictures
+    /// (`references` on `generateImage`); UNKNOWN is treated as no. Null when
+    /// none is connected.
+    pub references: Option<ReferenceCapability>,
     pub shapes: Vec<Shape>,
     pub remaining_today: i32,
     pub in_flight: i32,
     /// Spec 125: the generators the caller may ask in this world: their own
     /// (`shareId` null) and those shared with it, each with its state.
     pub generators: Vec<crate::sharing::graphql::GeneratorChoice>,
+    /// Spec 129: what a picture of the `target` asked about is best painted
+    /// from; pass them as `references` to `generateImage`. Empty without a
+    /// `target`, and for one with no approved reference picture.
+    pub suggested_references: Vec<SuggestedReference>,
 }
 
 #[derive(SimpleObject, Debug, Clone)]
@@ -406,6 +464,9 @@ pub struct LocalAiKey {
     /// What its model does with "leave out" text, as it last said; null
     /// until it has said hello.
     pub reported_negative_prompt: Option<PromptCapability>,
+    /// Whether it can paint from reference pictures, as it last said; null
+    /// until it has said hello.
+    pub references: Option<ReferenceCapability>,
     pub created_at: DateTime<Utc>,
     /// Whose generator it is: filled for the administrator's view only.
     pub owner_name: Option<String>,
@@ -417,6 +478,8 @@ impl LocalAiKey {
         Self {
             reported_negative_prompt: said_hello
                 .then(|| PromptCapability::of_stored(row.reported_negative_prompt.as_deref())),
+            references: said_hello
+                .then(|| ReferenceCapability::of_stored(row.reported_references.as_deref())),
             connected: row.connected(Utc::now()),
             id: row.id,
             name: row.name,
@@ -453,7 +516,7 @@ fn db(_: sqlx::Error) -> Error {
     Error::new("Failed to reach the database")
 }
 
-fn requester(ctx: &Context<'_>) -> GraphQLResult<Requester> {
+pub(crate) fn requester(ctx: &Context<'_>) -> GraphQLResult<Requester> {
     let user = authenticated_user(ctx)?;
     let call = ctx.data_opt::<crate::mcp::grant::McpCall>();
     Ok(Requester {
@@ -493,6 +556,13 @@ pub async fn status(state: &AppState, user_id: Uuid) -> GraphQLResult<ImageGener
             .iter()
             .map(Option::as_deref),
     );
+    let references = reference_support::combine(
+        worker_keys::connected_references(&mut conn, user_id)
+            .await
+            .map_err(db)?
+            .iter()
+            .map(Option::as_deref),
+    );
     let prompt_tips = if negative_prompt == Some(PromptCapability::Ignored) {
         prompt_guidance::TIPS.map(str::to_owned).to_vec()
     } else {
@@ -518,26 +588,36 @@ pub async fn status(state: &AppState, user_id: Uuid) -> GraphQLResult<ImageGener
         model_label: model,
         negative_prompt,
         prompt_tips,
+        references,
         shapes: Shape::ALL.to_vec(),
         remaining_today: (limits.daily_per_user - counts.today).clamp(0, i64::from(i32::MAX))
             as i32,
         in_flight: counts.in_flight as i32,
         generators: Vec::new(),
+        suggested_references: Vec::new(),
     })
 }
 
 const PATH_JOB: &str = "graphql.imageGenerationJob";
 const PATH_JOB_UPDATED: &str = "graphql.imageGenerationJobUpdated";
 
-/// The requester's job, after waiting up to `wait` for it to change.
+/// The requester's job, after waiting up to `wait` for it to change from
+/// what the caller last `seen` (its state and stage). A caller who says
+/// nothing of that is told of a finished picture at once: it may have
+/// finished since they last asked.
 pub async fn job_after_wait(
     state: &AppState,
     user_id: Uuid,
     job_id: Uuid,
     wait: Duration,
+    seen: Option<&(String, Option<String>)>,
 ) -> GraphQLResult<JobRow> {
     let first = accept::own_job(state, user_id, job_id, PATH_JOB).await?;
-    if wait.is_zero() || jobs::is_terminal(&first.state) {
+    let news = match seen {
+        Some((state, stage)) => first.state != *state || first.stage != *stage,
+        None => first.state == jobs::FINISHED,
+    };
+    if wait.is_zero() || news || jobs::is_terminal(&first.state) {
         return Ok(first);
     }
     let mut watch = state.image_generation.watch(job_id);
@@ -569,7 +649,9 @@ pub fn job_updates(
             }
             let row = match &last {
                 None => accept::own_job(&state, user_id, job_id, PATH_JOB_UPDATED).await,
-                Some(_) => job_after_wait(&state, user_id, job_id, super::CLAIM_WAIT).await,
+                Some(_) => {
+                    job_after_wait(&state, user_id, job_id, super::CLAIM_WAIT, last.as_ref()).await
+                }
             };
             match row {
                 Ok(row) => {
@@ -602,18 +684,24 @@ impl ImageGenerationQuery {
     /// generating: when it is IGNORED, send no `negativePrompt` to
     /// `generateImage` (it would not be used) and follow `promptTips`: name
     /// what should be visible, use framing to keep things out of view, and
-    /// never write "no X", which the model may read as "X".
+    /// never write "no X", which the model may read as "X". Give `target` to
+    /// learn its `suggestedReferences`, and pass those to `generateImage`.
     #[graphql(directive = mcp::apply("images:generate".to_owned(), None))]
     async fn image_generation_status(
         &self,
         ctx: &Context<'_>,
         world_id: Uuid,
+        target: Option<ImageGenerationTargetInput>,
     ) -> GraphQLResult<ImageGenerationStatus> {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
         require_visible_world(state, user.user_id, user.is_admin, world_id).await?;
         let mut status = status(state, user.user_id).await?;
         crate::sharing::graphql::add_generators(state, user.user_id, world_id, &mut status).await?;
+        if let Some(target) = target {
+            status.suggested_references =
+                suggested(state, &requester(ctx)?, world_id, &target).await?;
+        }
         Ok(status)
     }
 
@@ -633,7 +721,9 @@ impl ImageGenerationQuery {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
         let wait = Duration::from_secs(wait_seconds.clamp(0, 25) as u64);
-        Ok(job_after_wait(state, user.user_id, id, wait).await?.into())
+        Ok(job_after_wait(state, user.user_id, id, wait, None)
+            .await?
+            .into())
     }
 
     /// The signed-in person's pictures in the making, or finished and not
@@ -746,6 +836,16 @@ impl ImageGenerationMutation {
     /// to leave out) is used only when `imageGenerationStatus.negativePrompt`
     /// is HONOURED (or UNKNOWN); otherwise it is kept on the record but not
     /// sent, and the job's `notice` says so: pass that on.
+    /// So that a character looks the same as before, pass the
+    /// `suggestedReferences` of `imageGenerationStatus` as `references`
+    /// unless the person says otherwise. A target of `ACTOR_SHEET` (`id` is
+    /// the character's) draws the reference sheet itself; one of
+    /// `PLACE_VIEW` (`id` is the view's, from `placeViews`) draws a view of
+    /// a location, and `prompt` becomes the view's words once accepted.
+    /// Show either to the person (`imageCandidateLink`) and get their yes
+    /// before you accept it: every later picture is painted from it. If
+    /// `referencesNotice` says the reference pictures would go to someone
+    /// else's computer, tell the person before you ask.
     #[graphql(directive = mcp::apply("images:generate".to_owned(), None))]
     async fn generate_image(
         &self,
@@ -764,6 +864,16 @@ impl ImageGenerationMutation {
                 negative_prompt: input.negative_prompt,
                 shape: input.shape,
                 seed: input.seed,
+                drawing: Drawing {
+                    subject: input.subject,
+                    from_portrait: input.from_portrait,
+                    references: input
+                        .references
+                        .unwrap_or_default()
+                        .iter()
+                        .map(PictureReferenceInput::asked)
+                        .collect(),
+                },
             },
             input.share_id,
         )
@@ -787,20 +897,28 @@ impl ImageGenerationMutation {
     /// Use a finished picture. For a character or world role, and for a lore
     /// or scene target asked for with a role, it is in place
     /// (`attached: true`). Otherwise attach it: lore with
-    /// `setLoreEntryImagery`, a scene with `setSceneBackground`.
+    /// `setLoreEntryImagery`, a scene with `setSceneBackground`. A sheet or
+    /// view becomes the approved one. When the job says `hiddenReferences`,
+    /// tell the person first and pass `confirmHidden: true`.
     #[graphql(directive = mcp::apply("images:generate".to_owned(), None))]
     async fn accept_generated_image(
         &self,
         ctx: &Context<'_>,
         job_id: Uuid,
+        #[graphql(default)] confirm_hidden: bool,
     ) -> GraphQLResult<GeneratedImageAsset> {
         let state = app_state(ctx)?;
         let who = requester(ctx)?;
-        Ok(
-            accept::accept(state, who.user_id, who.is_admin, who.connection_id, job_id)
-                .await?
-                .into(),
+        Ok(accept::accept(
+            state,
+            who.user_id,
+            who.is_admin,
+            who.connection_id,
+            job_id,
+            confirm_hidden,
         )
+        .await?
+        .into())
     }
 
     /// Throw a finished picture away. Nothing on its target changes.

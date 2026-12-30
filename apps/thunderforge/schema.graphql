@@ -176,6 +176,33 @@ enum ActorPermissionLevel {
 }
 
 """
+A character's reference sheet: the approved picture later pictures of
+the character are painted from.
+"""
+type ActorReferenceSheet {
+	actorId: UUID!
+	"""
+	What the character is, in a few words; the generator reads it in
+	place of the character's name. Null before the first sheet.
+	"""
+	subject: String
+	"""
+	Null when the character has no approved sheet.
+	"""
+	picture: ReferencePicture
+	"""
+	Words to start a drawing from: your last portrait request for the
+	character, else its description. Change them freely.
+	"""
+	suggestedWords: String!
+	"""
+	Whether a sheet can be started from the current portrait
+	(`fromPortrait` on `generateImage`).
+	"""
+	hasPortrait: Boolean!
+}
+
+"""
 An actor's link to a piece the world does not hold yet.
 """
 type ActorStagedLink {
@@ -952,6 +979,42 @@ type AppMutationRoot {
 	"""
 	requestActorImageUpload(actorId: UUID!, role: String!): ImageUploadTicket! @mcp(scope: "characters:write")
 	"""
+	Set a character's reference sheet, the picture that keeps the
+	character looking the same in generated pictures, from an image
+	file. Whoever may set the character's art may. Two steps:
+	
+	1. Call this with the character's id and `subject`: what the
+	character is, in 1 to 120 characters ("a tall woman in dented
+	silver plate"). It answers with a `url`, good for one upload
+	within 10 minutes.
+	2. Upload the file's raw bytes to that URL with its content type,
+	for example `curl -X PUT --data-binary @sheet.webp -H
+	'Content-Type: image/webp' '<url>'`. The URL is the only
+	credential needed. The answer is JSON with the picture (`version`,
+	`url`); a refusal says why in `message`.
+	
+	It replaces the sheet for later pictures; pictures already made do
+	not change. See it with `actorReferenceSheet`. Images up to 25 MB.
+	"""
+	requestActorSheetUpload(actorId: UUID!, subject: String!): ImageUploadTicket! @mcp(scope: "characters:write")
+	"""
+	Set the picture of one of a location's views from an image file.
+	Whoever may edit the location's entry may. Two steps:
+	
+	1. Call this with the view's id (from `placeViews`, or
+	`addPlaceView` for a new one). It answers with a `url`, good for
+	one upload within 10 minutes.
+	2. Upload the file's raw bytes to that URL with its content type,
+	for example `curl -X PUT --data-binary @gate.webp -H
+	'Content-Type: image/webp' '<url>'`. The URL is the only
+	credential needed. The answer is JSON with the picture (`version`,
+	`url`); a refusal says why in `message`.
+	
+	It replaces the view's picture for later pictures; pictures already
+	made do not change. Images up to 25 MB.
+	"""
+	requestPlaceViewUpload(viewId: UUID!): ImageUploadTicket! @mcp(scope: "lore:write")
+	"""
 	Set one of the world's own images (its icon, header, background or
 	map) from an image file, without sending its bytes through this
 	conversation. Only whoever runs the world may. Two steps:
@@ -1025,6 +1088,16 @@ type AppMutationRoot {
 	to leave out) is used only when `imageGenerationStatus.negativePrompt`
 	is HONOURED (or UNKNOWN); otherwise it is kept on the record but not
 	sent, and the job's `notice` says so: pass that on.
+	So that a character looks the same as before, pass the
+	`suggestedReferences` of `imageGenerationStatus` as `references`
+	unless the person says otherwise. A target of `ACTOR_SHEET` (`id` is
+	the character's) draws the reference sheet itself; one of
+	`PLACE_VIEW` (`id` is the view's, from `placeViews`) draws a view of
+	a location, and `prompt` becomes the view's words once accepted.
+	Show either to the person (`imageCandidateLink`) and get their yes
+	before you accept it: every later picture is painted from it. If
+	`referencesNotice` says the reference pictures would go to someone
+	else's computer, tell the person before you ask.
 	"""
 	generateImage(input: GenerateImageInput!): ImageGenerationJob! @mcp(scope: "images:generate")
 	"""
@@ -1036,9 +1109,11 @@ type AppMutationRoot {
 	Use a finished picture. For a character or world role, and for a lore
 	or scene target asked for with a role, it is in place
 	(`attached: true`). Otherwise attach it: lore with
-	`setLoreEntryImagery`, a scene with `setSceneBackground`.
+	`setLoreEntryImagery`, a scene with `setSceneBackground`. A sheet or
+	view becomes the approved one. When the job says `hiddenReferences`,
+	tell the person first and pass `confirmHidden: true`.
 	"""
-	acceptGeneratedImage(jobId: UUID!): GeneratedImageAsset! @mcp(scope: "images:generate")
+	acceptGeneratedImage(jobId: UUID!, confirmHidden: Boolean! = false): GeneratedImageAsset! @mcp(scope: "images:generate")
 	"""
 	Throw a finished picture away. Nothing on its target changes.
 	"""
@@ -1052,6 +1127,52 @@ type AppMutationRoot {
 	Disconnect a generator. Pictures it was making end as interrupted.
 	"""
 	revokeLocalAiKey(id: UUID!): Boolean!
+	"""
+	Correct the short description of what a character is ("a tall woman
+	in dented silver plate"), 1-120 characters. The generator reads it in
+	place of the character's name. Pictures already made do not change.
+	"""
+	updateActorReferenceSheet(actorId: UUID!, subject: String!): ActorReferenceSheet! @mcp(scope: "images:generate")
+	"""
+	Remove a character's reference sheet. Later pictures can no longer be
+	painted from it, and one still waiting to be painted from it ends;
+	pictures already made stay as they are. `false` if there was none.
+	To replace a sheet, approve or upload a new one instead.
+	"""
+	removeActorReferenceSheet(actorId: UUID!): Boolean! @mcp(scope: "content:delete")
+	"""
+	Add a view to a location, last in the list: a `name` ("the gate from
+	the road", 1-80 characters, unlike the place's other views) and
+	`words` for what is seen from there (1-2000 characters). At most 12
+	per place. It has no picture yet: draw one with `generateImage`
+	(target `PLACE_VIEW`, `id` the view's), or upload one with
+	`requestPlaceViewUpload`.
+	"""
+	addPlaceView(entryId: UUID!, name: String!, words: String!): PlaceView! @mcp(scope: "images:generate")
+	"""
+	Rename a view and change its words; send both. Its picture stays as
+	it is until another is drawn or uploaded.
+	"""
+	updatePlaceView(id: UUID!, name: String!, words: String!): PlaceView! @mcp(scope: "images:generate")
+	"""
+	Put a location's views in order: `ids` names every one of them, each
+	once. The first with a picture is the one suggested for a picture of
+	the place.
+	"""
+	reorderPlaceViews(entryId: UUID!, ids: [UUID!]!): [PlaceView!]! @mcp(scope: "images:generate")
+	"""
+	Remove a view and its picture. One still waiting to be painted from
+	it ends; pictures already made stay as they are.
+	"""
+	removePlaceView(id: UUID!): Boolean! @mcp(scope: "content:delete")
+	"""
+	A link to see an approved sheet or view (`versionId`, from
+	`actorReferenceSheet`, `placeViews` or `suggestedReferences`): the
+	full picture, fetched once, within ten minutes, with no other
+	credential. For whoever may change what it shows; keep it from
+	players, who are not told that references exist.
+	"""
+	pictureReferenceLink(versionId: UUID!): PictureReferenceLink! @mcp(scope: "images:generate")
 	"""
 	Share one of your own image generators with a world you are a member
 	of, under your rules: whether requests run at once or wait for your
@@ -2382,9 +2503,10 @@ type AppQueryRoot {
 	generating: when it is IGNORED, send no `negativePrompt` to
 	`generateImage` (it would not be used) and follow `promptTips`: name
 	what should be visible, use framing to keep things out of view, and
-	never write "no X", which the model may read as "X".
+	never write "no X", which the model may read as "X". Give `target` to
+	learn its `suggestedReferences`, and pass those to `generateImage`.
 	"""
-	imageGenerationStatus(worldId: UUID!): ImageGenerationStatus! @mcp(scope: "images:generate")
+	imageGenerationStatus(worldId: UUID!, target: ImageGenerationTargetInput): ImageGenerationStatus! @mcp(scope: "images:generate")
 	"""
 	One picture job you started with `generateImage`. Pass
 	`waitSeconds: 25` to wait for it to change (it returns at once when
@@ -2415,6 +2537,25 @@ type AppQueryRoot {
 	Never a secret.
 	"""
 	connectedLocalAiSuites: [LocalAiKey!]!
+	"""
+	A character's reference sheet: the approved picture that keeps the
+	character looking the same in every later picture. For whoever may
+	set the character's art. When `picture` is null the character has
+	none: offer to draw one with `generateImage` (target `ACTOR_SHEET`,
+	starting from `suggestedWords`), or to upload one with
+	`requestActorSheetUpload`. See the picture with
+	`pictureReferenceLink`. Players are never told it exists: neither
+	should you.
+	"""
+	actorReferenceSheet(actorId: UUID!): ActorReferenceSheet! @mcp(scope: "images:generate")
+	"""
+	The views of a location, in order: how the place looks from one spot
+	or another. The first with a picture is the one suggested for a
+	picture of the place. For whoever may edit the entry. Only an entry
+	of the kind `location` has views. See a view's picture with
+	`pictureReferenceLink`.
+	"""
+	placeViews(entryId: UUID!): [PlaceView!]! @mcp(scope: "images:generate")
 	"""
 	The generators you share with worlds, newest first, each with its
 	rules and its recent requests (who asked and for what kind of
@@ -3013,6 +3154,11 @@ type AppQueryRoot {
 	actorInventory(actorId: UUID!): [GraphQLInventoryEntry!]! @mcp(scope: "world:read")
 	moderationStatus(entityType: ModerationEntityType!, entityId: UUID!): ModerationActionType
 	moderationCase(caseId: UUID!): GraphQLModerationCase
+	"""
+	The pictures painted from the reference picture a case is about, or
+	from copies of it (spec 129). Empty for any other case.
+	"""
+	moderationCasePictures(caseId: UUID!): [PictureMadeFromReference!]!
 	moderationHistoryForAccount(accountId: UUID!): [GraphQLModerationCase!]!
 	repeatInfringerFlags: [UUID!]!
 	worldRollRecords(worldId: UUID!, limit: Int): [GraphQLRollRecord!]!
@@ -4893,6 +5039,20 @@ input GenerateImageInput {
 	description to draw it. Null: your own generator.
 	"""
 	shareId: UUID
+	"""
+	`ACTOR_SHEET` only, and required there: what the character is, in 1
+	to 120 characters ("a tall woman in dented silver plate").
+	"""
+	subject: String
+	"""
+	`ACTOR_SHEET` only: start from the character's current portrait.
+	"""
+	fromPortrait: Boolean! = false
+	"""
+	Characters (up to 3) and one place to paint from, so that they look
+	as they do in their approved pictures. Null or empty: none.
+	"""
+	references: [PictureReferenceInput!]
 }
 
 input GenerateInviteCodeInput {
@@ -4949,6 +5109,15 @@ type GeneratorChoice {
 	"""
 	label: String!
 	state: SharedGeneratorState!
+	"""
+	Whether it can paint from reference pictures; UNKNOWN is treated as
+	no. Null: your own, with none connected.
+	"""
+	references: ReferenceSupport
+	"""
+	Where reference pictures sent to it go; null when it is yours.
+	"""
+	referencesNotice: String
 	remainingToday: Int
 	resetsAt: DateTime
 }
@@ -8209,6 +8378,11 @@ type ImageGeneration {
 	assistantClient: String
 	createdAt: DateTime!
 	"""
+	The approved pictures it was painted from, in their order. Which
+	character or place each shows is for whoever may change it.
+	"""
+	references: [UsedPictureReference!]!
+	"""
 	The generator that made it. For a picture made through a share, only
 	the generator's owner sees which of their machines it was.
 	"""
@@ -8270,6 +8444,16 @@ type ImageGenerationJob {
 	"""
 	notice: String
 	"""
+	The approved pictures it is painted from, in their order.
+	"""
+	references: [UsedPictureReference!]!
+	"""
+	It is painted from a character or place that players can't see, and
+	players would see it on its target. Tell the person before accepting:
+	`acceptGeneratedImage` then needs `confirmHidden: true`.
+	"""
+	hiddenReferences: Boolean!
+	"""
 	Spec 125: set when it was asked of a generator shared with the
 	world: whose, and whether it waits for their approval.
 	"""
@@ -8324,6 +8508,12 @@ type ImageGenerationStatus {
 	these when writing the prompt. Empty otherwise.
 	"""
 	promptTips: [String!]!
+	"""
+	Whether the connected generators can paint from reference pictures
+	(`references` on `generateImage`); UNKNOWN is treated as no. Null when
+	none is connected.
+	"""
+	references: ReferenceSupport
 	shapes: [ImageShape!]!
 	remainingToday: Int!
 	inFlight: Int!
@@ -8332,6 +8522,12 @@ type ImageGenerationStatus {
 	(`shareId` null) and those shared with it, each with its state.
 	"""
 	generators: [GeneratorChoice!]!
+	"""
+	Spec 129: what a picture of the `target` asked about is best painted
+	from; pass them as `references` to `generateImage`. Empty without a
+	`target`, and for one with no approved reference picture.
+	"""
+	suggestedReferences: [SuggestedReference!]!
 }
 
 type ImageGenerationTarget {
@@ -8356,6 +8552,14 @@ enum ImageGenerationTargetKind {
 	ACTOR
 	WORLD
 	SCENE
+	"""
+	A character's reference sheet; the id is the character.
+	"""
+	ACTOR_SHEET
+	"""
+	One view of a location; the id is the view.
+	"""
+	PLACE_VIEW
 }
 
 enum ImageShape {
@@ -8373,6 +8577,14 @@ enum ImageUploadTarget {
 	ACTOR
 	WORLD
 	SCENE
+	"""
+	Spec 129: a character's reference sheet.
+	"""
+	ACTOR_SHEET
+	"""
+	Spec 129: one of a location's views.
+	"""
+	PLACE_VIEW
 }
 
 """
@@ -8720,6 +8932,11 @@ type LocalAiKey {
 	until it has said hello.
 	"""
 	reportedNegativePrompt: NegativePromptSupport
+	"""
+	Whether it can paint from reference pictures, as it last said; null
+	until it has said hello.
+	"""
+	references: ReferenceSupport
 	createdAt: DateTime!
 	"""
 	Whose generator it is: filled for the administrator's view only.
@@ -9563,6 +9780,11 @@ enum ModerationEntityType {
 	and ADR-098's sync-back was blocked on it.
 	"""
 	SCENE
+	"""
+	Spec 129 FR-032: one approved picture of a character's sheet or a
+	location's view.
+	"""
+	PICTURE_REFERENCE
 }
 
 input MoveLoreEntryInput {
@@ -10097,6 +10319,11 @@ type PendingSharedRequest {
 	targetLabel: String!
 	prompt: String!
 	negativePrompt: String!
+	"""
+	How many reference pictures would be sent to your machine with it.
+	Not whose they are.
+	"""
+	referenceCount: Int!
 	createdAt: DateTime!
 	"""
 	When it lapses if you have not decided.
@@ -10113,6 +10340,55 @@ input PickUpPlacedItemInput {
 	The character receiving it.
 	"""
 	actorId: UUID!
+}
+
+"""
+A picture painted from a reference that a notice names.
+"""
+type PictureMadeFromReference {
+	worldId: UUID!
+	"""
+	What the picture was made for: `actor`, `lore_entry`, `world`,
+	`scene`, `actor_sheet` or `place_view`.
+	"""
+	targetKind: String!
+	targetId: UUID!
+	assetId: UUID!
+	url: String!
+	createdAt: DateTime!
+}
+
+"""
+One character or place to paint from.
+"""
+input PictureReferenceInput {
+	kind: PictureReferenceKind!
+	id: UUID!
+}
+
+"""
+What a picture can be painted from.
+"""
+enum PictureReferenceKind {
+	"""
+	A character's reference sheet; `id` is the character's.
+	"""
+	SHEET
+	"""
+	One view of a location; `id` is the view's.
+	"""
+	VIEW
+}
+
+"""
+A link to an approved reference picture.
+"""
+type PictureReferenceLink {
+	"""
+	Fetch it once, within ten minutes, with no other credential.
+	"""
+	url: String!
+	expiresAt: DateTime!
 }
 
 """
@@ -10151,6 +10427,26 @@ the picture, not the reporters.
 type PictureReportReason {
 	reason: String!
 	at: DateTime!
+}
+
+"""
+One view of a location ("the gate from the road"): how the place looks
+from one spot, for later pictures to be painted from.
+"""
+type PlaceView {
+	id: UUID!
+	entryId: UUID!
+	name: String!
+	"""
+	What is seen from there. Approving a drawn picture sets these to the
+	words it was drawn from.
+	"""
+	words: String!
+	"""
+	Null until a picture is approved or uploaded: the view cannot be used
+	before then.
+	"""
+	picture: ReferencePicture
 }
 
 input PlaceholderBindingInput {
@@ -10357,6 +10653,38 @@ type RecapDiscordPost {
 	posts once) or the world's channel does not hear recaps.
 	"""
 	queued: Boolean!
+}
+
+"""
+An approved reference picture.
+"""
+type ReferencePicture {
+	versionId: UUID!
+	"""
+	Counts up with every picture approved or uploaded.
+	"""
+	version: Int!
+	url: String!
+	width: Int!
+	height: Int!
+}
+
+"""
+What a generator does with reference pictures, as GraphQL says it.
+"""
+enum ReferenceSupport {
+	"""
+	It paints from them.
+	"""
+	SUPPORTED
+	"""
+	Its model or setup cannot.
+	"""
+	UNSUPPORTED
+	"""
+	It did not say (it predates them): it is treated as one that cannot.
+	"""
+	UNKNOWN
 }
 
 """
@@ -11731,6 +12059,16 @@ type SubscriptionRoot {
 }
 
 """
+A reference worth using for a picture of the target asked about.
+"""
+type SuggestedReference {
+	kind: PictureReferenceKind!
+	id: UUID!
+	name: String!
+	picture: ReferencePicture!
+}
+
+"""
 What a landed sync back did.
 """
 type SyncBackOutcome {
@@ -12215,6 +12553,59 @@ A multipart file upload
 """
 scalar Upload
 
+"""
+One reference a picture was painted from. Everyone who may read the
+record learns that it was used; only someone who may change the character
+or place learns which one it shows.
+"""
+type UsedPictureReference {
+	"""
+	The "image N" the generator was told about, from 1.
+	"""
+	position: Int!
+	"""
+	Null unless you may change the character or place it shows.
+	"""
+	kind: UsedPictureReferenceKind
+	"""
+	Which version of the picture. Null for a portrait, and unless you
+	may change what it shows.
+	"""
+	version: Int
+	"""
+	The picture used is gone (a replaced one is not). Only ever true for
+	whoever may change what it shows.
+	"""
+	removed: Boolean!
+	"""
+	The character's or view's name. Null unless you may change it.
+	"""
+	name: String
+	"""
+	The character (`SHEET`, `PORTRAIT`) or view (`VIEW`), to paint from
+	it again. Null unless you may change it.
+	"""
+	id: UUID
+}
+
+"""
+What a reference shows.
+"""
+enum UsedPictureReferenceKind {
+	"""
+	A character, by its sheet.
+	"""
+	SHEET
+	"""
+	A location, by one of its views.
+	"""
+	VIEW
+	"""
+	The character's own portrait, for drawing its sheet.
+	"""
+	PORTRAIT
+}
+
 type UserSummary {
 	id: UUID!
 	username: String!
@@ -12341,6 +12732,14 @@ type WorldConnectionShare {
 	kind: ShareableKind!
 	sharerName: String!
 	modelLabel: String
+	"""
+	Whether it can paint from reference pictures; UNKNOWN is treated as no.
+	"""
+	references: ReferenceSupport!
+	"""
+	Where reference pictures sent through it go; null when it is yours.
+	"""
+	referencesNotice: String
 	rules: ConnectionShareRules!
 	"""
 	For the caller.

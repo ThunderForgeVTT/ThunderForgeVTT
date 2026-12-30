@@ -89,6 +89,14 @@ model: it only queues requests and stores the pictures people keep. It is
 off until you switch on **Image generation** under Admin → Instance →
 Features (`feature.image_generation`).
 
+**Consistent pictures** (`feature.picture_references`) is a second switch
+under it, also off until you turn it on. It lets people keep approved
+reference pictures of the characters and locations they may already change,
+and paint new pictures from them. Turning it off keeps the ones already
+approved, unused, until you turn it on again. Your instance stores these
+pictures like any other upload, and they can be reported and taken down like
+any other.
+
 The same page's "Image generation" group sets the limits. Each can also be
 fixed by an environment variable, which then wins:
 

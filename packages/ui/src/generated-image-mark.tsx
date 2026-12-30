@@ -7,7 +7,11 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "./popover";
-import { leftOutText } from "./generated-image-mark-text";
+import {
+  leftOutText,
+  paintedFromText,
+  type PaintedFrom,
+} from "./generated-image-mark-text";
 import { cn } from "./utils";
 
 /** How a picture was made (spec 112's `ImageGeneration`). */
@@ -24,6 +28,8 @@ export interface GenerationRecord {
   requestedByName: string;
   assistantClient: string | null;
   createdAt: string;
+  /** Spec 129: what it was painted from, in order. */
+  references?: PaintedFrom[];
 }
 
 export interface GeneratedImageMarkProps {
@@ -113,6 +119,17 @@ export function GeneratedImageMark({
                 data-testid={`${testId}-left-out`}
               >
                 {leftOutText(generation)}
+              </dd>
+            </>
+          ) : null}
+          {paintedFromText(generation.references) ? (
+            <>
+              <dt className="text-muted-foreground">Painted from</dt>
+              <dd
+                className="[overflow-wrap:anywhere]"
+                data-testid={`${testId}-painted-from`}
+              >
+                {paintedFromText(generation.references)}
               </dd>
             </>
           ) : null}
