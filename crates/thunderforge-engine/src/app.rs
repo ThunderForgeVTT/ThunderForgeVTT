@@ -201,7 +201,6 @@ pub(crate) fn apply_external_commands(
     mut commands: Commands,
     mut active_world: ResMut<ActiveWorld>,
     mut token_entities: ResMut<TokenEntities>,
-    mut token_query: Query<(Entity, &mut Transform, &TokenIdentity, &mut Sprite)>,
     // `WallSet` only exists once `WallPlugin` is registered (Constitution
     // Principle II: plugins are independently addable) — `Option` so this
     // core command loop degrades gracefully (wall commands are simply
@@ -275,37 +274,8 @@ pub(crate) fn apply_external_commands(
             }
             ExternalCommand::UpsertToken { token } => {
                 if let Some(existing_entity) = token_entities.0.get(&token.id).copied() {
-                    if let Ok((_, mut transform, _, mut sprite)) =
-                        token_query.get_mut(existing_entity)
-                    {
-                        transform.translation.x = token.x;
-                        transform.translation.y = token.y;
-                        transform.translation.z = token.z;
-                        // Spec 004 (US2): apply scale/rotation only when
-                        // present — `None` leaves the entity's current
-                        // Transform.scale/rotation untouched, matching the
-                        // "don't touch what wasn't sent" partial-update
-                        // semantics `WorldTokenPayload`'s doc comment
-                        // describes.
-                        if let Some(scale) = token.scale {
-                            transform.scale = Vec3::splat(scale);
-                        }
-                        if let Some(rotation) = token.rotation {
-                            transform.rotation = Quat::from_rotation_z(rotation);
-                        }
-
-                        // Same partial-update rule for the art: `None`
-                        // leaves whatever the token already shows. Guarded
-                        // on the handle rather than assigned outright,
-                        // because `Sprite` is change-detected and assigning
-                        // an identical handle would re-extract the token to
-                        // the render world for nothing.
-                        if let Some(handle) = art.handle_for(&token)
-                            && sprite.image != handle
-                        {
-                            put_art(&mut sprite, handle);
-                        }
-                    }
+                    let art = art.handle_for(&token);
+                    TokenPlacement::of(&token, art).queue(&mut commands.entity(existing_entity));
                     // Playtest 2026-09-10 P7: the name on every update. It was
                     // read on spawn only, so a renamed token kept its old name
                     // and a newly hidden one never went away. An unchanged

@@ -107,6 +107,8 @@ web_lane=(
   'node scripts/verify.mjs --skip=rust-lint,engine-lint,sdk,graphql-schema'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
+  'pnpm -F @thunderforge/landing run typecheck'
+  'pnpm -F @thunderforge/landing run test'
   'pnpm -F @thunderforge/landing run build'
   "${layout_web[@]}"
 )
