@@ -1,6 +1,6 @@
-import type { ChildProcess } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./fixtures/test";
 import {
   graphql,
@@ -88,9 +88,48 @@ async function generate(page: Page, words: string) {
   });
 }
 
+/** Spec 131: "Is the character a woman, a man or something else?" */
+async function answer(within: Locator, choice: string, words?: string) {
+  await within.getByRole("radio", { name: choice, exact: true }).check();
+  if (words)
+    await within.getByLabel("In your own words (optional)").fill(words);
+}
+
+/** Every request's words so far, as the generator was given them. */
+function painted(log: string): string[] {
+  return readFileSync(log, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => (JSON.parse(line) as { prompt: string }).prompt);
+}
+
+/** A sheet from before the question was asked; nothing in the product can
+ * make one any more. */
+function forgetAnswer(actorId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(actorId)) throw new Error("not an id");
+  execFileSync(
+    "docker",
+    [
+      "exec",
+      process.env.THUNDERFORGE_POSTGRES_CONTAINER ?? "thunderforge-postgres",
+      "psql",
+      "-U",
+      process.env.THUNDERFORGE_DB_USER ?? "postgres",
+      "-d",
+      process.env.THUNDERFORGE_DB_NAME ?? "thunderforge",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-c",
+      `UPDATE actor_reference_sheets SET depicted_as = NULL, depicted_words = NULL WHERE actor_id = '${actorId}'`,
+    ],
+    { stdio: "pipe" },
+  );
+}
+
 async function uploadSheet(page: Page, subject: string) {
   const panel = page.getByTestId("reference-sheet-panel");
   await panel.getByTestId("reference-sheet-subject").fill(subject);
+  await answer(panel, "Something else");
   await panel.getByTestId("reference-sheet-input").setInputFiles({
     name: "sheet.png",
     mimeType: "image/png",
@@ -119,8 +158,14 @@ test("a character's sheet is drawn and approved, and its portraits are painted f
   const dialog = page.getByTestId("generate-image-dialog");
   await dialog
     .getByTestId("generate-image-subject")
-    .fill("a tall woman in dented silver plate");
-  await generate(page, "grey cloak, a scar over one eye");
+    .fill("a tall red head in dented silver plate");
+  // The clothes and pose may stay empty; the answer may not.
+  const submit = dialog.getByTestId("generate-image-submit");
+  await dialog.getByLabel("Clothes and pose (optional)").fill("");
+  await expect(submit).toBeDisabled();
+  await answer(dialog, "Woman");
+  await expect(submit).toBeEnabled();
+  await generate(page, "");
   // Finished, and not the character's until it is approved.
   await expect(panel.getByTestId("reference-sheet-picture")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Approve as reference" }).click();
@@ -153,6 +198,58 @@ test("a character's sheet is drawn and approved, and its portraits are painted f
   await expect(chips).toHaveCount(0);
   await generate(page, "in the rain");
   expect(given(log)).toEqual([0, 1, 0]);
+  // Said once, and in the sheet and the portrait painted from it alike.
+  const said = painted(log);
+  for (const words of said.slice(0, 2))
+    expect(words).toContain("woman, a tall red head in dented silver plate");
+  expect(said[2]).not.toContain("woman");
+});
+
+test("a sheet from before the question is answered without a new version, and the next picture says it", async ({
+  page,
+  baseURL,
+}, info) => {
+  const log = logFile(info);
+  const worldId = await registerAndCreateWorld(page, "Older Faces");
+  const actorId = await createActor(page, worldId, "Unit Nine");
+  await page.goto(`/world/${worldId}/actor/${actorId}/edit`);
+  await uploadSheet(page, "a tall figure with glowing eyes");
+  forgetAnswer(actorId);
+  await page.reload();
+
+  const panel = page.getByTestId("reference-sheet-panel");
+  const unanswered = panel.getByTestId("reference-sheet-unanswered");
+  await expect(unanswered).toBeVisible();
+  await expect(panel.getByRole("radio", { checked: true })).toHaveCount(0);
+
+  // A description that says otherwise is pointed out, and refuses nothing.
+  const subject = panel.getByTestId("reference-sheet-subject");
+  const notice = panel.getByTestId("reference-sheet-depicted-notice");
+  await subject.fill("a tall woman with glowing eyes");
+  await answer(panel, "Man");
+  await expect(notice).toContainText("says otherwise than the answer");
+  await subject.fill("a tall figure with glowing eyes");
+  await answer(panel, "Something else", "a brass construct");
+  await expect(notice).toBeEmpty();
+  await panel.getByTestId("reference-sheet-subject-save").click();
+  await expect(unanswered).toHaveCount(0);
+  await expect(panel.getByTestId("reference-sheet-version")).toHaveText(
+    "Version 1",
+  );
+  await page.reload();
+  await expect(
+    panel.getByRole("radio", { name: "Something else" }),
+  ).toBeChecked();
+
+  worker = startWorker(baseURL!, await createKey(page, "e2e older"), { log });
+  const token = page.getByTestId("generate-image-actor-token");
+  await expect(token).toBeEnabled({ timeout: 30_000 });
+  await token.click();
+  await generate(page, "at the gate");
+  expect(given(log)).toEqual([1]);
+  expect(painted(log)[0]).toContain(
+    "brass construct, a tall figure with glowing eyes",
+  );
 });
 
 test("an uploaded sheet is replaced and removed, and a player never sees it", async ({
