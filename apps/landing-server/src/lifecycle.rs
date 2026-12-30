@@ -4,11 +4,13 @@
 use std::fmt;
 use std::future::{Future, IntoFuture as _};
 use std::io;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::Router;
-use axum::serve::Listener;
+use axum::serve::{Listener, ListenerExt as _};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 
 use crate::site::HOMEPAGE;
@@ -42,6 +44,24 @@ pub fn check_site(folder: &Path) -> Result<(), NoHomepage> {
     } else {
         Err(NoHomepage(homepage))
     }
+}
+
+/// Listens on `address`. Every connection sends what it has at once: a small
+/// file is two writes, headers then body, and the system would otherwise hold
+/// the second until the browser acknowledges the first, 40 ms later.
+///
+/// # Errors
+///
+/// What the system says when the address cannot be used.
+pub async fn listen(
+    address: SocketAddr,
+) -> io::Result<impl Listener<Io = TcpStream, Addr = SocketAddr>> {
+    let listener = TcpListener::bind(address).await?;
+    Ok(listener.tap_io(|connection| {
+        if let Err(error) = connection.set_nodelay(true) {
+            tracing::debug!(%error, "a connection may be slower than it should be");
+        }
+    }))
 }
 
 /// Serves until `stop`. Then it accepts nothing more, and returns when what is
@@ -180,6 +200,15 @@ mod tests {
 
         server.await.unwrap().unwrap();
         assert_eq!(asked_to_stop.elapsed(), FINISH_WITHIN);
+    }
+
+    #[tokio::test]
+    async fn a_connection_never_holds_back_a_small_answer() {
+        let mut listener = listen(([127, 0, 0, 1], 0).into()).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (_client, (connection, _)) =
+            tokio::join!(TcpStream::connect(address), listener.accept());
+        assert!(connection.nodelay().unwrap());
     }
 
     #[test]

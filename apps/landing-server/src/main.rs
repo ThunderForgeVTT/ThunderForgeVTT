@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::process::ExitCode;
 
+use axum::serve::Listener as _;
 use clap::Parser as _;
 use thunderforge_landing_server::config::{Config, Flags};
 use thunderforge_landing_server::resilience::{Limits, install_panic_hook};
@@ -42,7 +43,7 @@ async fn run(flags: Flags) -> Result<(), Box<dyn Error>> {
         telemetry: config.telemetry,
         limits: Limits::default(),
     });
-    let listener = tokio::net::TcpListener::bind(config.listen).await?;
+    let listener = lifecycle::listen(config.listen).await?;
     tracing::info!(listen = %listener.local_addr()?, "listening");
     lifecycle::serve(listener, app, asked_to_stop(), lifecycle::FINISH_WITHIN).await?;
     Ok(())
