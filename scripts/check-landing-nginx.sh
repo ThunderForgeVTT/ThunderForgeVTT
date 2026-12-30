@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Spec 086 SC-009 (R16): the landing's nginx, as the image runs it.
 #
-# Runs the `landing` image three times, with the defaults, with
-# TELEMETRY=false and with a redirected endpoint, and checks:
-#   - both served telemetry configs (/telemetry.json, /demo/telemetry.json);
-#   - both connect-src values (the landing's and the demo's);
+# Runs the `landing` image and checks what only nginx has:
 #   - that the access-log line for /?utm_source=x is JSON holding no query,
 #     no address, no X-Forwarded-For and no user agent;
 #   - that stub_status answers on the pod's loopback and not on 8080.
+# What a visitor is sent, with telemetry on, off and redirected, is checked by
+# apps/landing/scripts/check-serving.mjs, on this image and on our own
+# server's alike (spec 130).
 #
 # By default it builds the Dockerfile's `landing` stage, which is the whole
 # web build. Two faster ways in:
@@ -69,9 +69,6 @@ fail() {
   FAILED=1
 }
 
-expect_contains() { # what, haystack, needle
-  if [[ "$2" != *"$3"* ]]; then fail "$1: expected to contain [$3], got [$2]"; fi
-}
 expect_not_contains() {
   if [[ "$2" == *"$3"* ]]; then fail "$1: must not contain [$3], got [$2]"; fi
 }
@@ -90,31 +87,7 @@ start() { # extra docker args...
   exit 1
 }
 
-header() { # path, header name
-  curl -fsS -D - -o /dev/null "$BASE$1" | tr -d '\r' |
-    awk -v h="$(echo "$2" | tr 'A-Z' 'a-z')" -F': ' 'tolower($1)==h {print substr($0, length($1)+3)}'
-}
-
-check_run() { # name, landing connect-src, demo connect-src, config needles...
-  local name="$1" landing="$2" demo="$3"
-  shift 3
-  echo "check-landing-nginx: $name"
-  for path in /telemetry.json /demo/telemetry.json; do
-    local body
-    body="$(curl -fsS "$BASE$path")"
-    for needle in "$@"; do expect_contains "$name $path" "$body" "$needle"; done
-    expect_contains "$name $path cache" "$(header "$path" cache-control)" "no-store"
-  done
-  expect_contains "$name / connect-src" "$(header / content-security-policy)" "$landing"
-  expect_contains "$name /demo/ connect-src" "$(header /demo/ content-security-policy)" "$demo"
-}
-
-# 1. The defaults: the project's endpoint, anonymous.
 start
-check_run "defaults" \
-  "connect-src 'self' https://telemetry.thunderforge.dev;" \
-  "connect-src 'self' data: blob: https://telemetry.thunderforge.dev" \
-  '"enabled":true' '"endpoint":"https://telemetry.thunderforge.dev"' '"tier":"anonymous"' '"sampleRate":1.0'
 
 # The access log: one request with everything a visitor could leak.
 curl -fsS -o /dev/null \
@@ -148,21 +121,6 @@ fi
 if curl -fsS "$BASE/stub_status" 2>/dev/null | grep -q "Active connections"; then
   fail "stub_status is reachable on 8080"
 fi
-
-# 2. Telemetry off.
-start -e TELEMETRY=false
-check_run "TELEMETRY=false" \
-  "connect-src 'self' ;" \
-  "connect-src 'self' data: blob:" \
-  '{"enabled":false}'
-expect_not_contains "TELEMETRY=false /demo/ connect-src" "$(header /demo/ content-security-policy)" "thunderforge.dev"
-
-# 3. Redirected to an operator's collector.
-start -e THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT=https://otel.example.org/otlp
-check_run "redirected" \
-  "connect-src 'self' https://otel.example.org;" \
-  "connect-src 'self' data: blob: https://otel.example.org" \
-  '"enabled":true' '"endpoint":"https://otel.example.org/otlp"' '"tier":"operator"'
 
 if [[ $FAILED != 0 ]]; then
   echo "check-landing-nginx: FAILED"

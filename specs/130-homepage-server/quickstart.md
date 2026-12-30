@@ -44,10 +44,18 @@ pnpm e2e:landing                # neighbour
 pnpm e2e:telemetry              # neighbour
 ```
 
-The landing's browser specs also run against the new server, and their results
-are compared with a run against nginx on the same commit. Eight landing specs
-fail on `main` today; the comparison is what SC-002 asks for, and the same
-eight are the baseline until they are fixed.
+The browser specs of both pages also run against each image, on one commit
+(SC-002). Start the image with `-e TELEMETRY=false`, as the preview is, then:
+
+```bash
+cd apps/landing && THUNDERFORGE_LANDING_E2E_URL=http://127.0.0.1:<port> pnpm exec playwright test
+cd apps/demo && THUNDERFORGE_DEMO_E2E_URL=http://127.0.0.1:<port> pnpm exec playwright test
+```
+
+The demo's specs read the engine through a probe that only a
+`VITE_ENGINE_PROBE=1` build has, so for them mount such a build of `data/demo`
+over the image's own. The results are in
+[evidence/browser-specs.md](./evidence/browser-specs.md).
 
 ## 4. Speed, memory and size
 

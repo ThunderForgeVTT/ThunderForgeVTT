@@ -9669,10 +9669,17 @@ name = "thunderforge-landing-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "clap",
+ "flate2",
+ "futures-util",
+ "tempfile",
+ "thunderforge-site",
  "tokio",
  "tower",
+ "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "url",
 ]
 
 [[package]]
