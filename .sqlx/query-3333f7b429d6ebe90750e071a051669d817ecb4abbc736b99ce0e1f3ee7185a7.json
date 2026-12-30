@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT words FROM picture_reference_versions WHERE actor_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "words",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_versions",
+            "name": "words"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3333f7b429d6ebe90750e071a051669d817ecb4abbc736b99ce0e1f3ee7185a7"
+}

@@ -26,6 +26,7 @@ use crate::mcp::grant::{McpGrant, Perspective, WorldGrant};
 use crate::mcp::oauth::store::{ApprovedWorld, AuthorizeRequest, Registration};
 use crate::mcp::oauth::store_pg as oauth;
 use crate::mcp::tools::{McpSurface, build_request};
+use crate::picture_references::depicted::{Asked, DepictedAs};
 use crate::test_support::pg::{
     insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
     remove_test_world_member, test_db,
@@ -746,7 +747,7 @@ async fn assistant_tickets() {
         (
             "requestActorSheetUpload",
             "characters:write",
-            json!({ "actorId": actor, "subject": "a bandit" }),
+            json!({ "actorId": actor, "subject": "a bandit", "depictedAs": "MAN" }),
         ),
         (
             "requestActorImageUpload",
@@ -856,9 +857,13 @@ fn a_sheet_is_uploaded_like_a_portrait() {
         let player = insert_test_user(&mut db);
         insert_test_world_member(&mut db, world, player, "Player");
         let actor = actor(&state, gm, world).await;
+        let man = Asked {
+            depicted_as: Some(DepictedAs::Man),
+            words: None,
+        };
         let ask = async |user: Uuid, subject: &str| {
-            request_actor_sheet_upload_impl(&state, &person(user), Some(ORIGIN), actor, subject)
-                .await
+            let who = person(user);
+            request_actor_sheet_upload_impl(&state, &who, Some(ORIGIN), actor, subject, &man).await
         };
 
         assert_eq!(
@@ -891,7 +896,7 @@ fn a_sheet_is_uploaded_like_a_portrait() {
         let version: Uuid = body["id"].as_str().unwrap().parse().unwrap();
         assert_eq!(row(&state, &ticket).await.1, Some(version));
         let stored = sqlx::query!(
-            r#"SELECT s.subject, v.words,
+            r#"SELECT s.subject, s.depicted_as, v.words,
                           (SELECT count(*) FROM image_generation_jobs j
                            WHERE j.asset_id = v.id) AS "records!"
                    FROM actor_reference_sheets s
@@ -903,6 +908,7 @@ fn a_sheet_is_uploaded_like_a_portrait() {
         .await
         .unwrap();
         assert_eq!(stored.subject, "a bandit");
+        assert_eq!(stored.depicted_as.as_deref(), Some("man"));
         assert_eq!(stored.words, None);
         assert_eq!(stored.records, 0);
 

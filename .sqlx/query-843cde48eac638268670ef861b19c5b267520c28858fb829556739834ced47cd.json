@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE image_upload_tickets t SET used_at = $2\n         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2\n           AND (connection_id IS NULL OR EXISTS (\n               SELECT 1 FROM assistant_connections c\n               WHERE c.id = t.connection_id AND c.revoked_at IS NULL))\n         RETURNING id, user_id, target_kind, target_id, role, as_admin, subject",
+  "query": "UPDATE image_upload_tickets t SET used_at = $2\n         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > $2\n           AND (connection_id IS NULL OR EXISTS (\n               SELECT 1 FROM assistant_connections c\n               WHERE c.id = t.connection_id AND c.revoked_at IS NULL))\n         RETURNING id, user_id, target_kind, target_id, role, as_admin, subject,\n                   depicted_as, depicted_words",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,28 @@
             "name": "subject"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "depicted_as",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_upload_tickets",
+            "name": "depicted_as"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "depicted_words",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_upload_tickets",
+            "name": "depicted_words"
+          }
+        }
       }
     ],
     "parameters": {
@@ -94,8 +116,10 @@
       false,
       true,
       false,
+      true,
+      true,
       true
     ]
   },
-  "hash": "48322f2143f5c40411f71db6788f9677ed2a6d784157231b18f203f948266a5c"
+  "hash": "843cde48eac638268670ef861b19c5b267520c28858fb829556739834ced47cd"
 }

@@ -81,6 +81,8 @@ async fn an_export_holds_the_persons_own_references_only() {
         .find(|p| p.id == sheet.id)
         .unwrap();
     assert_eq!(exported.actor_id, Some(room.actor));
+    assert_eq!(exported.depicted_as.as_deref(), Some("something_else"));
+    assert_eq!(exported.depicted_words.as_deref(), Some("a construct"));
     let json = serde_json::to_string(&mine.reference_pictures).unwrap();
     assert!(!json.contains("object_key") && !json.contains(store::PREFIX));
 

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, world_id, actor_id, view_id, version, subject, words, width, height,\n                byte_size, created_at\n         FROM picture_reference_versions\n         WHERE created_by = $1 AND removed_at IS NULL\n         ORDER BY created_at ASC, id",
+  "query": "SELECT v.id, v.world_id, v.actor_id, v.view_id, v.version, v.subject,\n                  s.depicted_as AS \"depicted_as?\", s.depicted_words AS \"depicted_words?\",\n                  v.words, v.width, v.height, v.byte_size, v.created_at\n           FROM picture_reference_versions v\n           LEFT JOIN actor_reference_sheets s ON s.actor_id = v.actor_id\n           WHERE v.created_by = $1 AND v.removed_at IS NULL\n           ORDER BY v.created_at ASC, v.id",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,28 @@
       },
       {
         "ordinal": 6,
+        "name": "depicted_as?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_as"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "depicted_words?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_words"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
         "name": "words",
         "type_info": "Text",
         "origin": {
@@ -81,7 +103,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "width",
         "type_info": "Int4",
         "origin": {
@@ -92,7 +114,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "height",
         "type_info": "Int4",
         "origin": {
@@ -103,7 +125,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "byte_size",
         "type_info": "Int4",
         "origin": {
@@ -114,7 +136,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -138,11 +160,13 @@
       false,
       true,
       true,
+      true,
+      true,
       false,
       false,
       false,
       false
     ]
   },
-  "hash": "9786c16705ae2e8c9e4cdb6a8d146ac13c23c17563bf77975eceb0d8dfb1a591"
+  "hash": "f0e9ce2efda524b0773b73135e396daf5609eb2654338633b35b9ce903aad4e0"
 }

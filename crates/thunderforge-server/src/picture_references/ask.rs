@@ -7,6 +7,7 @@ use chrono::Utc;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::depicted::{self, Depicted, described};
 use super::uses::{self, Checked, Kind, Use};
 use super::{Caller, MAX_SUBJECT, database, refusal, wording};
 use crate::image_generation::admission::Requester;
@@ -18,6 +19,8 @@ use crate::mcp::grant::{Perspective, load_live_grant};
 pub struct Drawing {
     /// Who a sheet shows, in a few words.
     pub subject: Option<String>,
+    /// Whether that is a woman, a man or something else (spec 131).
+    pub depicted: depicted::Asked,
     /// A sheet started from the character's own portrait.
     pub from_portrait: bool,
     /// Characters (by actor) and one place (by view) to paint from.
@@ -28,9 +31,21 @@ pub struct Drawing {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Prepared {
     pub subject: Option<String>,
+    /// The answer a sheet will carry beside its short description.
+    pub depicted: Option<Depicted>,
     /// Set when the generator reads other words than the person wrote.
     pub painted_prompt: Option<String>,
     pub uses: Vec<Use>,
+}
+
+impl Prepared {
+    pub fn depicted_as(&self) -> Option<&'static str> {
+        self.depicted.as_ref().map(|d| d.depicted_as.as_str())
+    }
+
+    pub fn depicted_words(&self) -> Option<&str> {
+        self.depicted.as_ref()?.words.as_deref()
+    }
 }
 
 pub const WITHOUT_REFERENCES_MESSAGE: &str = "No connected image generator can paint from reference pictures. Ask again without them, or connect one that can.";
@@ -92,6 +107,11 @@ pub async fn prepare(
             "Only a character's reference sheet has a short description or starts from a portrait",
         ));
     }
+    if target.kind != TargetKind::ActorSheet && asked.depicted != depicted::Asked::default() {
+        return Err(bad(
+            "Only a character's reference sheet says whether the character is a woman, a man or something else",
+        ));
+    }
     if target.is_reference() && !asked.references.is_empty() {
         return Err(bad("A reference picture is drawn on its own"));
     }
@@ -104,17 +124,20 @@ pub async fn prepare(
                         "Describe the character in 1 to {MAX_SUBJECT} characters"
                     ))
                 })?;
+            let depicted = asked.depicted.required()?;
+            let said = described(subject, Some(&depicted));
             let (painted_prompt, uses) = if asked.from_portrait {
                 let Checked {
                     painted_prompt,
                     uses,
-                } = uses::check_portrait(conn, target.id, subject, words).await?;
+                } = uses::check_portrait(conn, target.id, &said, words).await?;
                 (painted_prompt, uses)
             } else {
-                (wording::sheet(subject, words, false), Vec::new())
+                (wording::sheet(&said, words, false), Vec::new())
             };
             Ok(Prepared {
                 subject: Some(subject.to_owned()),
+                depicted: Some(depicted),
                 painted_prompt: Some(painted_prompt),
                 uses,
             })
@@ -128,16 +151,16 @@ pub async fn prepare(
             let caller = caller(conn, who, world_id).await?;
             let checked = uses::check(conn, caller, world_id, &asked.references, words).await?;
             Ok(Prepared {
-                subject: None,
                 painted_prompt: Some(checked.painted_prompt),
                 uses: checked.uses,
+                ..Prepared::default()
             })
         }
     }
 }
 
 /// Stores what [`prepare`] made on a job just inserted, in its transaction.
-/// (The subject goes in with the job: the table requires it there.)
+/// (The subject and the answer go in with the job.)
 pub async fn store(
     conn: &mut PgConnection,
     job_id: Uuid,

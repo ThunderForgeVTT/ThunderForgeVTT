@@ -241,6 +241,9 @@ pub struct ExportedReferencePicture {
     pub view_id: Option<Uuid>,
     pub version: i32,
     pub subject: Option<String>,
+    /// What the sheet says the character is now (spec 131).
+    pub depicted_as: Option<String>,
+    pub depicted_words: Option<String>,
     pub words: Option<String>,
     pub width: i32,
     pub height: i32,

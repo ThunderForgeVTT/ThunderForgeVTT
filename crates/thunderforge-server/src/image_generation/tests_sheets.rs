@@ -55,7 +55,12 @@ async fn asked(t: &Table, user: Uuid, rest: &str) -> Uuid {
 
 /// Draws a sheet with `key` and approves it.
 async fn draw(t: &Table, user: Uuid, key: &str, subject: &str) {
-    let job = asked(t, user, &format!(r#"subject: "{subject}""#)).await;
+    let job = asked(
+        t,
+        user,
+        &format!(r#"subject: "{subject}", depictedAs: WOMAN"#),
+    )
+    .await;
     make(&t.state, key, job).await;
     accept::accept(&t.state, user, false, None, job, false)
         .await
@@ -86,7 +91,7 @@ fn a_drawn_sheet_is_the_characters_only_once_approved() {
         assert_eq!(before["subject"], Value::Null);
         assert_eq!(suggested(&t, t.gm).await, json!([]));
 
-        let job = asked(&t, t.gm, r#"subject: " a tall woman ""#).await;
+        let job = asked(&t, t.gm, r#"subject: " a tall woman ", depictedAs: WOMAN"#).await;
         make(&t.state, &key, job).await;
         // Finished, and still only a candidate (FR-004).
         assert_eq!(sheet_of(&t, t.gm).await["picture"], Value::Null);
@@ -179,7 +184,7 @@ fn a_sheet_can_start_from_the_portrait() {
     with(&on_with_references(), || async {
         let t = table();
         let (_, key) = connected_key(&t.state, t.gm).await;
-        let rest = r#"subject: "a tall woman", fromPortrait: true"#;
+        let rest = r#"subject: "a tall woman", depictedAs: WOMAN, fromPortrait: true"#;
         assert_eq!(sheet_of(&t, t.gm).await["hasPortrait"], false);
         assert!(!ask(&t.state, t.gm, t.actor, rest).await.errors.is_empty());
 

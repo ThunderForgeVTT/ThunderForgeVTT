@@ -389,9 +389,9 @@ async fn insert_within_limits(
            (id, world_id, target_kind, target_id, target_role, requested_by, requested_by_name,
             connection_id, assistant_client, prompt, negative_prompt, shape, width, height,
             seed_requested, state, deadline_at, shared_request_id, shared_by_name, queued_at,
-            subject, created_by, updated_by)
+            subject, depicted_as, depicted_words, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                 $17, $18, $19, now(), $20, $6, $6)",
+                 $17, $18, $19, now(), $20, $21, $22, $6, $6)",
         ins.id,
         ins.world_id,
         ins.target.kind.as_str(),
@@ -412,6 +412,8 @@ async fn insert_within_limits(
         request_id,
         share.sharer_name,
         ins.prepared.subject,
+        ins.prepared.depicted_as(),
+        ins.prepared.depicted_words(),
     )
     .execute(&mut *tx)
     .await?;

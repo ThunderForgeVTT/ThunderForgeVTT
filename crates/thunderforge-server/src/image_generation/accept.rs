@@ -12,6 +12,7 @@ use super::targets::{self, Target, TargetKind};
 use crate::graphql::mutations_assets::GraphQLCanvasImageAssetKind;
 use crate::graphql::mutations_world_images::{GraphQLWorldImage, WorldImageRole};
 use crate::graphql::types::{GraphQLActorImage, GraphQLLoreImageAsset};
+use crate::picture_references::depicted::Depicted;
 use crate::state::AppState;
 
 /// What accepting made.
@@ -333,14 +334,19 @@ async fn store(
         }
         TargetKind::ActorSheet | TargetKind::PlaceView => {
             use crate::picture_references::store::{Owner, approve};
-            let (owner, words) = if target.kind == TargetKind::ActorSheet {
-                let subject = reference_subject(state, job.id).await?;
-                let actor_id = target.id;
-                (Owner::Sheet { actor_id, subject }, &job.prompt)
+            let owner = if target.kind == TargetKind::ActorSheet {
+                let (subject, depicted) = reference_subject(state, job.id).await?;
+                Owner::Sheet {
+                    actor_id: target.id,
+                    subject,
+                    depicted,
+                }
             } else {
-                (Owner::View { view_id: target.id }, &job.prompt)
+                Owner::View { view_id: target.id }
             };
-            let version = approve(state, &owner, Some(words), bytes, user_id).await?;
+            // A sheet may have been asked for with no words.
+            let words = Some(job.prompt.as_str()).filter(|w| !w.is_empty());
+            let version = approve(state, &owner, words, bytes, user_id).await?;
             Ok(Accepted {
                 job_id: job.id,
                 asset_kind: super::provenance::AssetKind::Reference.as_str(),
@@ -394,17 +400,27 @@ async fn store(
     }
 }
 
-/// The short description a sheet was asked for with.
-async fn reference_subject(state: &AppState, job_id: Uuid) -> GraphQLResult<String> {
+/// The short description a sheet was asked for with, and its answer; one
+/// asked for before spec 131 has none.
+async fn reference_subject(
+    state: &AppState,
+    job_id: Uuid,
+) -> GraphQLResult<(String, Option<Depicted>)> {
     let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-    sqlx::query_scalar!(
-        "SELECT subject FROM image_generation_jobs WHERE id = $1",
+    let row = sqlx::query!(
+        "SELECT subject, depicted_as, depicted_words FROM image_generation_jobs WHERE id = $1",
         job_id
     )
     .fetch_one(&mut *conn)
     .await
-    .map_err(db)?
-    .ok_or_else(|| Error::new("The sheet has no short description"))
+    .map_err(db)?;
+    let subject = row
+        .subject
+        .ok_or_else(|| Error::new("The sheet has no short description"))?;
+    Ok((
+        subject,
+        Depicted::from_row(row.depicted_as.as_deref(), row.depicted_words),
+    ))
 }
 
 async fn set_lore_role(

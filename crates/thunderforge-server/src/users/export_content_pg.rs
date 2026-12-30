@@ -397,11 +397,13 @@ pub async fn load_content_pg(
     .await?;
     let reference_pictures = sqlx::query_as!(
         ExportedReferencePicture,
-        "SELECT id, world_id, actor_id, view_id, version, subject, words, width, height,
-                byte_size, created_at
-         FROM picture_reference_versions
-         WHERE created_by = $1 AND removed_at IS NULL
-         ORDER BY created_at ASC, id",
+        r#"SELECT v.id, v.world_id, v.actor_id, v.view_id, v.version, v.subject,
+                  s.depicted_as AS "depicted_as?", s.depicted_words AS "depicted_words?",
+                  v.words, v.width, v.height, v.byte_size, v.created_at
+           FROM picture_reference_versions v
+           LEFT JOIN actor_reference_sheets s ON s.actor_id = v.actor_id
+           WHERE v.created_by = $1 AND v.removed_at IS NULL
+           ORDER BY v.created_at ASC, v.id"#,
         user_id,
     )
     .fetch_all(&mut *conn)

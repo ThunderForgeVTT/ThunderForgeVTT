@@ -829,6 +829,8 @@ mod connection_paths;
 #[path = "report_tests.rs"]
 mod reports;
 
+#[path = "tests_depicted.rs"]
+mod depicted;
 #[path = "../picture_references/leak_tests.rs"]
 mod leaks;
 #[path = "tests_references_mcp.rs"]
