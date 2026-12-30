@@ -77,7 +77,7 @@ the same and a later token's words say woman.
 - [X] T018 Refresh `.sqlx/` and `apps/thunderforge/schema.graphql`; the contract check passes
 - [X] T019 Browser tests in `apps/web/e2e/image-generation-references.spec.ts`: a sheet with an empty box, a later token, an old sheet answered, an upload
 - [X] T020 [P] Guides: the question, what belongs on a sheet and the bearded-dwarf limit in `docs/guides/local-ai-suite.md`; the fields in `docs/guides/ai-assistants.md` (FR-035)
-- [ ] T021 `make ci` once on the finished branch
+- [X] T021 `make ci` once on the finished branch (passed 2026-12-30 on `0cddc077`, with file times renewed inside the container: the shared `tf-ci-target` cache otherwise reused a build of another checkout)
 - [ ] T022 With the owner: SC-001 to SC-004 as in quickstart.md, recorded there and in `specs/129-consistent-pictures/tasks.md` for its SC-003
 
 ---
