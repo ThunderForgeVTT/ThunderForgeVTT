@@ -160,6 +160,8 @@ export function actorAbilities(state: DemoState, actorId: string): Row[] {
       abilityName: ability.name,
       classification: ability.classification,
       gmOnly: ability.gmOnly,
+      // No sheet was imported, so nobody has their own numbers for one.
+      attackEffects: [],
     }));
 }
 

@@ -8,6 +8,9 @@ import { assetMutations, assetQueries } from "./assets";
 import { diceMutations, diceQueries } from "./dice";
 import { levelMutations, levelQueries } from "./levels";
 import { lightingMutations, lightingQueries } from "./lighting";
+import { pictureQueries } from "./pictures";
+import { rulesQueries } from "./rules";
+import { saveQueries } from "./saves";
 import { sceneMutations, sceneQueries } from "./scenes";
 import { shapeMutations, shapeQueries } from "./shapes";
 import { tokenSheetQueries } from "./tokenSheets";
@@ -21,6 +24,9 @@ export const areaQueries: Record<string, Handler> = {
   ...assetQueries,
   ...shapeQueries,
   ...assistantQueries,
+  ...pictureQueries,
+  ...rulesQueries,
+  ...saveQueries,
 };
 
 export const areaMutations: Record<string, Handler> = {

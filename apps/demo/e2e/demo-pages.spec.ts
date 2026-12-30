@@ -36,18 +36,19 @@ test.afterEach(() => {
 });
 
 test("a lore entry is written, edited and listed, and its link reaches the fighter's sheet", async () => {
-  await page.goto(`/demo/world/${WORLD_ID}/compendium?tab=lore`);
-  const table = page.getByTestId("lore-catalog-table");
+  await page.goto(`/demo/world/${WORLD_ID}/lore`);
+  const tree = page.getByTestId("lore-destination-tree");
   // The ambush's own entries are there to read before anything is written.
-  await expect(table.getByText("The Stoneward Oath")).toBeVisible({
+  await expect(tree.getByText("The Stoneward Oath")).toBeVisible({
     timeout: 30_000,
   });
 
   await page.getByTestId("new-lore-entry-title-input").fill("Camp Notes");
   await page.getByTestId("add-lore-entry-button").click();
-  await expect(table.getByText("Camp Notes")).toBeVisible();
+  // Spec 105: a new entry opens for editing, at the address it keeps.
+  await expect(page).toHaveURL(/\/lore\/[0-9a-f-]{36}\/edit$/);
+  const address = new URL(page.url()).pathname.replace(/\/edit$/, "");
 
-  await page.goto(`/demo/world/${WORLD_ID}/lore/camp-notes/edit`);
   const editor = page
     .getByTestId("lore-markdown-editor-textarea")
     .locator(".cm-content");
@@ -56,9 +57,8 @@ test("a lore entry is written, edited and listed, and its link reaches the fight
   await page.locator("#lore-entry-title").fill("Camp Notes, Night One");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Saved.")).toBeVisible();
-  await expect(page).toHaveURL(/\/lore\/camp-notes-night-one\/edit$/);
 
-  await page.goto(`/demo/world/${WORLD_ID}/lore/camp-notes-night-one/view`);
+  await page.goto(`${address}/view`);
   const link = page.locator("a.lore-link", { hasText: "Brannoc Stoneward" });
   await expect(link).toBeVisible();
   await expect(link).toHaveAttribute(
@@ -68,18 +68,19 @@ test("a lore entry is written, edited and listed, and its link reaches the fight
   await link.click();
   await expect(page.getByTestId("dnd5e-actor-sheet")).toBeVisible();
 
-  await page.goto(`/demo/world/${WORLD_ID}/compendium?tab=lore`);
-  await expect(table.getByText("Camp Notes, Night One")).toBeVisible();
+  await page.goto(`/demo/world/${WORLD_ID}/lore`);
+  await expect(tree.getByText("Camp Notes, Night One")).toBeVisible();
   expect(await refusedSoFar()).toEqual([]);
   await expect(page.getByText("Not part of the demo")).toHaveCount(0);
 });
 
-test("the compendium's Books tab says the world holds no books, rather than refusing", async () => {
+test("the Books page says the world holds no books, rather than refusing", async () => {
+  // The compendium's old Books tab, a bookmark somebody may still hold.
   await page.goto(`/demo/world/${WORLD_ID}/compendium?tab=books`);
-  await expect(page.getByRole("tab", { name: /books/i })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page).toHaveURL(new RegExp(`/world/${WORLD_ID}/books$`));
+  await expect(
+    page.getByText("No books are switched on for this world yet."),
+  ).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(await refusedSoFar()).toEqual([]);
   await expect(page.getByText("Not part of the demo")).toHaveCount(0);
@@ -154,7 +155,8 @@ test("every page of the Game Master's sidebar opens without the demo refusing an
     await page.waitForLoadState("networkidle");
     expect(await refusedSoFar(), `refused on ${link.name}`).toEqual([]);
     await expect(
-      page.getByText("Not part of the demo"),
+      // Exactly: Connections says itself that repository sync is not part.
+      page.getByText("Not part of the demo", { exact: true }),
       `toast on ${link.name}`,
     ).toHaveCount(0);
   }
