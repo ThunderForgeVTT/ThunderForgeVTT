@@ -48,8 +48,11 @@ where
         .nest_service(
             "/demo",
             get_service(
+                // A folder is not a file, so it gets the page like any other
+                // address. Left on, this would redirect `/demo/maps` to
+                // `/maps/`, outside the demo.
                 ServeDir::new(demo)
-                    .append_index_html_on_directories(true)
+                    .append_index_html_on_directories(false)
                     .fallback(ServeFile::new(index)),
             )
             .layer(map_response(asked_every_time)),
@@ -160,7 +163,13 @@ mod tests {
         build(root.path());
         let app: Router = router(Some(root.path()), &BrowserTelemetry::off());
 
-        for path in ["/demo", "/demo/", "/demo/world/demo/play"] {
+        for path in [
+            "/demo",
+            "/demo/",
+            "/demo/world/demo/play",
+            "/demo/maps",
+            "/demo/maps/",
+        ] {
             let (status, headers, body) = get(&app, path, &[]).await;
             assert_eq!(
                 (status, body.as_str()),

@@ -60,9 +60,15 @@ impl BrowserTelemetry {
         served
     }
 
+    /// Where browsers send, as a policy names it: nothing when telemetry is
+    /// off or browsers cannot send to the endpoint.
+    pub fn outside_origin(&self) -> Option<String> {
+        self.enabled.then(|| origin_of(&self.endpoint)).flatten()
+    }
+
     /// The `Content-Security-Policy` value for the demo.
     pub fn connect_src(&self) -> String {
-        match self.enabled.then(|| origin_of(&self.endpoint)).flatten() {
+        match self.outside_origin() {
             Some(origin) => format!("connect-src 'self' data: blob: {origin}"),
             None => "connect-src 'self' data: blob:".to_string(),
         }
