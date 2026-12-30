@@ -6,8 +6,9 @@
 #
 # What it runs is what needs no cluster and no database: every check in
 # `scripts/verify.mjs` (the pre-push hook's twenty-one), `make lint` (clippy
-# with -D warnings for the host and for wasm32), the web typecheck and the web
-# unit tests. Not here, and why:
+# with -D warnings for the host and for wasm32), the web typecheck, the web
+# unit tests and the homepage's production build (with its bundle check). Not
+# here, and why:
 #
 # - `cargo test`: the server crate's tests need Postgres and RustFS, and
 #   `paws run` has no service containers. They stay `make test-rust`.
@@ -79,6 +80,7 @@ steps=(
   'make check-sqlx'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
+  'pnpm -F @thunderforge/landing run build'
   "${layout_steps[@]}"
 )
 

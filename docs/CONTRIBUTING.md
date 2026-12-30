@@ -405,9 +405,10 @@ paws init    # installs the dagger CLI
 make ci
 ```
 
-It runs every `pnpm verify` check, `make lint`, and the web typecheck and
-unit tests, against the tree as a fresh checkout would hold it: paws uploads
-the working directory filtered by `.gitignore`, uncommitted edits included.
+It runs every `pnpm verify` check, `make lint`, the web typecheck and unit
+tests, and the homepage's production build, against the tree as a fresh
+checkout would hold it: paws uploads the working directory filtered by
+`.gitignore`, uncommitted edits included.
 `scripts/ci.sh` holds the steps and the toolchain versions, which follow the
 Dockerfile's.
 
