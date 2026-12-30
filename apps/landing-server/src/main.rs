@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use axum::serve::Listener as _;
 use clap::Parser as _;
 use thunderforge_landing_server::config::{Config, Flags};
+use thunderforge_landing_server::github::Github;
 use thunderforge_landing_server::resilience::{Limits, install_panic_hook};
 use thunderforge_landing_server::{AppState, app, lifecycle};
 use tracing_subscriber::EnvFilter;
@@ -42,6 +43,7 @@ async fn run(flags: Flags) -> Result<(), Box<dyn Error>> {
         static_dir: config.static_dir,
         telemetry: config.telemetry,
         limits: Limits::default(),
+        github: Github::start(&config.github_api, config.github_login)?,
     });
     let listener = lifecycle::listen(config.listen).await?;
     tracing::info!(listen = %listener.local_addr()?, "listening");

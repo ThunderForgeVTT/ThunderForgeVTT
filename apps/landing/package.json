@@ -11,6 +11,7 @@
     "dev": "pnpm run static && vite",
     "preview": "vite preview",
     "e2e": "pnpm run build && playwright test",
+    "check:homepage-server": "make -C ../.. homepage-image HOMEPAGE_IMAGE=thunderforge-homepage:check && node ./scripts/check-serving.mjs --image thunderforge-homepage:check && node ../../scripts/check-homepage-window.mjs --image thunderforge-homepage:check",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test 'src/**/*.test.ts'"
   },

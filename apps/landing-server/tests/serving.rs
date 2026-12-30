@@ -9,6 +9,8 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use tempfile::TempDir;
+use thunderforge_landing_server::config::GithubLogin;
+use thunderforge_landing_server::github::Github;
 use thunderforge_landing_server::resilience::Limits;
 use thunderforge_landing_server::{AppState, app};
 use thunderforge_site::browser_telemetry;
@@ -49,6 +51,11 @@ fn write(root: &Path, path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+/// Nothing here asks GitHub, and nothing listens there.
+fn no_github() -> Github {
+    Github::start(&"http://127.0.0.1:1".parse().unwrap(), GithubLogin::None).unwrap()
+}
+
 fn site_with(settings: &[(&str, &str)]) -> Site {
     let root = tempfile::tempdir().unwrap();
     let r = root.path();
@@ -84,6 +91,7 @@ fn site_with(settings: &[(&str, &str)]) -> Site {
             static_dir: r.join("site"),
             telemetry,
             limits: Limits::default(),
+            github: no_github(),
         }),
         _root: root,
     }
@@ -219,6 +227,7 @@ async fn the_health_check_answers_while_everything_else_is_refused() {
                 in_flight: 0,
                 ..Limits::default()
             },
+            github: no_github(),
         }),
         _root: root,
     };
