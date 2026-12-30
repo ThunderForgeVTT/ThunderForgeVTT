@@ -53,6 +53,8 @@ cd "$(dirname "$0")/.."
 # LAYOUT_CI=1 forces the tier, LAYOUT_CI=0 skips it.
 ui_paths='^(apps/web/(src|e2e-layout)/|apps/web/(index\.html|vite\.config\.mts|package\.json)$|apps/demo/(src|scripts)/|packages/(ui|layout-fit)/|packs/interface/)'
 layout_steps=()
+layout_web=()
+layout_rust=()
 if [ "${LAYOUT_CI:-}" = 1 ]; then
   ui_touched=1
 elif [ "${LAYOUT_CI:-}" = 0 ]; then
@@ -68,14 +70,12 @@ if [ "$ui_touched" = 1 ]; then
   # Natively the system libraries are in the image already, and installing
   # them would need root: only the browser is fetched (into the cache).
   if [ "$native" = 1 ]; then deps=; else deps=' --with-deps'; fi
-  layout_steps=(
-    "pnpm -F @thunderforge/web exec playwright install${deps} chromium"
-    # The world pages run on the demo, and the demo will not start without
-    # its map catalog, which is generated and gitignored. Dev profile, as
-    # `make base-maps` builds it: the image codecs are optimised in dev.
-    'cargo run -q -p thunderforge --bin thunderforge-demo-maps --features demo-maps -- examples/maps apps/demo/public/maps'
-    'pnpm e2e:layout'
-  )
+  layout_web=("pnpm -F @thunderforge/web exec playwright install${deps} chromium")
+  # The world pages run on the demo, and the demo will not start without its
+  # map catalog, which is generated and gitignored. Dev profile, as
+  # `make base-maps` builds it: the image codecs are optimised in dev.
+  layout_rust=('cargo run -q -p thunderforge --bin thunderforge-demo-maps --features demo-maps -- examples/maps apps/demo/public/maps')
+  layout_steps=('pnpm e2e:layout')
 else
   echo "ci: no UI path changed; the layout quick tier is skipped"
 fi
@@ -89,18 +89,32 @@ if [ "$native" != 1 ]; then
   wasm="scripts/ci-dist-cache.sh load && $wasm && scripts/ci-dist-cache.sh save"
 fi
 
-steps=(
-  "$wasm"
-  'pnpm install --frozen-lockfile'
-  'node scripts/verify.mjs --skip=rust-lint,engine-lint'
+# Everything between the install and the layout suite is one step of two lanes
+# that run side by side: Rust, whose commands share target/ and so take turns,
+# and web, which only reads the tree and finishes while Rust still compiles.
+# verify.mjs is run by both, each naming what it leaves to the other, so a
+# check added there runs in the web lane until someone says otherwise.
+rust_lane=(
   'make lint-host lint-wasm'
   # Lint has just compiled every checked query offline; this is the rest of
   # `make check-sqlx`, the files no query uses any more.
   'node scripts/check-sqlx-offline.mjs --stale-only'
+  'node scripts/verify.mjs --only=sdk,graphql-schema'
   'cargo test -p thunderforge-site -p thunderforge-landing-server'
+  "${layout_rust[@]}"
+)
+web_lane=(
+  'node scripts/verify.mjs --skip=rust-lint,engine-lint,sdk,graphql-schema'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
   'pnpm -F @thunderforge/landing run build'
+  "${layout_web[@]}"
+)
+
+steps=(
+  "$wasm"
+  'pnpm install --frozen-lockfile'
+  "$(printf '%q ' node scripts/side-by-side.mjs --lane rust "${rust_lane[@]}" --lane web "${web_lane[@]}")"
   "${layout_steps[@]}"
   'GC_BUILD_KEEP=1000 GC_INCREMENTAL_KEEP=1000 make gc-target'
 )
