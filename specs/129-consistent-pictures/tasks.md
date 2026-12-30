@@ -169,7 +169,8 @@ sheet, make a portrait from it, and read back its references.
 - [X] T064 Extend the `image-generation` slice in `scripts/e2e/slices.json` with the neighbours and paths named in plan.md
 - [X] T065 **Proof**: run `pnpm e2e:image-generation` and record its result and stage time here
   - 2026-12-29: 42 passed, 0 failed, 0 flaky, 0 skipped; 18.2 min of browser time in one shard, on commit c3f22100.
-- [ ] T066 Run `make ci` once on the finished branch and record the result here
+- [X] T066 Run `make ci` once on the finished branch and record the result here
+  - 2026-12-29: `make ci` succeeded on commit 78a94cd3 (30 min).
 - [ ] T067 **Owner**: SC-001, SC-002, SC-003 and SC-006 on the real card, as in quickstart.md; record the counts here
 
 ## Dependencies
