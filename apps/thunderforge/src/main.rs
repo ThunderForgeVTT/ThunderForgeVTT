@@ -834,15 +834,16 @@ async fn run() {
         // The demo comes first: `/demo` is a second client, and the first
         // one's fallback would otherwise answer for it.
         .merge(
-            thunderforge_server::static_files::demo_router(&directories, &telemetry_status.browser)
+            thunderforge_site::demo::router(directories.demo_folder(), &telemetry_status.browser)
                 .layer(from_fn_with_state(
                     app_state.clone(),
                     thunderforge_server::static_files::require_demo_offered,
                 )),
         )
         // Spec 086: the browser's runtime switch, before the clients' fallbacks.
-        .merge(thunderforge_server::telemetry::served_config::router(
+        .merge(thunderforge_site::served_config::router(
             &telemetry_status.browser,
+            thunderforge_server::telemetry::gate::is_open,
         ))
         // Spec 105: a world page's card and noindex, before the client's
         // fallback answers for `/world/*` with the plain page.

@@ -160,6 +160,11 @@ impl Directories {
         self
     }
 
+    /// The folder the demo was built into, for `thunderforge_site::demo`.
+    pub fn demo_folder(&self) -> Option<&std::path::Path> {
+        self.demo_files.as_deref().map(std::path::Path::new)
+    }
+
     pub fn create_if_not_present(&self) {
         let directories = vec![
             &self.asset_directory,

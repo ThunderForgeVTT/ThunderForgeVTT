@@ -406,16 +406,32 @@ make ci
 ```
 
 It runs every `pnpm verify` check, `make lint`'s clippy passes (in place of
-`verify`'s own two), the web typecheck and unit tests, and the homepage's
-production build, against the tree as a fresh checkout would hold it: paws
+`verify`'s own two), the web typecheck and unit tests, the homepage's
+production build, and the Rust tests of the homepage server and the crate it
+shares with the game server (`thunderforge-landing-server`,
+`thunderforge-site`), against the tree as a fresh checkout would hold it: paws
 uploads the working directory filtered by `.gitignore`, uncommitted edits
 included.
 `scripts/ci.sh` holds the steps and the toolchain versions, which follow the
 Dockerfile's.
 
-`cargo test` is not in it: the server's tests need Postgres and RustFS, and
+The rest of `cargo test` is not in it: the server's tests need Postgres and RustFS, and
 `paws run` has no service containers. Run `make test-rust`. E2E is not in it
 either; slices prove a change (above).
+
+**Where a local run and GitHub differ.** The steps come from the same script.
+What differs is around them:
+
+| | `make ci` on your machine | GitHub Actions |
+|---|---|---|
+| Tree | Your working directory: uncommitted and untracked files too, minus what `.gitignore` names | A fresh checkout: for a pull request, its merge with main; for a push, the pushed commit |
+| Layout tier (`pnpm e2e:layout`) | Runs when a UI path differs from your `origin/main`, so `git fetch` first | Pull request: always runs, because the shallow checkout has no `origin/main` to compare with. Push to main: never runs, because `origin/main` is the pushed commit itself |
+| Build cache | Cache volumes kept between runs, on whichever Dagger engine paws uses | Starts cold |
+
+`LAYOUT_CI=1 make ci` forces the layout tier. `LAYOUT_CI=0` skips it, and a
+run with it doesn't count as a pass for merging a UI change. Neither side
+warns about breaking GraphQL schema changes: the container has no history to
+compare with. `pnpm verify` on your machine does.
 
 ### E2E stacks: one per checkout, two runs at a time
 
@@ -980,3 +996,28 @@ Then in the pull request use the template provided to include details about what
 ```sh
 [Fix] Minor data issue on token events
 ```
+
+### When a pull request can merge
+
+**The maintainer's own branches** can merge on a local pass, without waiting
+for GitHub:
+
+1. Bring the branch up to date with main (`git fetch`, then merge
+   `origin/main`).
+2. Commit everything. `git status` must be clean, since `make ci` checks the
+   working directory rather than the commit.
+3. Run `make ci` on that exact commit.
+4. If it passes, the branch can be pushed, opened as a pull request and merged
+   on the maintainer's yes. If the branch or main moves first, start again.
+
+GitHub's CI still runs on main after the merge. If it goes red, fixing it
+comes before any other merge. It doesn't run the layout tier there (see
+[CI](#ci)), so for a UI change the local run is the one that checks it.
+
+A deploy may rely on the same local pass, as long as main hasn't changed
+since.
+
+**Pull requests from anyone else** wait for green GitHub CI and a review.
+
+A coding agent follows the same rule. A passing run never replaces the
+maintainer's yes: each push, pull request and merge needs its own.

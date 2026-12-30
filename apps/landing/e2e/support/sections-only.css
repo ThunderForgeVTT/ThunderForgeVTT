@@ -1,0 +1,6 @@
+/* Section pictures only (`looks.spec.ts`): the journey note is pinned to the
+   screen, not to a section, so it is in none of them. In a section taller
+   than the screen it lands somewhere else on every shot. */
+.journey {
+  visibility: hidden !important;
+}

@@ -145,12 +145,13 @@ test.describe("the room on the engine", () => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.reload();
     // A wide page swaps the frame for its board on the page's grid (spec 098
-    // FR-008): scroll again until whichever stands is on screen.
+    // FR-008), and the page above still settles: one early scroll can leave
+    // the room's first square too near the screen's edge, where the hero
+    // walks round it. Bring the room back to the middle until it runs.
     await expect(async () => {
       await roomFrame(page).evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
-      await expect(roomFrame(page)).toBeInViewport({ timeout: 500 });
-    }).toPass();
-    await expect(roomFrame(page)).toHaveClass(/engine-frame--running/, { timeout: BOOT_TIMEOUT });
+      await expect(roomFrame(page)).toHaveClass(/engine-frame--running/, { timeout: 10_000 });
+    }).toPass({ timeout: BOOT_TIMEOUT });
     await expect(roomFrame(page).getByRole("button")).toHaveCount(0);
     const named = await heroToken(page);
     await expect

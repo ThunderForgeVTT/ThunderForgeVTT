@@ -3,7 +3,9 @@
 
 use super::tier::{PROJECT_TELEMETRY_ENDPOINT, Tier, tier_for};
 use std::collections::HashMap;
-use thunderforge_server::telemetry::{BrowserTelemetry, TelemetryStatus};
+use thunderforge_server::telemetry::TelemetryStatus;
+use thunderforge_site::browser_telemetry;
+use thunderforge_site::served_config::BrowserTelemetry;
 
 const PER_SIGNAL: [&str; 3] = [
     "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
@@ -19,17 +21,8 @@ pub struct TelemetrySettings {
     pub sdk_disabled: bool,
     pub server_endpoint: String,
     pub server_tier: Tier,
-    pub browser_endpoint: String,
-    pub browser_sample_rate: f64,
-    pub browser_environment: String,
-    pub browser_tier: Tier,
-}
-
-fn is_off(v: &str) -> bool {
-    matches!(
-        v.trim().to_ascii_lowercase().as_str(),
-        "false" | "0" | "no" | "off"
-    )
+    /// What browsers are told, without the instance id.
+    browser: BrowserTelemetry,
 }
 
 impl TelemetrySettings {
@@ -46,7 +39,9 @@ impl TelemetrySettings {
                 .filter(|v| !v.is_empty())
         };
 
-        let enabled = get("TELEMETRY").is_none_or(|v| !is_off(&v));
+        // A value it could not use falls back in silence here, as it always
+        // has: the startup line says where telemetry goes.
+        let (browser, _) = browser_telemetry::read(|k| env.get(k).cloned(), "self-hosted");
         let sdk_disabled = get("OTEL_SDK_DISABLED").is_some_and(|v| v.eq_ignore_ascii_case("true"));
 
         let general = get("OTEL_EXPORTER_OTLP_ENDPOINT");
@@ -66,25 +61,12 @@ impl TelemetrySettings {
             Tier::Anonymous
         };
 
-        let browser_endpoint = get("THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT")
-            .unwrap_or_else(|| PROJECT_TELEMETRY_ENDPOINT.to_string());
-        let browser_sample_rate = get("THUNDERFORGE_BROWSER_TELEMETRY_SAMPLE_RATE")
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|r| r.is_finite())
-            .map_or(1.0, |r| r.clamp(0.0, 1.0));
-        let browser_environment = get("THUNDERFORGE_BROWSER_TELEMETRY_ENVIRONMENT")
-            .unwrap_or_else(|| "self-hosted".to_string());
-        let browser_tier = tier_for(&browser_endpoint);
-
         Self {
-            enabled,
+            enabled: browser.enabled,
             sdk_disabled,
             server_endpoint,
             server_tier,
-            browser_endpoint,
-            browser_sample_rate,
-            browser_environment,
-            browser_tier,
+            browser,
         }
     }
 
@@ -95,12 +77,8 @@ impl TelemetrySettings {
 
     pub fn browser(&self, instance_id: &str) -> BrowserTelemetry {
         BrowserTelemetry {
-            enabled: self.enabled,
-            endpoint: self.browser_endpoint.clone(),
-            sample_rate: self.browser_sample_rate,
-            environment: self.browser_environment.clone(),
-            tier: self.browser_tier,
-            instance_id: instance_id.to_string(),
+            instance_id: Some(instance_id.to_string()),
+            ..self.browser.clone()
         }
     }
 
@@ -145,7 +123,7 @@ mod tests {
         let s = env(&[]);
         assert_eq!(s.server_endpoint, PROJECT_TELEMETRY_ENDPOINT);
         assert_eq!(s.server_tier, Tier::Anonymous);
-        assert_eq!(s.browser_tier, Tier::Anonymous);
+        assert_eq!(s.browser.tier, Tier::Anonymous);
         assert!(s.exporting());
     }
 
@@ -207,11 +185,11 @@ mod tests {
         assert_eq!(b.sample_rate, 0.25);
         assert_eq!(b.environment, "staging");
         assert_eq!(b.tier, Tier::Operator);
-        assert_eq!(b.instance_id, "iid");
+        assert_eq!(b.instance_id.as_deref(), Some("iid"));
 
         for (given, rate) in [("7", 1.0), ("-2", 0.0), ("nope", 1.0), ("NaN", 1.0)] {
             let s = env(&[("THUNDERFORGE_BROWSER_TELEMETRY_SAMPLE_RATE", given)]);
-            assert_eq!(s.browser_sample_rate, rate, "{given}");
+            assert_eq!(s.browser.sample_rate, rate, "{given}");
         }
         assert_eq!(env(&[]).browser("x").environment, "self-hosted");
     }

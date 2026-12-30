@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 import { expectClean, openLanding, SCHEMES } from "./support/page.ts";
 
 /**
@@ -15,6 +16,9 @@ import { expectClean, openLanding, SCHEMES } from "./support/page.ts";
  *   they come from GitHub;
  * - the dice tray's felt (results and history): the tray's seed comes from
  *   `crypto`.
+ *
+ * Hidden, because it is in no section: the journey note, pinned to the
+ * screen (`support/sections-only.css`).
  */
 
 const SECTIONS: { name: string; selector: string }[] = [
@@ -36,6 +40,8 @@ const SECTIONS: { name: string; selector: string }[] = [
   { name: "footer", selector: '[data-section="footer"]' },
 ];
 
+const SECTIONS_ONLY = fileURLToPath(new URL("./support/sections-only.css", import.meta.url));
+
 const masks = (page: Page) => [
   page.locator(".count"),
   page.locator(".stars-count"),
@@ -56,6 +62,7 @@ for (const scheme of SCHEMES) {
           caret: "hide",
           maxDiffPixelRatio: 0.01,
           mask: masks(page),
+          stylePath: SECTIONS_ONLY,
         });
       }
       expectClean(opened);
