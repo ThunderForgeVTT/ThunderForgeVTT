@@ -32,15 +32,19 @@ async function run() {
     force: args.force,
     profile: engineProfile(process.env.CI === "true" ? "release" : "dev"),
   });
-  // The web imports this the same way it imports the engine, so it has to
-  // exist before the frontend is built. Cheap when it already does.
-  await ensurePdfBuild({ force: args.force });
-  await buildSheetReaders({ force: args.force });
-  // The demo's in-page backend rolls with this (spec 074).
+  // The dice (the demo's in-page backend rolls with them, spec 074) go before
+  // the rest and alone: the first release build fetches wasm-pack's wasm-opt,
+  // which must not be fetched twice at once.
   await ensureDiceBuild({ force: args.force });
-  // The demo's fight rules (spec 079): the demo build imports them, and the
-  // image builds the demo after `--only-wasm`.
-  await ensureCombatBuild({ force: args.force });
+  // The web and the demo import these the way they import the engine, so they
+  // exist before any frontend is built: the PDF and sheet readers, and the
+  // fight rules (spec 079). Side by side: cargo takes turns on target/, and
+  // the wasm-opt passes, one core each and most of the time, overlap.
+  await Promise.all([
+    ensurePdfBuild({ force: args.force }),
+    buildSheetReaders({ force: args.force }),
+    ensureCombatBuild({ force: args.force }),
+  ]);
 
   if (args.onlyWasm) {
     log("build", "--only-wasm set, skipping frontend/backend builds.");
