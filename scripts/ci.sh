@@ -80,6 +80,8 @@ steps=(
   'make check-sqlx'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
+  'pnpm -F @thunderforge/landing run typecheck'
+  'pnpm -F @thunderforge/landing run test'
   'pnpm -F @thunderforge/landing run build'
   "${layout_steps[@]}"
 )
