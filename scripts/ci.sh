@@ -79,8 +79,17 @@ else
   echo "ci: no UI path changed; the layout quick tier is skipped"
 fi
 
+# The wasm packages are kept between runs in a cache volume of their own, one
+# per wasm-pack version, which their pkg.sum leaves out.
+# build.mjs still checks each one against everything it is built from, and
+# rebuilds what changed. Natively dist/ belongs to the checkout: nothing to do.
+wasm='ENGINE_PROFILE=dev node scripts/build.mjs --only-wasm'
+if [ "$native" != 1 ]; then
+  wasm="scripts/ci-dist-cache.sh load && $wasm && scripts/ci-dist-cache.sh save"
+fi
+
 steps=(
-  'ENGINE_PROFILE=dev node scripts/build.mjs --only-wasm'
+  "$wasm"
   'pnpm install --frozen-lockfile'
   'node scripts/verify.mjs --skip=rust-lint,engine-lint'
   'make lint-host lint-wasm'
@@ -123,5 +132,6 @@ exec paws run \
   --cache tf-ci-cargo-registry=/usr/local/cargo/registry \
   --cache tf-ci-pnpm-store=/root/.local/share/pnpm/store \
   --cache tf-ci-wasm-pack=/root/.cache \
+  --cache "tf-ci-dist-${WASM_PACK_VERSION}=/cache/dist" \
   --step 'git init -q && git add -A' \
   "${paws_steps[@]}"
