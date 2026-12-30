@@ -33,7 +33,7 @@ const LONGEST_PATH: usize = 1024;
 const LONGEST_NAME: usize = 255;
 
 pub fn router(folder: &Path, telemetry: &BrowserTelemetry) -> Router {
-    Router::new()
+    let files = Router::new()
         .route_service(
             "/",
             get_service(ServeFile::new(folder.join(HOMEPAGE)))
@@ -55,7 +55,13 @@ pub fn router(folder: &Path, telemetry: &BrowserTelemetry) -> Router {
                 .layer(map_response(asked_every_time)),
         )
         .layer(from_fn(honest_ranges))
-        .layer(from_fn(no_impossible_names))
+        .layer(from_fn(no_impossible_names));
+    compressed(files)
+}
+
+/// `routes`, gzipped for a browser that accepts it.
+pub fn compressed(routes: Router) -> Router {
+    routes
         .layer(
             CompressionLayer::new()
                 .quality(CompressionLevel::Precise(GZIP_LEVEL))

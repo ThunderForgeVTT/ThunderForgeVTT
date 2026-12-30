@@ -9669,10 +9669,15 @@ name = "thunderforge-landing-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.23.1",
  "clap",
  "flate2",
  "futures-util",
+ "jsonwebtoken",
+ "reqwest",
+ "serde_json",
  "tempfile",
+ "thunderforge-repo-host",
  "thunderforge-site",
  "tokio",
  "tower",
