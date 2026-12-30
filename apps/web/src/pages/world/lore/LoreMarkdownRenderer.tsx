@@ -1,6 +1,7 @@
 import "@/pages/world/lore/LoreMarkdownRenderer.scss";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { routeOf } from "@/lib/appHref";
 import { cn } from "@/lib/utils";
 import type { LoreLeadRecord } from "@/types/lore";
 import { useLinkPreview } from "@/pages/world/lore/LoreLinkPreview";
@@ -127,7 +128,7 @@ export function LoreMarkdownRenderer({
         const href = inAppLinkTarget(event);
         if (href) {
           event.preventDefault();
-          navigate(href);
+          navigate(routeOf(href));
         }
       }}
       onMouseOver={(event) => preview.show(event.target as Element)}
