@@ -172,6 +172,13 @@ sheet, make a portrait from it, and read back its references.
 - [X] T066 Run `make ci` once on the finished branch and record the result here
   - 2026-12-29: `make ci` succeeded on commit 78a94cd3 (30 min).
 - [ ] T067 **Owner**: SC-001, SC-002, SC-003 and SC-006 on the real card, as in quickstart.md; record the counts here
+  - 2026-12-29, pictures painted by `likeness` (seed 1, RTX 3090 Ti, 46 in
+    4 min 37 s), matched by the owner on a page without names:
+    SC-001 30 of 30, SC-002 10 of 10. Both met.
+  - Seen in the same pictures: the character was painted twice in 2 of the 30;
+    rain, snow and fog on the keep changed the sky and light but hardly showed
+    as weather.
+  - Still open: SC-003 and SC-006.
 
 ## Dependencies
 
