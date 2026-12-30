@@ -3,6 +3,10 @@ import { defineConfig, devices } from "@playwright/test";
 // The landing is proved as it ships: the built page behind `vite preview`.
 // `pnpm run e2e` builds it first. A port of its own, beside the demo's 5193.
 const port = Number(process.env.THUNDERFORGE_LANDING_E2E_PORT ?? 5211);
+// Spec 130: a server that is already running (its origin, such as
+// `http://127.0.0.1:8080`), to run the same specs against an image. Start it
+// with `TELEMETRY=false`, as the preview is.
+const given = process.env.THUNDERFORGE_LANDING_E2E_URL;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -16,7 +20,7 @@ export default defineConfig({
   reporter: [["list"]],
   timeout: 60_000,
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
+    baseURL: given ?? `http://127.0.0.1:${port}`,
     actionTimeout: 15_000,
     screenshot: "only-on-failure",
     launchOptions: {
@@ -63,11 +67,13 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: `pnpm exec vite preview --strictPort --port ${port}`,
-    url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: false,
-    timeout: 60_000,
-    env: { LANDING_PREVIEW_PORT: String(port) },
-  },
+  webServer: given
+    ? undefined
+    : {
+        command: `pnpm exec vite preview --strictPort --port ${port}`,
+        url: `http://127.0.0.1:${port}/`,
+        reuseExistingServer: false,
+        timeout: 60_000,
+        env: { LANDING_PREVIEW_PORT: String(port) },
+      },
 });
