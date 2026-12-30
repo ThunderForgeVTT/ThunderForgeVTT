@@ -406,8 +406,10 @@ make ci
 ```
 
 It runs every `pnpm verify` check, `make lint`'s clippy passes (in place of
-`verify`'s own two), and the web typecheck and unit tests, against the tree as a fresh checkout would hold it: paws uploads
-the working directory filtered by `.gitignore`, uncommitted edits included.
+`verify`'s own two), the web typecheck and unit tests, and the homepage's
+production build, against the tree as a fresh checkout would hold it: paws
+uploads the working directory filtered by `.gitignore`, uncommitted edits
+included.
 `scripts/ci.sh` holds the steps and the toolchain versions, which follow the
 Dockerfile's.
 

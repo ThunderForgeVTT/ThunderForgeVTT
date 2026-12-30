@@ -7,7 +7,8 @@
 # What it runs is what needs no cluster and no database: every check in
 # `scripts/verify.mjs` (the pre-push hook's twenty-one) but its two clippy
 # ones, which `make lint-host lint-wasm` covers with more targets and
-# -D warnings; the `.sqlx/` check; the web typecheck and the web unit tests.
+# -D warnings; the `.sqlx/` check; the web typecheck; the web unit tests and
+# the homepage's production build (with its bundle check).
 #
 # Not `make lint`: it trims target/ to the newest few builds of each crate,
 # and one CI run builds a dependency in about a dozen configurations, so the
@@ -88,6 +89,7 @@ steps=(
   'node scripts/check-sqlx-offline.mjs --stale-only'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
+  'pnpm -F @thunderforge/landing run build'
   "${layout_steps[@]}"
   'GC_BUILD_KEEP=1000 GC_INCREMENTAL_KEEP=1000 make gc-target'
 )

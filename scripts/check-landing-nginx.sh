@@ -58,7 +58,9 @@ CONTAINER=""
 FAILED=0
 cleanup() {
   [[ -n "$CONTAINER" ]] && docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  [[ -n "$STUB" ]] && rm -rf "$STUB"
+  # An `if`, not `&&`: this is the trap's last command, so with no stub a
+  # false test would turn a pass into exit 1.
+  if [[ -n "$STUB" ]]; then rm -rf "$STUB"; fi
 }
 trap cleanup EXIT
 

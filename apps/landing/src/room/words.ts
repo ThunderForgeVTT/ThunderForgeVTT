@@ -1,8 +1,8 @@
 import { describePlace, type Outcome, type RoomScript, type RoomState } from "@thunderforge/encounter";
 
 // Spec 091: what the page says after each action, one line per outcome. The
-// referee picks the outcome; this only puts it in words. Placeholder copy
-// until the owner approves it (T061). FR-008: never "live", "connected",
+// referee picks the outcome; this only puts it in words. The owner
+// approved the copy on 2026-12-29 (T062). FR-008: never "live", "connected",
 // "online" or "multiplayer". The simulation sentence sits in `App.tsx`,
 // outside the lazy chunk, so it is on the page before the room is.
 

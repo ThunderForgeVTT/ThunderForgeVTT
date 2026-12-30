@@ -58,6 +58,8 @@ test.describe("the room on the engine", () => {
 
     // Scenario 9: the simulation sentence and the credit beside the frame.
     await expect(room(page).getByText("A simulation.")).toBeVisible();
+    // FR-008: it runs in the visitor's browser, and the page plays the server.
+    await expect(room(page).getByText(/runs in your browser, where this page has borrowed the server's hat/)).toBeVisible();
     await expect(room(page).locator(".room-caption").getByRole("link", { name: "CC BY-SA 4.0" })).toBeVisible();
 
     await bootRoom(page);

@@ -3,9 +3,10 @@
 //
 // Run at the end of `build`. Fails when
 //   - the telemetry chunk is over 25 KB brotli, or
-//   - the page's document asks for a different number of scripts than it did
-//     before telemetry: one entry module and one shared preload. Telemetry is
-//     imported only after the served config said yes, so it must never add
+//   - the page's document asks for a different number of scripts than it does
+//     without telemetry: one entry module and no preload (rolldown 1.6 keeps
+//     React in the entry; before it, React was one shared preload). Telemetry
+//     is imported only after the served config said yes, so it must never add
 //     one.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import { brotliCompressSync, constants } from "node:zlib";
 
 const DIST = new URL("../dist/", import.meta.url).pathname;
 const LIMIT = 25 * 1024;
-const EXPECTED = { scripts: 1, preloads: 1 };
+const EXPECTED = { scripts: 1, preloads: 0 };
 
 const problems = [];
 
@@ -51,5 +52,5 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(
-  `check-telemetry-size: index.html loads ${scripts} script and ${preloads} preload, as before`,
+  `check-telemetry-size: index.html loads ${scripts} script(s) and ${preloads} preload(s), as expected`,
 );
