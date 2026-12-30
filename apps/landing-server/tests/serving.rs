@@ -398,6 +398,24 @@ async fn other_text_is_gzipped_with_a_weak_tag() {
 }
 
 #[tokio::test]
+async fn a_browser_that_refuses_a_plain_file_still_gets_one() {
+    let site = site();
+    for encoding in ["identity;q=0", "*;q=0"] {
+        for path in ["/", "/assets/index-abc.js", "/demo/", "/social-card.png"] {
+            let answer = site
+                .ask("GET", path, &[("accept-encoding", encoding)])
+                .await;
+            assert_eq!(answer.status, StatusCode::OK, "{path}, {encoding}");
+            assert_eq!(
+                answer.header("content-encoding"),
+                None,
+                "{path}, {encoding}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn head_has_gets_headers_and_no_body() {
     let site = site();
     for encoding in ["", "gzip", "gzip, br"] {

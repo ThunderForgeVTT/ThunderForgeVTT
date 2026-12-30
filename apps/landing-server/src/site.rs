@@ -62,6 +62,7 @@ pub fn router(folder: &Path, telemetry: &BrowserTelemetry) -> Router {
                 .compress_when(SizeAbove::new(GZIP_FROM_BYTES).and(worth_compressing)),
         )
         .layer(map_response(weak_tag_when_compressed))
+        .layer(from_fn(always_acceptable))
 }
 
 fn worth_compressing(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
@@ -101,6 +102,28 @@ async fn weak_tag_when_compressed(mut response: Response) -> Response {
     response
 }
 
+/// `CompressionLayer` refuses with 406 when a browser rules out every encoding,
+/// the plain file included (`identity;q=0`). nginx sends the plain file, and a
+/// page is worth more than a refusal.
+async fn always_acceptable(request: Request, next: Next) -> Response {
+    let mut plain = without_body(&request);
+    plain.headers_mut().remove(header::ACCEPT_ENCODING);
+    let answer = next.clone().run(request).await;
+    if answer.status() == StatusCode::NOT_ACCEPTABLE {
+        return next.run(plain).await;
+    }
+    answer
+}
+
+/// The same request, to ask again. Only GET and HEAD get this far.
+fn without_body(request: &Request) -> Request {
+    let mut copy = Request::new(axum::body::Body::empty());
+    *copy.method_mut() = request.method().clone();
+    *copy.uri_mut() = request.uri().clone();
+    *copy.headers_mut() = request.headers().clone();
+    copy
+}
+
 /// A name no file can have is a miss, not a failure.
 async fn no_impossible_names(request: Request, next: Next) -> Response {
     let path = request.uri().path();
@@ -127,10 +150,7 @@ async fn honest_ranges(mut request: Request, next: Next) -> Response {
         return next.run(request).await;
     };
 
-    let mut whole = Request::new(axum::body::Body::empty());
-    *whole.method_mut() = request.method().clone();
-    *whole.uri_mut() = request.uri().clone();
-    *whole.headers_mut() = request.headers().clone();
+    let mut whole = without_body(&request);
     whole.headers_mut().remove(header::RANGE);
 
     let part = next.clone().run(request).await;
