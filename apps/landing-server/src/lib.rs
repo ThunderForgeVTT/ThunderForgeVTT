@@ -1,34 +1,54 @@
 //! `thunderforge-landing-server`: thunderforge.dev on our own server
 //! (spec 130, ADR-130).
 //!
-//! It answers its health check and nothing else yet. The site, the GitHub
-//! window, the log and the metrics follow in `specs/130-homepage-server/tasks.md`.
+//! It serves the homepage, the browser demo and the served telemetry config.
+//! The GitHub window, the access log and the metrics follow in
+//! `specs/130-homepage-server/tasks.md`.
+
+use std::path::PathBuf;
 
 use axum::Router;
+use axum::http::header;
 use axum::routing::get;
+use thunderforge_site::served_config::BrowserTelemetry;
 
-/// Everything the public address answers.
-pub fn app() -> Router {
-    Router::new().route("/healthz", get(async || "ok\n"))
+pub mod config;
+mod headers;
+pub mod lifecycle;
+pub mod resilience;
+mod site;
+
+use resilience::Limits;
+
+/// What the public address needs to answer.
+#[derive(Clone, Debug)]
+pub struct AppState {
+    pub static_dir: PathBuf,
+    pub telemetry: BrowserTelemetry,
+    pub limits: Limits,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::{Body, to_bytes};
-    use axum::http::{Request, StatusCode};
-    use tower::ServiceExt as _;
-
-    #[tokio::test]
-    async fn the_health_check_answers_ok() {
-        let request = Request::get("/healthz").body(Body::empty()).unwrap();
-        let response = app().oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(
-            response.headers()["content-type"],
-            "text/plain; charset=utf-8"
-        );
-        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        assert_eq!(body, "ok\n");
-    }
+/// Everything the public address answers (`contracts/serving.md`).
+///
+/// The health check is outside the limits: a busy server is not a broken one.
+/// So is the redirect, which the shared demo routes would answer with the
+/// page; the homepage has always sent the address with the slash.
+pub fn app(state: &AppState) -> Router {
+    let site = site::router(&state.static_dir, &state.telemetry);
+    Router::new()
+        .route("/healthz", get(async || "ok\n"))
+        .route(
+            "/demo",
+            get(async || {
+                (
+                    axum::http::StatusCode::MOVED_PERMANENTLY,
+                    [(header::LOCATION, "/demo/")],
+                )
+            }),
+        )
+        .fallback_service(resilience::protect(site, state.limits))
+        .layer(axum::middleware::from_fn_with_state(
+            headers::Policies::new(&state.telemetry),
+            headers::every_answer,
+        ))
 }
