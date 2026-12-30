@@ -178,7 +178,12 @@ sheet, make a portrait from it, and read back its references.
   - Seen in the same pictures: the character was painted twice in 2 of the 30;
     rain, snow and fog on the keep changed the sky and light but hardly showed
     as weather.
-  - Still open: SC-003 and SC-006.
+  - 2026-12-29, SC-003, the owner by hand on a warmed-up suite: 73 s from
+    asking for the sheet to accepting the portrait (server times; typing the
+    first description is not in them). Not counted as met: the owner had to
+    describe the character again for the portrait to match, and a token
+    without that came out as a man. Spec 131 covers it and repeats the run.
+  - Still open: SC-003 (through spec 131) and SC-006.
 
 ## Dependencies
 
