@@ -131,6 +131,8 @@ function revisionView(state: DemoState, revision: Row): Row {
   const gm = viewerIsGm(state);
   return {
     ...revision,
+    // No assistant reaches the demo: a person wrote every revision.
+    viaAssistant: false,
     renderedHtml: () =>
       renderLore(state, String(revision.contentMarkdown ?? ""), gm),
   };
@@ -197,7 +199,7 @@ function members(): string[] {
 }
 
 /** Spec 105 (R4): a hidden entry is the Game Master's until shown. */
-function visibleLore(state: DemoState): Row[] {
+export function visibleLore(state: DemoState): Row[] {
   const gm = viewerIsGm(state);
   return state.lore.filter(
     (e) =>

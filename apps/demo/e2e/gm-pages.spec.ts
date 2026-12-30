@@ -22,6 +22,8 @@ let page: Page;
 let outside: string[];
 
 const W = `/world/${WORLD_ID}`;
+/** The seeded lore entry "The Ambush", at its address by id. */
+const AMBUSH = `${W}/lore/d0000000-0000-4000-0014-000000000002`;
 const FAKE = "00000000-0000-4000-8000-000000000000";
 
 test.describe.configure({ mode: "serial" });
@@ -167,7 +169,6 @@ const NOTICE: { route: string; area: string; page: string }[] = [
     area: "Invite links",
     page: "This link could not be opened",
   },
-  { route: "/worlds/create", area: "That feature", page: "Create a new world" },
 ];
 
 test("pages that reach for a server say which part is not part of the demo", async () => {
@@ -237,6 +238,7 @@ test("a sign-in provider's return and an instance invitation lead nowhere but We
 const WORKS: { route: string; heading: string | RegExp }[] = [
   { route: "/welcome", heading: "Welcome back to ThunderForge." },
   { route: "/worlds", heading: "Every world in your library." },
+  { route: "/worlds/create", heading: "Create a new world" },
   { route: "/library", heading: "Your library" },
   { route: "/legal/dmca", heading: "DMCA / Copyright Policy" },
   { route: "/legal/terms", heading: "Terms of Service" },
@@ -246,14 +248,19 @@ const WORKS: { route: string; heading: string | RegExp }[] = [
   { route: `${W}/paused`, heading: "Play has resumed" },
   { route: `${W}/actor-select`, heading: "Choose your character" },
   { route: `${W}/collections`, heading: "Collections" },
-  { route: `${W}/compendium`, heading: "A World To Try artifacts" },
+  { route: `${W}/npcs`, heading: "NPCs" },
+  { route: `${W}/items`, heading: "Items" },
+  { route: `${W}/books`, heading: "Books" },
+  { route: `${W}/abilities`, heading: "Abilities" },
+  { route: `${W}/rules`, heading: "Rules coverage" },
+  { route: `${W}/compendium?tab=brought`, heading: "A World To Try" },
   { route: `${W}/compendium/npc/new`, heading: "New NPC" },
   { route: `${W}/compendium/item/new`, heading: "New item" },
   { route: `${W}/scenes`, heading: "Scenes" },
   { route: `${W}/players`, heading: "Players" },
-  { route: `${W}/lore/the-ambush/view`, heading: "The Ambush" },
-  { route: `${W}/lore/the-ambush/edit`, heading: "The Ambush" },
-  { route: `${W}/lore/the-ambush/history`, heading: "The Ambush" },
+  { route: `${AMBUSH}/view`, heading: "The Ambush" },
+  { route: `${AMBUSH}/edit`, heading: "The Ambush" },
+  { route: `${AMBUSH}/history`, heading: "The Ambush" },
   { route: `${W}/settings/system`, heading: "A World To Try" },
   { route: "/settings/account", heading: "Your account" },
   { route: "/status", heading: "ThunderForge instance status" },
@@ -263,7 +270,7 @@ const WORKS: { route: string; heading: string | RegExp }[] = [
 test("every other page opens with nothing refused", async () => {
   for (const { route, heading } of WORKS) {
     await open(route);
-    await expect(page, route).toHaveURL(new RegExp(`/demo${route}$`));
+    await expect(page, route).toHaveURL(`/demo${route}`);
     await expect(
       page.getByRole("heading", { name: heading }).first(),
       route,
