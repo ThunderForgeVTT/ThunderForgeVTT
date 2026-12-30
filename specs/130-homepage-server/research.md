@@ -58,6 +58,9 @@ bundle, which follows the same caching rule.
 | A GitHub answer that is neither good nor listed in nginx's stale rule (401, 404) no longer replaces the last good one | FR-011 wants the last good answer kept |
 | A failed GitHub request without a last good answer gives a short fixed JSON body, with no text from GitHub | FR-015; the page reads only whether it succeeded |
 | The last good answer expires a week after it was fetched, not a week after it was last asked for | what FR-011 says |
+| The security headers are on every answer; nginx leaves some off hashed files, served configs, `engine.json` and the redirect | the serving contract asks for them everywhere; found by T016 |
+| A folder's address (`/room/`) is 404, not 403 | the contract's "anything else"; nothing links to one; found by T016 |
+| `/telemetry.json`, `/demo` and `/healthz` refuse methods other than GET and HEAD with 405; nginx answers them | the contract is GET and HEAD only; found by T016 |
 
 The serving checks hold this list. Any other difference fails them.
 

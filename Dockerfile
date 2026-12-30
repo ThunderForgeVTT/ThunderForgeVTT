@@ -354,6 +354,38 @@ COPY --from=landing-build /build/apps/landing/dist /usr/share/nginx/html
 COPY --from=landing-build /build/data/demo /usr/share/nginx/html/demo
 EXPOSE 8080
 
+# --- the homepage on our own server (spec 130) --------------------------------
+#
+# The same site as `landing`, from the same stage, served by
+# apps/landing-server instead of nginx. Build it with `make homepage-image`.
+# `landing` stays until the owner has accepted this one in production. It cooks
+# only its own dependencies, into a cache of its own, as the gateway does.
+FROM toolchain AS homepage-cook
+WORKDIR /build
+ENV CARGO_TERM_COLOR=never \
+  SQLX_OFFLINE=true
+COPY .cargo .cargo
+COPY --from=planner /build/recipe.json recipe.json
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-homepage \
+  cargo chef cook --release --recipe-path recipe.json -p thunderforge-landing-server
+
+FROM homepage-cook AS homepage-build
+COPY . .
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-homepage \
+  cargo build --release -p thunderforge-landing-server \
+  && install -D target/release/thunderforge-landing-server /out/thunderforge-landing-server \
+  && strip /out/thunderforge-landing-server
+
+# Distroless for the reasons `telemetry-gateway` gives below. Every setting has
+# its default in the program (specs/130-homepage-server/contracts/settings.md).
+FROM gcr.io/distroless/cc-debian13:nonroot AS homepage
+COPY --from=homepage-build /out/thunderforge-landing-server /usr/local/bin/
+COPY --from=landing-build /build/apps/landing/dist /srv/site
+COPY --from=landing-build /build/data/demo /srv/site/demo
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/thunderforge-landing-server"]
+
 # --- the public telemetry gateway (spec 086) ---------------------------------
 #
 # Its own image: the OTLP intake in front of the collector, published by
