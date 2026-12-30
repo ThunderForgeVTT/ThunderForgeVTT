@@ -102,6 +102,7 @@ opentelemetry-otlp = { version = "0.33.1", default-features = false, features = 
 tracing-opentelemetry = "0.34.0"
 opentelemetry-appender-tracing = "0.33.1"
 thunderforge-telemetry-policy = { path = "../../crates/thunderforge-telemetry-policy" }
+thunderforge-site = { path = "../../crates/thunderforge-site" }
 uuid = { version = "1.30.0", features = ["serde", "v7"] }
 serde = { version = "1.0.230", features = ["derive"] }
 # `thunderforge-demo-maps` writes its listing with it; the tests already did.

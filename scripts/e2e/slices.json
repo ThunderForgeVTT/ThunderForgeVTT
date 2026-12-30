@@ -1423,6 +1423,7 @@
         "apps/thunderforge/src/telemetry/**",
         "crates/thunderforge-server/src/telemetry/**",
         "crates/thunderforge-telemetry-policy/**",
+        "crates/thunderforge-site/**",
         "apps/web/src/telemetry/**",
         "apps/web/src/components/AppErrorBoundary.tsx",
         "apps/web/src/engine/bevy/loadSignals.ts",

@@ -406,14 +406,16 @@ make ci
 ```
 
 It runs every `pnpm verify` check, `make lint`'s clippy passes (in place of
-`verify`'s own two), the web typecheck and unit tests, and the homepage's
-production build, against the tree as a fresh checkout would hold it: paws
+`verify`'s own two), the web typecheck and unit tests, the homepage's
+production build, and the Rust tests of the homepage server and the crate it
+shares with the game server (`thunderforge-landing-server`,
+`thunderforge-site`), against the tree as a fresh checkout would hold it: paws
 uploads the working directory filtered by `.gitignore`, uncommitted edits
 included.
 `scripts/ci.sh` holds the steps and the toolchain versions, which follow the
 Dockerfile's.
 
-`cargo test` is not in it: the server's tests need Postgres and RustFS, and
+The rest of `cargo test` is not in it: the server's tests need Postgres and RustFS, and
 `paws run` has no service containers. Run `make test-rust`. E2E is not in it
 either; slices prove a change (above).
 

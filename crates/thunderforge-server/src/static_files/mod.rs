@@ -33,20 +33,21 @@
 //! visitor downloads the engine once, not once per visit. The page that names
 //! them is sent as `no-cache`, so a deploy is seen on the next load. Uploads
 //! share `/assets` but keep their names across edits, so they are left alone.
+//! The rule itself, and the demo's routes, are in `thunderforge_site`, shared
+//! with the homepage server (spec 130).
 
 use crate::config::Directories;
 use crate::errors::handler_404;
 use crate::settings::features::{DEMO, flag_on};
 use crate::state::AppState;
-use crate::telemetry::BrowserTelemetry;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Router, middleware::map_response, routing::get_service};
 use std::path::Path;
+use thunderforge_site::caching::{asked_every_time, kept_forever};
 use tower_http::services::{ServeDir, ServeFile};
-use tower_http::set_header::SetResponseHeaderLayer;
 
 /// Spec 105: a world link's card, and noindex on every world page.
 pub mod world_preview;
@@ -106,75 +107,6 @@ where
     } else {
         router.fallback(handler_404)
     }
-}
-
-/// The demo (spec 074), at `/demo`.
-///
-/// A second client, built apart from the first and served the same way: its
-/// files, and its own `index.html` for any path under `/demo` that is not
-/// one. A server started without `--demo-dir`, or pointed at a directory with
-/// nothing built in it, mounts nothing, and `/demo` falls to whatever answers
-/// every other unknown path.
-///
-/// Whether the instance offers it is not decided here; see
-/// [`require_demo_offered`].
-///
-/// Every answer under `/demo` carries the telemetry `connect-src` (spec 086,
-/// contracts/served-config-and-csp.md): `'self'`, plus the configured
-/// endpoint's origin when telemetry is on. Built once, here.
-pub fn demo_router<S>(directories: &Directories, telemetry: &BrowserTelemetry) -> Router<S>
-where
-    S: Clone + Send + Sync + 'static,
-{
-    let Some(demo) = directories.demo_files.as_deref().map(Path::new) else {
-        return Router::new();
-    };
-    let index = demo.join("index.html");
-    if !index.is_file() {
-        return Router::new();
-    }
-    Router::new()
-        .nest_service(
-            "/demo/assets",
-            get_service(ServeDir::new(demo.join("assets"))).layer(map_response(kept_forever)),
-        )
-        .nest_service(
-            "/demo",
-            get_service(
-                ServeDir::new(demo)
-                    .append_index_html_on_directories(true)
-                    .fallback(ServeFile::new(index)),
-            )
-            .layer(map_response(asked_every_time)),
-        )
-        .layer(SetResponseHeaderLayer::overriding(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_str(&telemetry.connect_src())
-                .unwrap_or_else(|_| HeaderValue::from_static("connect-src 'self' data: blob:")),
-        ))
-}
-
-/// A built file, named by its own hash: kept until a build renames it. A miss
-/// is not kept, because the next build may put a file at that name.
-async fn kept_forever(mut response: Response) -> Response {
-    if response.status().is_success() {
-        response.headers_mut().insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("public, max-age=31536000, immutable"),
-        );
-    }
-    response
-}
-
-/// The page that names the built files, and the files that keep their names
-/// across builds (the maps, `robots.txt`): asked for again on every load, so a
-/// deploy is seen at once. Unchanged, the answer is a cheap 304.
-async fn asked_every_time(mut response: Response) -> Response {
-    response
-        .headers_mut()
-        .entry(header::CACHE_CONTROL)
-        .or_insert(HeaderValue::from_static("no-cache"));
-    response
 }
 
 /// A page no search engine should list or follow links from, and whose
