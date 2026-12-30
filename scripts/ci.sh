@@ -37,7 +37,7 @@ set -euo pipefail
 RUST_VERSION=1.100
 NODE_VERSION=26.13.0
 PNPM_VERSION=10.33.2
-WASM_PACK_VERSION=0.15.0
+WASM_PACK_VERSION=0.15.2
 
 native=${CI_NATIVE:-0}
 if [ "$native" != 1 ] && ! command -v paws >/dev/null 2>&1; then
