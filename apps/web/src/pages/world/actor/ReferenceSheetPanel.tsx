@@ -2,6 +2,12 @@ import { useState } from "react";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
+import {
+  answerFields,
+  sameAnswer,
+  type DepictedAnswer,
+} from "@/components/images/depictedAs";
+import { DepictedAsField } from "@/components/images/DepictedAsField";
 import { GenerateImageButton } from "@/components/images/GenerateImageButton";
 import { useActorReferenceSheet } from "@/hooks/usePictureReferences";
 
@@ -23,10 +29,11 @@ export function ReferenceSheetPanel({
   /** Changes when the portrait does. */
   portrait: string | null;
 }) {
-  const { sheet, error, refetch, saveSubject, upload, remove } =
+  const { sheet, error, refetch, describe, upload, remove } =
     useActorReferenceSheet(actorId, portrait);
   // Null: what is saved, until the person writes something else.
   const [written, setWritten] = useState<string | null>(null);
+  const [answered, setAnswered] = useState<DepictedAnswer | null>(null);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
 
@@ -51,7 +58,15 @@ export function ReferenceSheetPanel({
 
   const saved = sheet.subject ?? "";
   const subject = written ?? saved;
+  const savedAnswer: DepictedAnswer = {
+    depictedAs: sheet.depictedAs,
+    depictedWords: sheet.depictedWords ?? "",
+  };
+  const answer = answered ?? savedAnswer;
   const picture = sheet.picture;
+  const described = { subject: subject.trim(), ...answerFields(answer) };
+  const unchanged = subject === saved && sameAnswer(answer, savedAnswer);
+  const complete = described.subject !== "" && answer.depictedAs !== null;
 
   const run = async (change: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -59,6 +74,7 @@ export function ReferenceSheetPanel({
     try {
       await change();
       setWritten(null);
+      setAnswered(null);
       setSaid(done);
     } catch (e) {
       setSaid(e instanceof Error ? e.message : String(e));
@@ -111,32 +127,44 @@ export function ReferenceSheetPanel({
         <Label htmlFor={`reference-sheet-subject-${actorId}`}>
           What the character is, in a few words
         </Label>
+        <Input
+          id={`reference-sheet-subject-${actorId}`}
+          data-testid="reference-sheet-subject"
+          maxLength={120}
+          placeholder="a tall woman in dented silver plate"
+          value={subject}
+          onChange={(e) => setWritten(e.target.value)}
+        />
+      </div>
+      <DepictedAsField
+        value={answer}
+        onChange={setAnswered}
+        subject={subject}
+        disabled={busy}
+        testId="reference-sheet-depicted"
+      />
+      {sheet.subject !== null ? (
         <div className="flex flex-wrap items-center gap-2">
-          <Input
-            id={`reference-sheet-subject-${actorId}`}
-            className="min-w-0 flex-1"
-            data-testid="reference-sheet-subject"
-            maxLength={120}
-            placeholder="a tall woman in dented silver plate"
-            value={subject}
-            onChange={(e) => setWritten(e.target.value)}
-          />
-          {sheet.subject !== null ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={busy || subject.trim() === "" || subject === saved}
-              data-testid="reference-sheet-subject-save"
-              onClick={() =>
-                void run(() => saveSubject(subject.trim()), "Saved.")
-              }
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={busy || described.subject === "" || unchanged}
+            data-testid="reference-sheet-subject-save"
+            onClick={() => void run(() => describe(described), "Saved.")}
+          >
+            Save
+          </Button>
+          {picture && sheet.depictedAs === null ? (
+            <p
+              className="text-xs text-muted-foreground"
+              data-testid="reference-sheet-unanswered"
             >
-              Save
-            </Button>
+              Not answered yet, so pictures may guess.
+            </p>
           ) : null}
         </div>
-      </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <GenerateImageButton
           worldId={worldId}
@@ -147,6 +175,7 @@ export function ReferenceSheetPanel({
           label="Draw"
           sheet={{
             subject,
+            answer,
             words: sheet.suggestedWords,
             hasPortrait: sheet.hasPortrait,
           }}
@@ -156,17 +185,14 @@ export function ReferenceSheetPanel({
           type="file"
           accept="image/*"
           className="text-xs"
-          disabled={busy || subject.trim() === ""}
+          disabled={busy || !complete}
           aria-label={`${picture ? "Replace" : "Upload"} reference sheet${ofActor}`}
           data-testid="reference-sheet-input"
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
             if (file) {
-              void run(
-                () => upload(subject.trim(), file),
-                "Reference sheet saved.",
-              );
+              void run(() => upload(described, file), "Reference sheet saved.");
             }
           }}
         />
@@ -184,9 +210,9 @@ export function ReferenceSheetPanel({
           </Button>
         ) : null}
       </div>
-      {subject.trim() === "" ? (
+      {!complete ? (
         <p className="text-xs text-muted-foreground">
-          Write what the character is to upload a sheet.
+          Write what the character is and answer the question to upload a sheet.
         </p>
       ) : null}
       {said ? (

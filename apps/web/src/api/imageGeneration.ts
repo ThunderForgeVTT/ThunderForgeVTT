@@ -1,5 +1,8 @@
 import { postGraphQL } from "@/api/graphqlClient";
-import type { PictureReferenceInput } from "@/api/pictureReferences";
+import type {
+  DepictedAs,
+  PictureReferenceInput,
+} from "@/api/pictureReferences";
 
 /** Spec 116: what a model does with "leave out" text. */
 export type NegativePromptSupport = "HONOURED" | "IGNORED" | "UNKNOWN";
@@ -197,6 +200,7 @@ export interface LocalAiKey {
 
 export interface GenerateImageInput {
   target: ImageGenerationTarget;
+  /** May be empty for a reference sheet only (spec 131). */
   prompt: string;
   negativePrompt?: string | null;
   shape?: ImageShape | null;
@@ -205,6 +209,10 @@ export interface GenerateImageInput {
   shareId?: string | null;
   /** Spec 129: what the character is, for a reference sheet only. */
   subject?: string | null;
+  /** Spec 131: what the character is, for a reference sheet only. */
+  depictedAs?: DepictedAs;
+  /** Spec 131: the person's own words, with SOMETHING_ELSE. */
+  depictedWords?: string | null;
   /** Spec 129: start a reference sheet from the current portrait. */
   fromPortrait?: boolean;
   /** Spec 129: what to paint from; none unless given. */
