@@ -1,12 +1,13 @@
-use super::{demo_router, router};
+use super::router;
 use crate::config::Directories;
-use crate::telemetry::BrowserTelemetry;
-use crate::telemetry::served_config;
+use crate::telemetry::gate;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use std::fs;
 use std::path::Path;
+use thunderforge_site::demo;
+use thunderforge_site::served_config::{self, BrowserTelemetry};
 use thunderforge_telemetry_policy::Tier;
 use tower::ServiceExt;
 
@@ -17,6 +18,11 @@ fn directories(root: &Path) -> Directories {
     fs::write(data.join("assets").join("map.png"), "an upload").unwrap();
     Directories::from(data.to_str().unwrap().to_owned())
         .with_static_files(root.join("client").to_str().unwrap().to_owned())
+}
+
+/// The demo's routes as `main.rs` mounts them, without the feature flag.
+fn demo_router(directories: &Directories, telemetry: &BrowserTelemetry) -> Router {
+    demo::router(directories.demo_folder(), telemetry)
 }
 
 fn build_client(root: &Path) {
@@ -334,7 +340,7 @@ fn telemetry(enabled: bool, endpoint: &str, tier: Tier) -> BrowserTelemetry {
         sample_rate: 1.0,
         environment: "self-hosted".to_owned(),
         tier,
-        instance_id: "4f6c1c2e-8a53-4d8e-9a3b-0e2b9e7c6d11".to_owned(),
+        instance_id: Some("4f6c1c2e-8a53-4d8e-9a3b-0e2b9e7c6d11".to_owned()),
     }
 }
 
@@ -375,7 +381,7 @@ async fn the_config_and_the_demo_header_follow_the_three_states() {
         ),
     ];
     for (config, csp, tier) in states {
-        let app: Router = served_config::router(&config)
+        let app: Router = served_config::router(&config, gate::is_open)
             .merge(demo_router(&directories, &config))
             .merge(router(&directories));
         for path in ["/telemetry.json", "/demo/telemetry.json"] {

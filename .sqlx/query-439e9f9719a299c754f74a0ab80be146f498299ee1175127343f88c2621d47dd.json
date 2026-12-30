@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE picture_reference_links l SET used_at = $2, updated_at = $2\n         FROM users u\n         WHERE l.token_hash = $1 AND l.used_at IS NULL AND l.expires_at > $2\n           AND u.id = l.user_id\n           AND (l.connection_id IS NULL OR EXISTS (\n               SELECT 1 FROM assistant_connections c\n               WHERE c.id = l.connection_id AND c.revoked_at IS NULL))\n         RETURNING l.id, l.version_id, l.user_id, l.connection_id, u.is_admin",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_links",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_links",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_links",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_links",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_admin",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "is_admin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "439e9f9719a299c754f74a0ab80be146f498299ee1175127343f88c2621d47dd"
+}

@@ -32,6 +32,7 @@ const KIND_NAMES: Record<string, string> = {
   WORLD_ABILITY: "An ability",
   WORLD_LORE_ENTRY: "A lore entry",
   SCENE: "A scene",
+  PICTURE_REFERENCE: "A reference picture",
 };
 
 /** The download — the same export the account settings offer (FR-032). */

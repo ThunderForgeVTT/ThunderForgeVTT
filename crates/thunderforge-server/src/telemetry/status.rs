@@ -1,7 +1,7 @@
 //! What the admin query and the startup line read (FR-026). Immutable after
 //! start: a change needs a restart, by design (ADR-114).
 
-use super::served_config::BrowserTelemetry;
+use thunderforge_site::served_config::BrowserTelemetry;
 use thunderforge_telemetry_policy::Tier;
 
 #[derive(Clone, Debug, PartialEq)]

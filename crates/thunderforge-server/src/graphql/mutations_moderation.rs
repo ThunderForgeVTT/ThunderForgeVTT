@@ -50,14 +50,14 @@ async fn resolve_entity_owner(
     entity_type: ModerationEntityType,
     entity_id: Uuid,
 ) -> Result<(Uuid, Option<Uuid>), String> {
-    let found = match entity_type {
+    match entity_type {
         ModerationEntityType::WorldActor => sqlx::query!(
             "SELECT world_id, created_by FROM world_actors WHERE id = $1 LIMIT 1",
             entity_id
         )
         .fetch_one(conn)
         .await
-        .map(|row| (row.world_id, row.created_by))
+        .map(|row| (row.world_id, Some(row.created_by)))
         .map_err(|_| "Actor not found".to_string()),
         ModerationEntityType::WorldItem => sqlx::query!(
             "SELECT world_id, created_by FROM world_items WHERE id = $1 LIMIT 1",
@@ -65,7 +65,7 @@ async fn resolve_entity_owner(
         )
         .fetch_one(conn)
         .await
-        .map(|row| (row.world_id, row.created_by))
+        .map(|row| (row.world_id, Some(row.created_by)))
         .map_err(|_| "Item not found".to_string()),
         ModerationEntityType::WorldLoreEntry => sqlx::query!(
             "SELECT world_id, created_by FROM world_lore_entries WHERE id = $1 LIMIT 1",
@@ -73,7 +73,7 @@ async fn resolve_entity_owner(
         )
         .fetch_one(conn)
         .await
-        .map(|row| (row.world_id, row.created_by))
+        .map(|row| (row.world_id, Some(row.created_by)))
         .map_err(|_| "Lore entry not found".to_string()),
         // Spec 025 (T010): abilities are moderatable at individual-entry
         // granularity, per spec 015 FR-010.
@@ -83,7 +83,7 @@ async fn resolve_entity_owner(
         )
         .fetch_one(conn)
         .await
-        .map(|row| (row.world_id, row.created_by))
+        .map(|row| (row.world_id, Some(row.created_by)))
         .map_err(|_| "Ability not found".to_string()),
         // Spec 015 T042. `owner_id` is the account that made the scene — a
         // copied scene's is its copier (`scene_copy.rs`) — so the strike falls
@@ -94,10 +94,18 @@ async fn resolve_entity_owner(
         )
         .fetch_one(conn)
         .await
-        .map(|row| (row.world_id, row.owner_id))
+        .map(|row| (row.world_id, Some(row.owner_id)))
         .map_err(|_| "Scene not found".to_string()),
-    };
-    found.map(|(world, account)| (world, Some(account)))
+        // Spec 129: whoever approved the picture.
+        ModerationEntityType::PictureReference => sqlx::query!(
+            "SELECT world_id, created_by FROM picture_reference_versions WHERE id = $1",
+            entity_id
+        )
+        .fetch_one(conn)
+        .await
+        .map(|row| (row.world_id, row.created_by))
+        .map_err(|_| "Reference picture not found".to_string()),
+    }
 }
 
 async fn load_case_events(

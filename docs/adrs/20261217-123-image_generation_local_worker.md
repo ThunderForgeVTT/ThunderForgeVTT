@@ -1,7 +1,7 @@
 # ADR-123: Image Generation Runs on the Person's Own GPU Through an Outbound Worker
 
 **Date:** 2026-12-17
-**Status:** Accepted
+**Status:** Accepted; the packaged generator and default model are amended by [ADR-129](./20261226-129-reference_picture_generator.md)
 **Participants:** ThunderForgeVTT Team
 **Related:** spec 112 (research R1-R4, R13, R14; contracts/worker-protocol.md), spec 111 (image upload tickets), constitution 1.7.0 (Principle VII's scope)
 

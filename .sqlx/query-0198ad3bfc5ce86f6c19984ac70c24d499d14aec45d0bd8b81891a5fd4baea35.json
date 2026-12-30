@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(a.label, p.name) AS \"name!\"\n                   FROM picture_reference_versions v\n                   LEFT JOIN world_actors a ON a.id = v.actor_id\n                   LEFT JOIN lore_place_views p ON p.id = v.view_id\n                   WHERE v.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0198ad3bfc5ce86f6c19984ac70c24d499d14aec45d0bd8b81891a5fd4baea35"
+}

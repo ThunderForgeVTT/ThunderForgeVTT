@@ -280,6 +280,7 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("mailAvailability", R4),
     ("mailOutbox", R4),
     ("moderationCase", R4),
+    ("moderationCasePictures", R4),
     ("moderationHistoryForAccount", R4),
     ("moderationStatus", R4),
     ("myAttestations", R4),
@@ -678,6 +679,26 @@ pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
     (
         "imageCandidateLink",
         "A link to look at a picture: nothing in a world is written or used.",
+    ),
+    (
+        "pictureReferenceLink",
+        "A link to look at an approved picture: nothing in a world is written or used.",
+    ),
+    (
+        "updateActorReferenceSheet",
+        "A sheet's short description, which only the picture generator reads: the character is unchanged and players never see it.",
+    ),
+    (
+        "requestActorSheetUpload",
+        "An upload ticket: nothing is written until a picture is sent to it, and a sheet is not shown to players.",
+    ),
+    (
+        "requestPlaceViewUpload",
+        "An upload ticket: nothing is written until a picture is sent to it, and a view is not shown to players.",
+    ),
+    (
+        "reorderPlaceViews",
+        "The order of a location's views, which only the picture generator uses: the entry is unchanged.",
     ),
     (
         "editLoreEntry",

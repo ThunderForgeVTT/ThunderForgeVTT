@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.reported_references FROM local_ai_keys k\n           WHERE k.id = $1 AND k.revoked_at IS NULL\n             AND NOT EXISTS (SELECT 1 FROM account_terminations t\n                             WHERE t.account_id = k.user_id AND t.closed_at IS NULL\n                               AND t.disables_account = true)\n           FOR SHARE OF k",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reported_references",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "reported_references"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6358b29cd892db393f0bbd4fde05cacf3a5c6fe78a893e3317f3178bd4f62b00"
+}

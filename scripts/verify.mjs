@@ -71,6 +71,16 @@ const only = onlyArg
   : null;
 
 /**
+ * `--skip=<id>,<id>` runs everything else. For `scripts/ci.sh`, whose
+ * `make lint-host lint-wasm` runs the two clippy checks again with more targets and
+ * `-D warnings`: compiling the workspace twice proved nothing more.
+ */
+const skipArg = process.argv.find((arg) => arg.startsWith("--skip="));
+const skip = skipArg
+  ? skipArg.slice("--skip=".length).split(",").filter(Boolean)
+  : [];
+
+/**
  * One check. `cwd` is relative to the repo root so this works from anywhere,
  * which matters: `cargo test` from `apps/web` cannot find the root `.env`,
  * and the same class of mistake is easy to make here.
@@ -415,18 +425,23 @@ const steps = [
 
 // An unknown id is a failure, not an empty run: a hook whose step was renamed
 // must say so rather than quietly gating on nothing.
-if (only) {
+for (const [flag, ids] of [
+  ["--only", only ?? []],
+  ["--skip", skip],
+]) {
   const known = new Set(steps.map((step) => step.id));
-  const unknown = only.filter((id) => !known.has(id));
+  const unknown = ids.filter((id) => !known.has(id));
   if (unknown.length > 0) {
     process.stdout.write(
-      `unknown --only id(s): ${unknown.join(", ")}\nknown: ${[...known].join(", ")}\n`,
+      `unknown ${flag} id(s): ${unknown.join(", ")}\nknown: ${[...known].join(", ")}\n`,
     );
     process.exit(2);
   }
 }
 
-const selected = only ? steps.filter((step) => only.includes(step.id)) : steps;
+const selected = steps.filter(
+  (step) => (!only || only.includes(step.id)) && !skip.includes(step.id),
+);
 
 /**
  * A full run remembers the tree it passed, and the next full run on the same
@@ -437,11 +452,11 @@ const selected = only ? steps.filter((step) => only.includes(step.id)) : steps;
  * The key is the committed tree, every uncommitted change and every untracked
  * file that is not ignored, plus the toolchain versions, so any edit, a new
  * file or a toolchain update means a real run. Only a full, passing run with
- * no `--fix` writes it; `--only` subsets and failures never do. The stamp lives
- * in this worktree's git dir, so it never travels. `--force` (or
- * VERIFY_FORCE=1) runs everything regardless.
+ * no `--fix` writes it; `--only` and `--skip` subsets and failures never do.
+ * The stamp lives in this worktree's git dir, so it never travels. `--force`
+ * (or VERIFY_FORCE=1) runs everything regardless.
  */
-const full = !only && !fix;
+const full = !only && skip.length === 0 && !fix;
 const force =
   process.argv.includes("--force") || process.env.VERIFY_FORCE === "1";
 const git = (...args) =>

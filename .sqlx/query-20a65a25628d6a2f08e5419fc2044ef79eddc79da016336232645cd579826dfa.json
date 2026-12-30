@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.world_id FROM lore_place_views v\n                 JOIN world_lore_entries e ON e.id = v.lore_entry_id\n                 WHERE v.id = $1 FOR UPDATE OF v",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_entries",
+            "name": "world_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "20a65a25628d6a2f08e5419fc2044ef79eddc79da016336232645cd579826dfa"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs SET painted_prompt = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "31bd6d501ea4f9e81cd9d261690f1169a0458f2b6203670b7a9f725f04b21c6a"
+}

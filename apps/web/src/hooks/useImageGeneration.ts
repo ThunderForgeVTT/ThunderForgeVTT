@@ -128,7 +128,8 @@ export interface UseImageGenerationResult {
   refetch: () => Promise<void>;
   start: (input: GenerateImageInput) => Promise<void>;
   cancel: () => Promise<void>;
-  accept: () => Promise<GeneratedImageAsset | null>;
+  /** `confirmHidden`: players may see someone hidden in it (spec 129). */
+  accept: (confirmHidden?: boolean) => Promise<GeneratedImageAsset | null>;
   discard: () => Promise<void>;
   /** Forget the job (after Use this, or to try again). */
   reset: () => void;
@@ -258,21 +259,24 @@ export function useImageGeneration(
     }
   }, [job]);
 
-  const accept = useCallback(async () => {
-    if (!job) return null;
-    setBusy(true);
-    try {
-      const asset = await acceptGeneratedImage(job.id);
-      following.current = null;
-      setJob({ ...job, state: "ACCEPTED", asset });
-      return asset;
-    } catch (error) {
-      setRefusal(refusalOf(error));
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  }, [job]);
+  const accept = useCallback(
+    async (confirmHidden = false) => {
+      if (!job) return null;
+      setBusy(true);
+      try {
+        const asset = await acceptGeneratedImage(job.id, confirmHidden);
+        following.current = null;
+        setJob({ ...job, state: "ACCEPTED", asset });
+        return asset;
+      } catch (error) {
+        setRefusal(refusalOf(error));
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [job],
+  );
 
   const discard = useCallback(async () => {
     if (!job) return;

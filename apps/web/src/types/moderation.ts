@@ -3,7 +3,9 @@ export type ModerationEntityType =
   | "WORLD_ITEM"
   | "WORLD_LORE_ENTRY"
   // Spec 015 T042: a scene is taken down whole, images and all.
-  | "SCENE";
+  | "SCENE"
+  // Spec 129: one approved picture of a character's sheet or a place's view.
+  | "PICTURE_REFERENCE";
 
 export type ModerationActionType =
   | "NOTICE_RECEIVED"
@@ -57,4 +59,14 @@ export interface SubmitCounterNoticeInput {
   consentToJurisdiction: boolean;
   contactInformation: string;
   signature: string;
+}
+
+/** A picture painted from the reference picture a case is about. */
+export interface ModerationCasePicture {
+  worldId: string;
+  targetKind: string;
+  targetId: string;
+  assetId: string;
+  url: string;
+  createdAt: string;
 }

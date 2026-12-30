@@ -736,6 +736,18 @@
         {
           "spec": "assistants-connect.spec.ts",
           "seam": "the Connections page lists Local AI suites beside Assistants"
+        },
+        {
+          "spec": "shared-connections-approval.spec.ts",
+          "seam": "a request through a shared generator shows its owner how many reference pictures it carries (spec 129)"
+        },
+        {
+          "spec": "actor-share.spec.ts",
+          "seam": "a shared character's copy says nothing about its reference pictures (spec 129)"
+        },
+        {
+          "spec": "takedown-reach.spec.ts",
+          "seam": "a reference picture can be reported and taken down (spec 129)"
         }
       ],
       "paths": [
@@ -747,7 +759,14 @@
         "apps/web/src/hooks/{useImageGeneration,useLocalAiKeys}.ts",
         "apps/web/src/pages/user/connections/LocalAiSuitesSection.tsx",
         "apps/web/src/pages/admin/components/ImageGenerationPanel.tsx",
-        "specs/112-image-generation/**"
+        "apps/web/src/api/pictureReferences.ts",
+        "apps/web/src/hooks/usePictureReferences.ts",
+        "apps/web/src/pages/admin/components/CaseMadePictures.tsx",
+        "apps/web/src/pages/world/actor/ReferenceSheetPanel{,.test}.tsx",
+        "apps/web/src/pages/world/lore/PlaceViewsEditor.tsx",
+        "crates/thunderforge-server/src/picture_references/**",
+        "specs/112-image-generation/**",
+        "specs/129-consistent-pictures/**"
       ]
     },
     {
@@ -1404,6 +1423,7 @@
         "apps/thunderforge/src/telemetry/**",
         "crates/thunderforge-server/src/telemetry/**",
         "crates/thunderforge-telemetry-policy/**",
+        "crates/thunderforge-site/**",
         "apps/web/src/telemetry/**",
         "apps/web/src/components/AppErrorBoundary.tsx",
         "apps/web/src/engine/bevy/loadSignals.ts",

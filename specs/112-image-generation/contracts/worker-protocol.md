@@ -4,6 +4,8 @@
 
 **Extended by**: [spec 116](../../116-generation-prompt-fields/contracts/worker-protocol.md): the hello's optional `negativePrompt`, the workflow's `_thunderforge` statement, and leave-out routing.
 
+**Extended by**: [spec 129](../../129-consistent-pictures/contracts/worker-protocol.md): the hello's optional `references`, a claimed job's reference pictures and the route that serves them. It also changes the default image server and model.
+
 ## 1. Worker routes (server side)
 
 All under `/api/local-ai/`, JSON, `Authorization: Bearer tfai_…` (a

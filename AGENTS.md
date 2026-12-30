@@ -501,6 +501,16 @@ Locally, build for iteration speed, not for size:
 
 ---
 
+## Merging
+
+[When a pull request can merge](docs/CONTRIBUTING.md#when-a-pull-request-can-merge)
+is the rule. In short: the maintainer's own branch, up to date with main and
+fully committed, can merge once `make ci` passes on that exact commit; anyone
+else's waits for green GitHub CI and a review. Either way, each push, pull
+request and merge needs the maintainer's own yes.
+
+---
+
 ## Common Patterns & Anti-Patterns
 
 ### ✅ Do's

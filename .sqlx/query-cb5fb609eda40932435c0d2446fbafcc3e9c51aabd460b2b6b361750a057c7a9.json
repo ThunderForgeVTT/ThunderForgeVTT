@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM picture_reference_orphans WHERE object_key = ANY($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb5fb609eda40932435c0d2446fbafcc3e9c51aabd460b2b6b361750a057c7a9"
+}

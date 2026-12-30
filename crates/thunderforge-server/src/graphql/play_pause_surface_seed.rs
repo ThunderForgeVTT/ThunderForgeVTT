@@ -505,6 +505,45 @@ pub(super) async fn seed(
         .expect("a finished picture");
         ids.insert("imageJob", job.to_string());
 
+        // Spec 129: references on, and a location with a view.
+        sqlx::query!(
+            "INSERT INTO instance_settings (key, value, updated_at, created_at)
+             VALUES ($1, 'true', $2, $2)
+             ON CONFLICT (key) DO UPDATE SET value = 'true'",
+            crate::settings::features::PICTURE_REFERENCES,
+            now,
+        )
+        .execute(pg)
+        .await
+        .expect("picture references on");
+        let place = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO world_lore_entries
+               (id, world_id, title, slug, content, kind, created_by)
+             VALUES ($1, $2, 'Paused keep', 'paused-keep', '', $3, $4)",
+            place,
+            world,
+            crate::picture_references::PLACE_KIND,
+            owner,
+        )
+        .execute(pg)
+        .await
+        .expect("a location");
+        ids.insert("place", place.to_string());
+        let view = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO lore_place_views
+               (id, lore_entry_id, name, words, position, created_by, updated_by)
+             VALUES ($1, $2, 'The gate', 'a gate', 0, $3, $3)",
+            view,
+            place,
+            owner,
+        )
+        .execute(pg)
+        .await
+        .expect("a view");
+        ids.insert("placeView", view.to_string());
+
         // Spec 125: the Game Master shares a generator with the world, and
         // the player's request through it waits for their approval.
         let key = Uuid::now_v7();

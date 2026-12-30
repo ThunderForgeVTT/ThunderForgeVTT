@@ -459,6 +459,19 @@ async fn copy_in_transaction(
         .map_err(|e| format!("Failed to clone actor system data: {e}"))?;
     }
 
+    crate::picture_references::copy::sheet(
+        &mut tx,
+        crate::picture_references::copy::Copying {
+            by: user_id,
+            destination_world_id,
+            rescue: false,
+        },
+        source.id,
+        created.id,
+    )
+    .await
+    .map_err(|e| format!("Failed to copy the actor's reference sheet: {e}"))?;
+
     // ADR-079: so a takedown of the source reaches this copy.
     crate::moderation::reach::record_adoption(
         &mut tx,

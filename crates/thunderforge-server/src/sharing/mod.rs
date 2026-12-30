@@ -553,6 +553,8 @@ fn summary(
 pub struct WorldShareView {
     pub share: ShareRow,
     pub model_label: Option<String>,
+    /// Spec 129: `supported` | `unsupported`; `None`: not said.
+    pub references: Option<String>,
     pub state: graphql::SharedGeneratorState,
     pub remaining_today: Option<i32>,
     pub resets_at: Option<DateTime<Utc>>,
@@ -574,6 +576,7 @@ pub async fn world_view(
             continue;
         };
         let (online, model_label) = kind.online(conn, share.connection_id).await?;
+        let references = kind.references(conn, share.connection_id).await?;
         let mine = share.sharer_id == Some(caller);
         let counted = if mine {
             Vec::new()
@@ -613,6 +616,7 @@ pub async fn world_view(
         out.push(WorldShareView {
             share,
             model_label,
+            references,
             state,
             remaining_today,
             resets_at,

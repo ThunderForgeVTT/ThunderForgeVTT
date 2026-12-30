@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_place_views v\n         SET position = o.place::int - 1, updated_by = $3, updated_at = now()\n         FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, place)\n         WHERE v.id = o.id AND v.lore_entry_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9de42dd8c531169a891c9b39bb137fb3cfbbb4b77fb8cb7f9828a54166a39a0"
+}

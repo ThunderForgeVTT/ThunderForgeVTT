@@ -769,9 +769,21 @@ async fn run() {
         // Spec 117: a one-fetch link to a waiting picture. No signed-in
         // layer: the secret in the path is the credential.
         .merge(thunderforge_server::image_generation::candidate_link::router())
+        // Spec 129: the same, to an approved reference picture.
+        .merge(thunderforge_server::picture_references::link::router())
         // Spec 112: a generated picture, to the person who asked for it.
         .merge(
             thunderforge_server::image_generation::candidate::router().route_layer(
+                from_fn_with_state(
+                    app_state.clone(),
+                    thunderforge_server::auth_middleware::require_authenticated_user,
+                ),
+            ),
+        )
+        // Spec 129: a character's or place's reference picture, to those who
+        // may change it.
+        .merge(
+            thunderforge_server::picture_references::serve::router().route_layer(
                 from_fn_with_state(
                     app_state.clone(),
                     thunderforge_server::auth_middleware::require_authenticated_user,
@@ -822,15 +834,16 @@ async fn run() {
         // The demo comes first: `/demo` is a second client, and the first
         // one's fallback would otherwise answer for it.
         .merge(
-            thunderforge_server::static_files::demo_router(&directories, &telemetry_status.browser)
+            thunderforge_site::demo::router(directories.demo_folder(), &telemetry_status.browser)
                 .layer(from_fn_with_state(
                     app_state.clone(),
                     thunderforge_server::static_files::require_demo_offered,
                 )),
         )
         // Spec 086: the browser's runtime switch, before the clients' fallbacks.
-        .merge(thunderforge_server::telemetry::served_config::router(
+        .merge(thunderforge_site::served_config::router(
             &telemetry_status.browser,
+            thunderforge_server::telemetry::gate::is_open,
         ))
         // Spec 105: a world page's card and noindex, before the client's
         // fallback answers for `/world/*` with the plain page.

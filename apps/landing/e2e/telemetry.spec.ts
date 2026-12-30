@@ -243,7 +243,7 @@ test("What we measure says what is collected, and the footer links to it", async
   await expect(section.getByRole("heading", { level: 2 })).toHaveText("What we measure.");
   await expect(section).toContainText("We count what happens, not what you say.");
   await expect(section).toContainText("we receive errors only.");
-  await expect(section).toContainText("turn them off with TELEMETRY=false.");
+  await expect(section).toContainText("turn them off with TELEMETRY=false or a switch in its admin settings.");
   await expect(section.getByRole("link", { name: "How" })).toHaveAttribute(
     "href",
     /docs\/guides\/telemetry\.md$/,

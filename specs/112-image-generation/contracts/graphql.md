@@ -4,6 +4,8 @@
 
 **Extended by**: [spec 116](../../116-generation-prompt-fields/contracts/graphql.md): whether the connected model uses `negativePrompt`, steering tips, a job's notice and a record's `negativePromptUsed`.
 
+**Extended by**: [spec 129](../../129-consistent-pictures/contracts/graphql.md): sheet and view targets, `references`, their refusals, and what jobs, records and shares say of them.
+
 While `feature.image_generation` is off, `generateImage` and
 `createLocalAiKey` are refused with `FEATURE_OFF` and `imageGenerationStatus`
 answers unavailable. Reading jobs, cancelling, accepting and discarding keep

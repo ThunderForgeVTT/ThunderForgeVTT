@@ -684,6 +684,7 @@ async fn copying_a_scene_copies_its_levels_and_keeps_things_on_them() {
     let mut ctx = crate::collections::copy::CopyContext {
         destination_world_id: t.world_id,
         user_id: t.gm,
+        rescue: false,
         ability_map: Default::default(),
         item_map: Default::default(),
         actor_map: Default::default(),

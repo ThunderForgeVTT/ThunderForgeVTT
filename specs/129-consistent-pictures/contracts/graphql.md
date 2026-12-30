@@ -10,7 +10,7 @@ off.
 |---|---|---|
 | `actorReferenceSheet(actorId)` | `images:generate` | sheet panel |
 | `placeViews(entryId)` | `images:generate` | views editor |
-| `pictureReferenceLink(versionId)` | `images:generate` | seeing the picture |
+| `pictureReferenceLink(versionId)` (a mutation, as `imageCandidateLink`) | `images:generate` | seeing the picture |
 | `updateActorReferenceSheet(actorId, subject)` | `images:generate` | correct the short description |
 | `addPlaceView(entryId, name, words)` | `images:generate` | Add a view |
 | `updatePlaceView(id, name, words)` | `images:generate` | rename, reword |
@@ -42,19 +42,22 @@ The availability answer lists, for a target, the `suggestedReferences`
 
 ## Job and record additions
 
-- `references: [{ position, kind, version, removed, name, id }]`; `name` and
-  `id` are null unless the reader may change that character or place.
+- `references: [{ position, kind, version, removed, name, id }]`; all but
+  `position` are null (`removed` is false) unless the reader may change that
+  character or place, so anyone else learns only that one was used (FR-030).
 - `hiddenReferences: Boolean`: see `HIDDEN_REFERENCES`.
 - Availability, worker keys and shares: `references: SUPPORTED | UNSUPPORTED
   | UNKNOWN`, and `referencesNotice` when a shared machine would receive
   them (FR-025).
 - A sharer's awaiting request: `referenceCount`, nothing else.
+- `moderationCasePictures(caseId)`, for administrators only and not an
+  assistant tool: the pictures painted from a reported reference (FR-032).
 
 ## Refusals
 
 | Code | When |
 |---|---|
-| `REFERENCE_NOT_AVAILABLE` | hidden from the asker, not theirs to change, absent, without an approved picture, taken down or no longer a location. One fixed sentence for all of them (FR-021) |
+| `REFERENCE_NOT_AVAILABLE` | hidden from the asker, not theirs to change, absent, in another world than the picture, without an approved picture, taken down or no longer a location. One fixed sentence for all of them (FR-021) |
 | `TOO_MANY_REFERENCES` | a fourth character, a second view, or the same one twice |
 | `GENERATOR_WITHOUT_REFERENCES` | no connected generator can use them; offers to ask without |
 | `HIDDEN_REFERENCES` | accepting without `confirmHidden` (research R11) |

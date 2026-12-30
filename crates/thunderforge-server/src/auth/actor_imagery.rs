@@ -32,7 +32,7 @@
 use async_graphql::{Error, ErrorExtensions, Result as GraphQLResult};
 use uuid::Uuid;
 
-use crate::auth::actor_permissions::effective_actor_permission;
+use crate::auth::actor_permissions::effective_actor_permission_on;
 use crate::graphql::types::ActorPermissionLevel;
 use crate::state::AppState;
 
@@ -131,7 +131,20 @@ pub async fn may_change_actor_imagery(
     is_admin: bool,
     actor_id: Uuid,
 ) -> GraphQLResult<Result<(), ImageryRefusal>> {
-    let level = effective_actor_permission(state, user_id, is_admin, actor_id).await?;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    may_change_actor_imagery_on(&mut conn, user_id, is_admin, actor_id).await
+}
+
+/// [`may_change_actor_imagery`] on a connection the caller already holds.
+pub async fn may_change_actor_imagery_on(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    actor_id: Uuid,
+) -> GraphQLResult<Result<(), ImageryRefusal>> {
+    let level = effective_actor_permission_on(&mut *conn, user_id, is_admin, actor_id).await?;
 
     // Owner is never a claim's doing. A claim grants Editor and no more, and
     // a Game Master or administrator resolves to Owner before any row is
@@ -142,18 +155,15 @@ pub async fn may_change_actor_imagery(
     }
     let editor = level.rank() >= ActorPermissionLevel::Editor.rank();
 
-    let mut conn = crate::db::acquire(&state.pg)
-        .await
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
     let answer = async {
         // Spec 063 FR-009: Editor the claim gave does not carry the
         // unconditional right. A hand grant is never flagged and passes
         // here; the holder is flagged and goes on to the same three checks
         // they faced when a claim granted nothing.
-        if editor && !access_came_from_claim(&mut conn, user_id, actor_id).await? {
+        if editor && !access_came_from_claim(&mut *conn, user_id, actor_id).await? {
             return Ok(Ok(()));
         }
-        holder_may_change_imagery(&mut conn, user_id, actor_id).await
+        holder_may_change_imagery(&mut *conn, user_id, actor_id).await
     };
     answer
         .await

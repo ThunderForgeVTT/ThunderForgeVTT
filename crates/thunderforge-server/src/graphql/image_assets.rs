@@ -36,9 +36,12 @@ use crate::graphql::mutations_world_images::{
 };
 use crate::graphql::types::{ActorPermissionLevel, GraphQLActorImage, GraphQLLoreImageAsset};
 use crate::graphql::{app_state, authenticated_user};
+use crate::image_generation::admission::Requester;
+use crate::image_generation::graphql::requester;
 use crate::image_upload_tickets::{Target, issue, upload_url};
 use crate::mcp::directive::mcp;
 use crate::models::LoreImageAsset;
+use crate::picture_references::{graphql::authorize_upload, graphql_views};
 use crate::scene_levels::{LevelChanges, update_level};
 use crate::state::AppState;
 
@@ -49,6 +52,10 @@ pub enum ImageUploadTarget {
     Actor,
     World,
     Scene,
+    /// Spec 129: a character's reference sheet.
+    ActorSheet,
+    /// Spec 129: one of a location's views.
+    PlaceView,
 }
 
 /// Spec 111: a one-time URL to upload one image to one target.
@@ -157,6 +164,53 @@ pub async fn request_actor_image_upload_impl(
         asker,
         Target::Actor { actor_id, role },
         ImageUploadTarget::Actor,
+    )
+    .await
+}
+
+/// Refuses whoever may not set the character's art, then issues the ticket.
+pub async fn request_actor_sheet_upload_impl(
+    state: &AppState,
+    who: &Requester,
+    origin: Option<&str>,
+    actor_id: Uuid,
+    subject: &str,
+) -> GraphQLResult<ImageUploadTicket> {
+    let subject = authorize_upload(state, who, actor_id, subject).await?;
+    let asker = Asker {
+        user_id: who.user_id,
+        is_admin: who.is_admin,
+        connection_id: who.connection_id,
+        origin,
+    };
+    issue_ticket(
+        state,
+        asker,
+        Target::ActorSheet { actor_id, subject },
+        ImageUploadTarget::ActorSheet,
+    )
+    .await
+}
+
+/// Refuses whoever may not edit the view's location, then issues the ticket.
+pub async fn request_place_view_upload_impl(
+    state: &AppState,
+    who: &Requester,
+    origin: Option<&str>,
+    view_id: Uuid,
+) -> GraphQLResult<ImageUploadTicket> {
+    graphql_views::authorize_upload(state, who, view_id).await?;
+    let asker = Asker {
+        user_id: who.user_id,
+        is_admin: who.is_admin,
+        connection_id: who.connection_id,
+        origin,
+    };
+    issue_ticket(
+        state,
+        asker,
+        Target::PlaceView { view_id },
+        ImageUploadTarget::PlaceView,
     )
     .await
 }
@@ -622,6 +676,61 @@ impl ImageAssetMutation {
             origin: origin.as_deref(),
         };
         request_actor_image_upload_impl(state, asker, actor_id, role).await
+    }
+
+    /// Set a character's reference sheet, the picture that keeps the
+    /// character looking the same in generated pictures, from an image
+    /// file. Whoever may set the character's art may. Two steps:
+    ///
+    /// 1. Call this with the character's id and `subject`: what the
+    ///    character is, in 1 to 120 characters ("a tall woman in dented
+    ///    silver plate"). It answers with a `url`, good for one upload
+    ///    within 10 minutes.
+    /// 2. Upload the file's raw bytes to that URL with its content type,
+    ///    for example `curl -X PUT --data-binary @sheet.webp -H
+    ///    'Content-Type: image/webp' '<url>'`. The URL is the only
+    ///    credential needed. The answer is JSON with the picture (`version`,
+    ///    `url`); a refusal says why in `message`.
+    ///
+    /// It replaces the sheet for later pictures; pictures already made do
+    /// not change. See it with `actorReferenceSheet`. Images up to 25 MB.
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), None))]
+    async fn request_actor_sheet_upload(
+        &self,
+        ctx: &Context<'_>,
+        actor_id: Uuid,
+        subject: String,
+    ) -> GraphQLResult<ImageUploadTicket> {
+        let state = app_state(ctx)?;
+        let who = requester(ctx)?;
+        let (_, origin) = caller_context(ctx);
+        request_actor_sheet_upload_impl(state, &who, origin.as_deref(), actor_id, &subject).await
+    }
+
+    /// Set the picture of one of a location's views from an image file.
+    /// Whoever may edit the location's entry may. Two steps:
+    ///
+    /// 1. Call this with the view's id (from `placeViews`, or
+    ///    `addPlaceView` for a new one). It answers with a `url`, good for
+    ///    one upload within 10 minutes.
+    /// 2. Upload the file's raw bytes to that URL with its content type,
+    ///    for example `curl -X PUT --data-binary @gate.webp -H
+    ///    'Content-Type: image/webp' '<url>'`. The URL is the only
+    ///    credential needed. The answer is JSON with the picture (`version`,
+    ///    `url`); a refusal says why in `message`.
+    ///
+    /// It replaces the view's picture for later pictures; pictures already
+    /// made do not change. Images up to 25 MB.
+    #[graphql(directive = mcp::apply("lore:write".to_owned(), None))]
+    async fn request_place_view_upload(
+        &self,
+        ctx: &Context<'_>,
+        view_id: Uuid,
+    ) -> GraphQLResult<ImageUploadTicket> {
+        let state = app_state(ctx)?;
+        let who = requester(ctx)?;
+        let (_, origin) = caller_context(ctx);
+        request_place_view_upload_impl(state, &who, origin.as_deref(), view_id).await
     }
 
     /// Set one of the world's own images (its icon, header, background or

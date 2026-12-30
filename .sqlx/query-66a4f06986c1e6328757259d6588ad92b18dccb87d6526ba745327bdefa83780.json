@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE picture_reference_versions\n         SET superseded_at = now(), updated_by = $3, updated_at = now()\n         WHERE (actor_id = $1 OR view_id = $2)\n           AND superseded_at IS NULL AND removed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "66a4f06986c1e6328757259d6588ad92b18dccb87d6526ba745327bdefa83780"
+}

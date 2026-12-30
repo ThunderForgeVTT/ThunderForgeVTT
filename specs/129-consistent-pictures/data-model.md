@@ -42,6 +42,20 @@ current or superseded → removed. A version taken down keeps its row and
 cannot be used. Only a current, visible version can be named in a new
 request.
 
+## `picture_reference_orphans`
+
+`object_key` (PK) and `created_at` only. A trigger adds the object of every
+version row deleted with its character, view, entry or world; the sweep
+deletes the object once no version names it (FR-033), then the row.
+
+## `picture_reference_links`
+
+A one-fetch link to an approved picture (`pictureReferenceLink`), as
+`image_candidate_links` is to a waiting one: `id`, `token_hash` (unique),
+`version_id` (ON DELETE CASCADE), `user_id`, `connection_id`, `expires_at`
+(ten minutes), `used_at`, audit columns. The rights are checked again when it
+is fetched.
+
 ## `image_generation_references`
 
 | Column | Notes |

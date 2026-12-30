@@ -10,8 +10,11 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use super::jobs::{self, JobRow};
-use super::targets::{self, Shape, Target};
+use super::reference_support::{self, ReferenceCapability};
+use super::targets::{self, Shape, Target, TargetKind};
 use super::{Limits, SILENCE, worker_keys};
+use crate::picture_references::ask::{self, Drawing, Prepared};
+use crate::settings::features;
 use crate::state::AppState;
 
 pub const PROMPT_MAX_CHARS: usize = 2000;
@@ -57,6 +60,8 @@ pub struct Request {
     pub negative_prompt: Option<String>,
     pub shape: Option<Shape>,
     pub seed: Option<i64>,
+    /// Spec 129: what it says about reference pictures.
+    pub drawing: Drawing,
 }
 
 /// The prompt rules: lengths, then the operator's refused terms (whose
@@ -115,7 +120,8 @@ pub async fn character_bound(
         ));
     };
     if world.perspective == crate::mcp::grant::Perspective::Character
-        && !(target.kind == super::targets::TargetKind::Actor && world.actor_id == Some(target.id))
+        && !(matches!(target.kind, TargetKind::Actor | TargetKind::ActorSheet)
+            && world.actor_id == Some(target.id))
     {
         return Err(refusal(
             "FORBIDDEN",
@@ -185,6 +191,24 @@ async fn admit_inner(
     if req.seed.is_some_and(|s| s < 0) {
         return Err(refusal("PROMPT_INVALID", "A seed is a whole number from 0"));
     }
+    if req.target.is_reference() || req.drawing != Drawing::default() {
+        let on = features::flag_on(state, features::PICTURE_REFERENCES)
+            .await
+            .map_err(Error::new)?;
+        if !on {
+            return Err(crate::picture_references::ask::feature_off());
+        }
+    }
+    let prepared = {
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| Error::new("Failed to reach the database"))?;
+        ask::prepare(&mut conn, who, world_id, &req.target, &prompt, &req.drawing).await?
+    };
+    if let Some(subject) = &prepared.subject {
+        // The generator reads it too, so the operator's terms hold for it.
+        check_prompt(subject, "", &limits)?;
+    }
     // Spec 125: through a share, the share's checks and the sharer's
     // generator, in place of the requester's own.
     if let Some(share_id) = share_id {
@@ -192,6 +216,9 @@ async fn admit_inner(
         if let Checked::Shared(share) =
             shared::check(state, who, share_id, &req.target, world_id).await?
         {
+            if !prepared.uses.is_empty() && !shared::paints_from_references(state, &share).await? {
+                return Err(ask::generator_without_references());
+            }
             let shape = req.shape.unwrap_or_else(|| req.target.default_shape());
             let (width, height) = shape.size();
             let deadline = Utc::now() + chrono::Duration::seconds(limits.timeout_seconds) + SILENCE;
@@ -211,6 +238,7 @@ async fn admit_inner(
                     height,
                     seed: req.seed,
                     deadline,
+                    prepared: &prepared,
                 },
             )
             .await?;
@@ -222,6 +250,7 @@ async fn admit_inner(
                 .map_err(|_| Error::new("Failed to reach the database"))?
                 .ok_or_else(|| Error::new("The job was not stored"))?;
             drop(conn);
+            super::metrics::references(prepared.uses.iter().map(|u| u.kind));
             if let Some(sharer) = share.sharer_id {
                 state.image_generation.wake(sharer);
             }
@@ -238,6 +267,18 @@ async fn admit_inner(
         .map_err(|_| Error::new("Failed to reach the database"))?
     {
         return Err(refusal("NO_GENERATOR_CONNECTED", NOT_CONNECTED_MESSAGE));
+    }
+    // Spec 129 (FR-013): never painted without what it was asked to use.
+    if !prepared.uses.is_empty()
+        && reference_support::combine(
+            worker_keys::connected_references(&mut conn, who.user_id)
+                .await
+                .map_err(|_| Error::new("Failed to reach the database"))?
+                .iter()
+                .map(Option::as_deref),
+        ) != Some(ReferenceCapability::Supported)
+    {
+        return Err(ask::generator_without_references());
     }
     // Spec 116: what the generators that may take it do with "leave out"
     // text, so the answer can already say when it will not be used.
@@ -272,6 +313,7 @@ async fn admit_inner(
             seed: req.seed,
             deadline,
             support,
+            prepared: &prepared,
         },
     )
     .await?;
@@ -280,6 +322,7 @@ async fn admit_inner(
         .map_err(|_| Error::new("Failed to reach the database"))?
         .ok_or_else(|| Error::new("The job was not stored"))?;
     drop(conn);
+    super::metrics::references(prepared.uses.iter().map(|u| u.kind));
     state.image_generation.wake(who.user_id);
     Ok(row)
 }
@@ -297,6 +340,7 @@ struct Insert<'a> {
     seed: Option<i64>,
     deadline: chrono::DateTime<Utc>,
     support: Option<&'static str>,
+    prepared: &'a Prepared,
 }
 
 async fn insert_within_limits(
@@ -375,9 +419,10 @@ async fn insert_within_limits(
         "INSERT INTO image_generation_jobs
            (id, world_id, target_kind, target_id, target_role, requested_by, requested_by_name,
             connection_id, assistant_client, prompt, negative_prompt, shape, width, height,
-            seed_requested, state, deadline_at, negative_prompt_support, created_by, updated_by)
+            seed_requested, state, deadline_at, negative_prompt_support, subject,
+            created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'waiting',
-                 $16, $17, $6, $6)",
+                 $16, $17, $18, $6, $6)",
         ins.id,
         ins.world_id,
         ins.target.kind.as_str(),
@@ -395,10 +440,14 @@ async fn insert_within_limits(
         ins.seed,
         ins.deadline,
         ins.support,
+        ins.prepared.subject,
     )
     .execute(&mut *tx)
     .await
     .map_err(db)?;
+    ask::store(&mut tx, ins.id, ins.prepared, user)
+        .await
+        .map_err(db)?;
     tx.commit().await.map_err(db)?;
     Ok(ins.id)
 }

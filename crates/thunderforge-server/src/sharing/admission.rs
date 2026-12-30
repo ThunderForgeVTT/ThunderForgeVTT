@@ -20,9 +20,11 @@ use super::rules::{self, Ask, CapCheck};
 use super::{Approval, ShareRow, kinds, metrics, refusal};
 use crate::connection_refusals::{self, Kind};
 use crate::image_generation::admission::Requester;
+use crate::image_generation::reference_support::ReferenceCapability;
 use crate::image_generation::shared::KIND;
 use crate::image_generation::targets::{Shape, Target, TargetKind};
 use crate::image_generation::{Limits, jobs};
+use crate::picture_references::ask::{self, Prepared};
 use crate::state::AppState;
 
 /// The probe's answer: a share the asker cannot use reads as no share.
@@ -162,6 +164,20 @@ pub async fn check_share(
     Ok(Checked::Shared(Box::new(share)))
 }
 
+/// Whether the shared generator said it can paint from reference pictures
+/// (spec 129): silence is no.
+pub async fn paints_from_references(state: &AppState, share: &ShareRow) -> GraphQLResult<bool> {
+    let Some(kind) = kinds::kind(&share.kind) else {
+        return Ok(false);
+    };
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let said = kind
+        .references(&mut conn, share.connection_id)
+        .await
+        .map_err(db)?;
+    Ok(ReferenceCapability::of_stored(said.as_deref()) == ReferenceCapability::Supported)
+}
+
 /// Whether `user` has claimed `actor` in `world`.
 pub async fn claimed_by(
     conn: &mut PgConnection,
@@ -195,6 +211,8 @@ pub struct Insert<'a> {
     pub height: i32,
     pub seed: Option<i64>,
     pub deadline: chrono::DateTime<Utc>,
+    /// Spec 129: its subject, the generator's words, and its references.
+    pub prepared: &'a Prepared,
 }
 
 enum Refused {
@@ -371,9 +389,9 @@ async fn insert_within_limits(
            (id, world_id, target_kind, target_id, target_role, requested_by, requested_by_name,
             connection_id, assistant_client, prompt, negative_prompt, shape, width, height,
             seed_requested, state, deadline_at, shared_request_id, shared_by_name, queued_at,
-            created_by, updated_by)
+            subject, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                 $17, $18, $19, now(), $6, $6)",
+                 $17, $18, $19, now(), $20, $6, $6)",
         ins.id,
         ins.world_id,
         ins.target.kind.as_str(),
@@ -393,9 +411,11 @@ async fn insert_within_limits(
         ins.deadline,
         request_id,
         share.sharer_name,
+        ins.prepared.subject,
     )
     .execute(&mut *tx)
     .await?;
+    ask::store(&mut tx, ins.id, ins.prepared, user).await?;
     tx.commit().await?;
     Ok(Ok(approval))
 }

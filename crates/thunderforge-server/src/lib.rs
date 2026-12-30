@@ -100,6 +100,8 @@ pub mod notices;
 /// Spec 106: objectives, rewards, the activity log and item origins.
 pub mod objectives;
 pub mod peer_signaling;
+/// Spec 129: approved pictures of characters and places, to paint from.
+pub mod picture_references;
 /// Spec 036: which client of an account is at the table.
 pub mod play_field;
 /// Spec 051, ADR-100: an operator pauses a world's play, and no world role

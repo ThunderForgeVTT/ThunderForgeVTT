@@ -28,7 +28,9 @@ members = [
     "crates/thunderforge-repo-host",
     "crates/thunderforge-pg-sockets",
     "crates/thunderforge-telemetry-policy",
+    "crates/thunderforge-site",
     "apps/telemetry-gateway",
+    "apps/landing-server",
     "crates/thunderforge-sheet-import",
     "crates/thunderforge-mcp",
     "crates/thunderforge-imagegen",
@@ -53,6 +55,8 @@ default-members = ["apps/thunderforge", "crates/thunderforge-server", "crates/th
 # only by `crates/thunderforge-discord`. ISC-licensed. Default features off:
 # rustls with the webpki roots (the image is distroless) and no compression.
 [workspace.dependencies]
+mbr-imagegen = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.3" }
+mbr-storyboard = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.6.3" }
 twilight-gateway = { version = "0.18.0", default-features = false, features = ["rustls-webpki-roots", "twilight-http"] }
 twilight-http = { version = "0.18.0", default-features = false, features = ["rustls-webpki-roots"] }
 twilight-model = "0.18.0"

@@ -1,0 +1,24 @@
+[package]
+name = "thunderforge-landing-server"
+version = "0.1.0"
+edition = "2024"
+repository = "git@github.com:ThunderForgeVTT/ThunderForgeVTT.git"
+license.workspace = true
+description = "Serves thunderforge.dev: the homepage, the browser demo and the cached GitHub window (spec 130)"
+
+[lints]
+workspace = true
+
+# The project's own service (ADR-130). A self-hosted operator never runs it.
+[[bin]]
+name = "thunderforge-landing-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8.9"
+tokio = { version = "1.55.1", features = ["macros", "net", "rt-multi-thread", "signal"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+tower = { version = "0.5.3", features = ["util"] }

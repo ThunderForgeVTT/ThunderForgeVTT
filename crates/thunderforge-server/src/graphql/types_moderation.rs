@@ -26,6 +26,9 @@ pub enum ModerationEntityType {
     /// was the one member type a takedown could not reach (ADR-069's FR-021),
     /// and ADR-098's sync-back was blocked on it.
     Scene,
+    /// Spec 129 FR-032: one approved picture of a character's sheet or a
+    /// location's view.
+    PictureReference,
 }
 
 impl ModerationEntityType {
@@ -38,6 +41,7 @@ impl ModerationEntityType {
             // No `world_` prefix, because the table has none: the string names
             // what `scenes` holds, as the others name their tables' rows.
             ModerationEntityType::Scene => "scene",
+            ModerationEntityType::PictureReference => crate::picture_references::ENTITY_TYPE,
         }
     }
 
@@ -48,6 +52,7 @@ impl ModerationEntityType {
             "world_lore_entry" => Some(ModerationEntityType::WorldLoreEntry),
             "world_ability" => Some(ModerationEntityType::WorldAbility),
             "scene" => Some(ModerationEntityType::Scene),
+            crate::picture_references::ENTITY_TYPE => Some(ModerationEntityType::PictureReference),
             _ => None,
         }
     }
