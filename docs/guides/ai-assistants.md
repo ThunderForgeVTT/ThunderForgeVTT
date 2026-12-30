@@ -213,7 +213,10 @@ looking the same from picture to picture, the way you can on their own pages
   `updateActorReferenceSheet` corrects its description. To draw one, the
   assistant uses `generateImage` with an `ACTOR_SHEET` target and approves
   the result with `acceptGeneratedImage`; `requestActorSheetUpload` takes a
-  picture you already have.
+  picture you already have. A new sheet needs `depictedAs`: `WOMAN`, `MAN` or
+  `SOMETHING_ELSE`, the last with your own `depictedWords` if you like. The
+  assistant asks you when it does not know. `prompt` is the clothes and pose
+  here, and may be empty.
 - **A location's views.** `placeViews` lists them, and `addPlaceView`,
   `updatePlaceView` and `reorderPlaceViews` look after them. Each is drawn
   with a `PLACE_VIEW` target, or filled with `requestPlaceViewUpload`.
