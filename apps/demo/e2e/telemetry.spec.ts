@@ -422,19 +422,22 @@ test("with Global Privacy Control, only errors are sent", async ({
   await expect(page.getByTestId("demo-notice")).toBeVisible();
   await page.getByRole("button", { name: "View as player" }).click();
   await expect(page.getByTestId("demo-viewer")).toContainText("a player");
-  await page.evaluate(() => {
-    setTimeout(() => {
-      throw new Error("demo-e2e gpc");
-    });
-  });
 
+  // Under GPC the page posts nothing that says telemetry has started, and an
+  // error thrown before then is dropped: throw until one is reported.
   await expect
     .poll(
-      () =>
-        records(telemetry).filter(
+      async () => {
+        await page.evaluate(() => {
+          setTimeout(() => {
+            throw new Error("demo-e2e gpc");
+          });
+        });
+        return records(telemetry).filter(
           (r) => attr(r.attributes, "event.name") === "error",
-        ).length,
-      { timeout: 30_000 },
+        ).length;
+      },
+      { intervals: [1_000], timeout: 30_000 },
     )
     .toBeGreaterThan(0);
   await page.waitForTimeout(6_000);
