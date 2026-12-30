@@ -86,6 +86,11 @@ pub enum Target {
     /// Spec 112: a generated picture, returned by the requester's local AI
     /// suite for one job. Stored as a candidate, never on the target yet.
     Generation { job_id: Uuid },
+    /// Spec 129: a character's reference sheet, with the short description
+    /// it is stored with.
+    ActorSheet { actor_id: Uuid, subject: String },
+    /// Spec 129: the picture of one of a location's views.
+    PlaceView { view_id: Uuid },
 }
 
 fn canvas_kind_str(kind: GraphQLCanvasImageAssetKind) -> &'static str {
@@ -104,6 +109,8 @@ impl Target {
             Self::World { .. } => "world",
             Self::Scene { .. } => "scene",
             Self::Generation { .. } => "generation",
+            Self::ActorSheet { .. } => "actor_sheet",
+            Self::PlaceView { .. } => "place_view",
         }
     }
 
@@ -114,6 +121,8 @@ impl Target {
             Self::World { world_id, .. } => *world_id,
             Self::Scene { scene_id, .. } => *scene_id,
             Self::Generation { job_id } => *job_id,
+            Self::ActorSheet { actor_id, .. } => *actor_id,
+            Self::PlaceView { view_id } => *view_id,
         }
     }
 
@@ -124,15 +133,33 @@ impl Target {
             Self::Actor { role, .. } => Some(role.clone()),
             Self::World { role, .. } => Some(role.as_str().to_owned()),
             Self::Scene { kind, .. } => Some(canvas_kind_str(*kind).to_owned()),
-            Self::Generation { .. } => None,
+            Self::Generation { .. } | Self::ActorSheet { .. } | Self::PlaceView { .. } => None,
+        }
+    }
+
+    /// The stored `subject`: a reference sheet's short description.
+    fn subject(&self) -> Option<&str> {
+        match self {
+            Self::ActorSheet { subject, .. } => Some(subject),
+            _ => None,
         }
     }
 
     /// The row's columns back as a target; `None` for one no ticket makes.
-    pub fn from_row(kind: &str, id: Uuid, role: Option<&str>) -> Option<Self> {
+    pub fn from_row(
+        kind: &str,
+        id: Uuid,
+        role: Option<&str>,
+        subject: Option<String>,
+    ) -> Option<Self> {
         Some(match (kind, role) {
             ("lore", _) => Self::Lore { entry_id: id },
             ("generation", _) => Self::Generation { job_id: id },
+            ("place_view", _) => Self::PlaceView { view_id: id },
+            ("actor_sheet", _) => Self::ActorSheet {
+                actor_id: id,
+                subject: subject?,
+            },
             ("actor", Some(role)) => Self::Actor {
                 actor_id: id,
                 role: role.to_owned(),
@@ -186,8 +213,8 @@ pub async fn issue(
     sqlx::query!(
         "INSERT INTO image_upload_tickets
            (id, token_hash, user_id, target_kind, target_id, role, as_admin, connection_id,
-            expires_at, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            expires_at, created_at, subject)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         id,
         hash_secret(&token),
         user_id,
@@ -198,6 +225,7 @@ pub async fn issue(
         connection_id,
         expires_at,
         now,
+        target.subject(),
     )
     .execute(&mut *conn)
     .await?;
@@ -242,15 +270,20 @@ pub async fn claim(
            AND (connection_id IS NULL OR EXISTS (
                SELECT 1 FROM assistant_connections c
                WHERE c.id = t.connection_id AND c.revoked_at IS NULL))
-         RETURNING id, user_id, target_kind, target_id, role, as_admin",
+         RETURNING id, user_id, target_kind, target_id, role, as_admin, subject",
         hash,
         now,
     )
     .fetch_optional(&mut *conn)
     .await?;
     if let Some(row) = claimed {
-        let target = Target::from_row(&row.target_kind, row.target_id, row.role.as_deref())
-            .ok_or_else(|| sqlx::Error::Protocol("a ticket with an unknown target".into()))?;
+        let target = Target::from_row(
+            &row.target_kind,
+            row.target_id,
+            row.role.as_deref(),
+            row.subject,
+        )
+        .ok_or_else(|| sqlx::Error::Protocol("a ticket with an unknown target".into()))?;
         return Ok(Ok(Claimed {
             id: row.id,
             user_id: row.user_id,
@@ -337,7 +370,8 @@ fn refusal_response(refusal: Refusal) -> Response {
             "TICKET_UNKNOWN",
             "This upload URL is not a ticket. Ask for one with the request tool for what the \
              image is for (requestLoreImageUpload, requestActorImageUpload, \
-             requestWorldImageUpload or requestSceneImageUpload).",
+             requestActorSheetUpload, requestPlaceViewUpload, requestWorldImageUpload or \
+             requestSceneImageUpload).",
         ),
         Refusal::Used => refused(
             StatusCode::GONE,
@@ -524,6 +558,21 @@ pub(crate) fn image_content_type(headers: &HeaderMap) -> Option<String> {
         .then_some(essence)
 }
 
+/// Why a reference sheet or view was not stored, from the refusal's code.
+fn reference_stopped(e: async_graphql::Error) -> Stopped {
+    let code = match e.extensions.as_ref().and_then(|ext| ext.get("code")) {
+        Some(async_graphql::Value::String(code)) => code.as_str(),
+        _ => "",
+    };
+    match code {
+        WORLD_PLAY_PAUSED => Stopped::Paused,
+        "FORBIDDEN" | "FEATURE_OFF" => Stopped::Forbidden(e.message),
+        "UNUSABLE_PICTURE" => Stopped::Unreadable(e.message),
+        "BAD_INPUT" | "NOT_FOUND" | "NOT_A_PLACE" => Stopped::BadRequest(e.message),
+        _ => Stopped::Failed(e.message),
+    }
+}
+
 /// What a stored image answers with, and the id the ticket records.
 struct Stored {
     asset_id: Uuid,
@@ -589,6 +638,44 @@ async fn store(
                     "assetId": image.asset_id,
                     "url": image.url,
                     "thumbnailUrl": image.thumbnail_url,
+                }),
+            })
+        }
+        Target::ActorSheet { actor_id, subject } => {
+            let picture = crate::picture_references::graphql::store_upload(
+                state, user_id, is_admin, *actor_id, subject, bytes,
+            )
+            .await
+            .map_err(reference_stopped)?;
+            Ok(Stored {
+                asset_id: picture.version_id,
+                answer: json!({
+                    "kind": "actorSheet",
+                    "id": picture.version_id,
+                    "actorId": actor_id,
+                    "version": picture.version,
+                    "url": picture.url,
+                    "width": picture.width,
+                    "height": picture.height,
+                }),
+            })
+        }
+        Target::PlaceView { view_id } => {
+            let picture = crate::picture_references::graphql_views::store_upload(
+                state, user_id, is_admin, *view_id, bytes,
+            )
+            .await
+            .map_err(reference_stopped)?;
+            Ok(Stored {
+                asset_id: picture.version_id,
+                answer: json!({
+                    "kind": "placeView",
+                    "id": picture.version_id,
+                    "viewId": view_id,
+                    "version": picture.version,
+                    "url": picture.url,
+                    "width": picture.width,
+                    "height": picture.height,
                 }),
             })
         }

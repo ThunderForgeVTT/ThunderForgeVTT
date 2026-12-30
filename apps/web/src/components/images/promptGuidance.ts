@@ -2,7 +2,10 @@
  * Spec 116: what the Generate dialog offers for "leave out" text, given
  * what the connected generators' models do with it.
  */
-import type { NegativePromptSupport } from "@/api/imageGeneration";
+import type {
+  NegativePromptSupport,
+  ReferenceSupport,
+} from "@/api/imageGeneration";
 
 /** field: as before. field-may-be-ignored: a generator did not say.
  * tips: the model cannot leave things out; steer it instead. */
@@ -32,5 +35,17 @@ export function leaveOutLabel(
   if (support === "HONOURED") return "Leave out: used";
   if (support === "IGNORED") return "Leave out: not used";
   if (support === "UNKNOWN") return "Leave out: not reported";
+  return null;
+}
+
+/** Spec 129: whether it can paint from reference pictures, for the same
+ * line. A generator that has not said is treated as one that cannot. */
+export function referencesLabel(
+  support: ReferenceSupport | null | undefined,
+): string | null {
+  if (support === "SUPPORTED") return "Can paint from reference pictures";
+  if (support === "UNSUPPORTED") return "Cannot paint from reference pictures";
+  if (support === "UNKNOWN")
+    return "Has not said whether it can paint from reference pictures";
   return null;
 }

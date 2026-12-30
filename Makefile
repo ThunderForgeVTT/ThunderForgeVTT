@@ -353,6 +353,10 @@ lint-wasm:
 	# The demo's dice (spec 074): the same crate, with its browser façade.
 	cargo clippy -p thunderforge-dice --features thunderforge-dice/wasm \
 		--target wasm32-unknown-unknown --all-targets -- -D warnings
+	# The sheet importer's PDF reader: a lopdf upgrade once built for the host
+	# and not for the browser.
+	cargo clippy -p thunderforge-pdf --features thunderforge-pdf/wasm \
+		--target wasm32-unknown-unknown --all-targets -- -D warnings
 
 check-file-length:
 	@./scripts/check-file-length.sh

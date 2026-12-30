@@ -5,11 +5,18 @@
 # ci.yaml` there.
 #
 # What it runs is what needs no cluster and no database: every check in
-# `scripts/verify.mjs` (the pre-push hook's twenty-one), `make lint` (clippy
-# with -D warnings for the host and for wasm32), the web typecheck, the web
-# unit tests, the homepage's production build (with its bundle check), and
-# `cargo test` for the homepage server and the crate it shares with the game
-# server (spec 130). Not here, and why:
+# `scripts/verify.mjs` (the pre-push hook's twenty-one) but its two clippy
+# ones, which `make lint-host lint-wasm` covers with more targets and
+# -D warnings; the `.sqlx/` check; the web typecheck; the web unit tests; the
+# homepage's production build (with its bundle check); and `cargo test` for
+# the homepage server and the crate it shares with the game server (spec 130).
+#
+# Not `make lint`: it trims target/ to the newest few builds of each crate,
+# and one CI run builds a dependency in about a dozen configurations, so the
+# trim deleted what this run and the next still needed. The last step trims
+# by age and total size instead.
+#
+# Not here, and why:
 #
 # - every other `cargo test`: the server crate's tests need Postgres and RustFS, and
 #   `paws run` has no service containers. They stay `make test-rust`.
@@ -76,14 +83,17 @@ fi
 steps=(
   'ENGINE_PROFILE=dev node scripts/build.mjs --only-wasm'
   'pnpm install --frozen-lockfile'
-  'node scripts/verify.mjs'
-  'make lint'
-  'make check-sqlx'
+  'node scripts/verify.mjs --skip=rust-lint,engine-lint'
+  'make lint-host lint-wasm'
+  # Lint has just compiled every checked query offline; this is the rest of
+  # `make check-sqlx`, the files no query uses any more.
+  'node scripts/check-sqlx-offline.mjs --stale-only'
   'cargo test -p thunderforge-site -p thunderforge-landing-server'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
   'pnpm -F @thunderforge/landing run build'
   "${layout_steps[@]}"
+  'GC_BUILD_KEEP=1000 GC_INCREMENTAL_KEEP=1000 make gc-target'
 )
 
 if [ "$native" = 1 ]; then

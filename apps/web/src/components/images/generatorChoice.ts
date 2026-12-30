@@ -64,7 +64,7 @@ function localTime(at: Date): string {
 /** The state words beside an option: "Online", "Offline", "Paused",
  * "Limit reached, resets at 18:40", "Not for this picture". */
 export function generatorStateWords(
-  choice: GeneratorChoice,
+  choice: Pick<GeneratorChoice, "state" | "resetsAt">,
   context: ChoiceContext = {},
 ): string {
   if (context.notForThisPicture) return "Not for this picture";

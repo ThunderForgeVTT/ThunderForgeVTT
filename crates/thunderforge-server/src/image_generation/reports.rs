@@ -94,6 +94,19 @@ pub async fn picture_url(state: &AppState, viewer: Viewer, job: &JobRow) -> Opti
                 .find(|i| i.id == asset)
                 .map(|i| i.url)
         }
+        // Spec 129: a reference picture is seen by whoever may change its
+        // character or place, and by nobody else.
+        "actor_sheet" | "place_view" => {
+            let who = crate::picture_references::Caller {
+                user_id: viewer.user_id,
+                is_admin: viewer.is_admin,
+                only_actor: viewer.as_character,
+            };
+            super::provenance::may_change_reference(state, who, job)
+                .await
+                .filter(|may| *may)
+                .map(|_| crate::picture_references::url(asset))
+        }
         _ => None,
     }
 }

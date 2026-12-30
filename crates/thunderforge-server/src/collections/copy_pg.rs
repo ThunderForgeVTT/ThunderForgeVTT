@@ -19,6 +19,7 @@ pub(crate) async fn rescue_actors(
     let mut ctx = CopyContext {
         destination_world_id,
         user_id: player,
+        rescue: true,
         ability_map: HashMap::new(),
         item_map: HashMap::new(),
         actor_map: HashMap::new(),
@@ -377,6 +378,7 @@ async fn copy_actor_pg(
         .await?;
     }
 
+    crate::picture_references::copy::sheet(&mut *conn, ctx.references(), source_id, new_id).await?;
     ctx.actor_map.insert(source_id, new_id);
     ctx.record("actor", new_id, &label);
     Ok(())
@@ -546,6 +548,7 @@ async fn copy_lore_pg(
     .execute(&mut *conn)
     .await?;
 
+    crate::picture_references::copy::views(&mut *conn, ctx.references(), source_id, new_id).await?;
     ctx.lore_map.insert(source_id, new_id);
     ctx.record("lore", new_id, &source.title);
     Ok(())

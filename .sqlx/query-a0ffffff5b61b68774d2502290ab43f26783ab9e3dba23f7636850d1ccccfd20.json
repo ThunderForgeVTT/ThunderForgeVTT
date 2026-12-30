@@ -1,0 +1,55 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.description, s.subject AS \"subject?\",\n                  (SELECT j.prompt FROM image_generation_jobs j\n                   WHERE j.target_kind = 'actor' AND j.target_id = a.id\n                     AND j.target_role = 'portrait' AND j.requested_by = $2\n                   ORDER BY j.created_at DESC LIMIT 1) AS asked,\n                  EXISTS (SELECT 1 FROM world_actor_images i\n                          WHERE i.actor_id = a.id AND i.role = 'portrait') AS \"has_portrait!\"\n           FROM world_actors a\n           LEFT JOIN actor_reference_sheets s ON s.actor_id = a.id\n           WHERE a.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "subject?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "asked",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "has_portrait!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "a0ffffff5b61b68774d2502290ab43f26783ab9e3dba23f7636850d1ccccfd20"
+}

@@ -179,5 +179,7 @@ pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
         state.image_generation.changed(*id);
     }
     state.image_generation.tidy();
+    // Spec 129 (R9): replaced reference pictures no waiting job needs.
+    crate::picture_references::store::sweep(state).await?;
     Ok(swept)
 }

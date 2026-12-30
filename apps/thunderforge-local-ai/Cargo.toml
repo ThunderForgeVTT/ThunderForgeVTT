@@ -9,7 +9,7 @@ repository = "git@github.com:ThunderForgeVTT/ThunderForgeVTT.git"
 license.workspace = true
 
 # Spec 112: the local AI suite's worker. A person runs it on their own GPU
-# machine beside ComfyUI; it connects out to their ThunderForge server and
+# machine beside an image server; it connects out to their ThunderForge server and
 # makes the pictures they ask for. A thin entry point: configuration in, then
 # `thunderforge_imagegen::worker::run`. It sends no telemetry of its own
 # (ADR-123, constitution 1.7.0).
@@ -19,8 +19,13 @@ name = "thunderforge-local-ai"
 path = "src/main.rs"
 
 [dependencies]
+bytes = "1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
-thunderforge-imagegen = { path = "../../crates/thunderforge-imagegen", features = ["comfyui", "mem"] }
+mbr-imagegen = { workspace = true, features = ["comfyui", "sd-server"] }
+mbr-storyboard = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thunderforge-imagegen = { path = "../../crates/thunderforge-imagegen", features = ["painter"] }
 tokio = { version = "1.55.1", features = ["macros", "rt-multi-thread", "signal"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"

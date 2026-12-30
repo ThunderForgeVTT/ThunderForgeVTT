@@ -192,6 +192,11 @@ pub async fn receive(
 
 /// The candidate's bytes and content type.
 pub async fn read(state: &AppState, job: &JobRow) -> Result<(Vec<u8>, String), String> {
+    // Spec 129: a waiting sheet or view shows its character or place, so it
+    // is read under the rights of now, not of when it was asked for.
+    if !still_theirs(state, job).await {
+        return Err("This picture is gone".to_owned());
+    }
     let key = job
         .candidate_key
         .as_deref()
@@ -206,6 +211,30 @@ pub async fn read(state: &AppState, job: &JobRow) -> Result<(Vec<u8>, String), S
             .clone()
             .unwrap_or_else(|| "image/png".to_owned()),
     ))
+}
+
+/// Whether whoever asked for a reference picture may still change its owner;
+/// true for every other picture.
+async fn still_theirs(state: &AppState, job: &JobRow) -> bool {
+    if !target_of(job).is_some_and(|t| t.is_reference()) {
+        return true;
+    }
+    let Some(user_id) = job.requested_by else {
+        return false;
+    };
+    let is_admin = {
+        let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
+            return false;
+        };
+        sqlx::query_scalar!("SELECT is_admin FROM users WHERE id = $1", user_id)
+            .fetch_optional(&mut *conn)
+            .await
+    };
+    let Ok(Some(is_admin)) = is_admin else {
+        return false;
+    };
+    let who = crate::picture_references::Caller::person(user_id, is_admin);
+    super::provenance::may_change_reference(state, who, job).await == Some(true)
 }
 
 /// Deletes a candidate's object, if it has one. Failures are logged and

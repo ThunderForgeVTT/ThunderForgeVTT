@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO actor_reference_sheets (actor_id, subject) VALUES ($1, 'a tall woman')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2af6a2f288064829eaa5799d86fd4b9b9cddc804bf7b4e68729e1c60a27deeb5"
+}

@@ -133,15 +133,7 @@ export function SharedGeneratorsCard({
                   : `${share.sharerName}'s generator`}
                 {share.modelLabel ? ` · ${share.modelLabel}` : ""}
               </h4>
-              <p className="text-sm">
-                {generatorStateWords({
-                  shareId: share.id,
-                  label: share.sharerName,
-                  state: share.state,
-                  remainingToday: share.remainingToday,
-                  resetsAt: share.resetsAt,
-                })}
-              </p>
+              <p className="text-sm">{generatorStateWords(share)}</p>
               <p className="text-sm text-muted-foreground">
                 {share.mine ? "Shared by you" : `Shared by ${share.sharerName}`}{" "}
                 · {rulesForMember(share)}

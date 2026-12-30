@@ -2,7 +2,7 @@
 # GPU for your ThunderForge profile. It is not the server: run it on the
 # machine with the graphics card, beside (or far from) any instance.
 #
-#   scripts/local-ai-fetch-models.sh flux1-schnell-fp8
+#   scripts/local-ai-fetch-models.sh
 #   docker compose -f compose.local-ai.yml up -d --build
 #   docker compose -f compose.local-ai.yml logs worker
 #
@@ -10,8 +10,7 @@
 #
 # # What it needs
 #
-# An NVIDIA GPU (24 GB for the default model), its driver, and the NVIDIA
-# container toolkit (Linux) or Docker Desktop with WSL 2 GPU support
+# An NVIDIA GPU, its driver, and the NVIDIA container toolkit (Linux) or Docker Desktop with WSL 2 GPU support
 # (Windows). The model files live in ./models, fetched and verified by the
 # script above; they are never part of an image or of the repository.
 #
@@ -23,9 +22,23 @@
 # Never commit it. The key is shown once; revoking it in the profile stops
 # the worker.
 #
+# # ComfyUI instead
+#
+# The default paints with FLUX.2 [klein] 4B and can work from reference
+# pictures. ComfyUI, with a workflow file of your own or one of ours, still
+# works, without reference pictures. Fetch its model, then add to the .env:
+#
+#   COMPOSE_PROFILES=comfyui
+#   IMAGEGEN_BACKEND=comfyui
+#
+# and start the parts it needs, so the other image server stays off the card:
+#
+#   docker compose -f compose.local-ai.yml up -d --build comfyui worker
+#
 # # Ports
 #
-# The worker connects out to your instance and listens on nothing. ComfyUI's
+# The worker connects out to your instance and listens on nothing. The image
+# server is published nowhere: only the worker reaches it. ComfyUI's
 # own page is published on 127.0.0.1:8188, for this machine's browser only.
 # Do not publish it further: ComfyUI's API runs any node it has installed.
 #
@@ -37,7 +50,23 @@
 name: thunderforge-local-ai
 
 services:
+  sd-server:
+    build:
+      context: apps/thunderforge-local-ai/sd-server
+      dockerfile: Dockerfile
+    restart: ${RESTART_POLICY:-no}
+    volumes:
+      - ./models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
   comfyui:
+    profiles: [comfyui]
     build:
       context: apps/thunderforge-local-ai/comfyui
       dockerfile: Dockerfile
@@ -68,12 +97,14 @@ services:
     environment:
       THUNDERFORGE_URL: ${THUNDERFORGE_URL:?set THUNDERFORGE_URL in .env to your instance's address}
       THUNDERFORGE_LOCAL_AI_KEY: ${THUNDERFORGE_LOCAL_AI_KEY:?set THUNDERFORGE_LOCAL_AI_KEY in .env (Profile -> Connections -> Local AI suites -> Connect a generator)}
+      # sd-server or comfyui.
+      IMAGEGEN_BACKEND: ${IMAGEGEN_BACKEND:-sd-server}
+      SD_SERVER_URL: http://sd-server:8080
       COMFYUI_URL: http://comfyui:8188
       IMAGEGEN_WORKFLOW: ${IMAGEGEN_WORKFLOW:-workflows/flux1-schnell-fp8.api.json}
-      IMAGEGEN_MODEL_LABEL: ${IMAGEGEN_MODEL_LABEL:-FLUX.1 [schnell] fp8}
-      # Spec 116: empty keeps what the workflow states (honoured or ignored).
+      IMAGEGEN_MODEL_LABEL: ${IMAGEGEN_MODEL_LABEL:-}
+      # Spec 116: honoured or ignored; empty keeps what is known of the model.
       IMAGEGEN_NEGATIVE_PROMPT: ${IMAGEGEN_NEGATIVE_PROMPT:-}
       IMAGEGEN_CAPACITY: ${IMAGEGEN_CAPACITY:-1}
-    depends_on:
-      comfyui:
-        condition: service_healthy
+    # No depends_on: which image server runs is the backend's choice. The
+    # worker starts without it and retries.

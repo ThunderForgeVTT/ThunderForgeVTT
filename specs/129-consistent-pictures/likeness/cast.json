@@ -1,0 +1,71 @@
+{
+  "library": {
+    "characters": [
+      {
+        "key": "maren",
+        "name": "Maren",
+        "kind": "woman",
+        "looks": "A broad-shouldered woman of about fifty with cropped iron-grey hair, a crooked nose, a pale scar through her left eyebrow and dark brown skin. She wears a dented steel breastplate over a rust-red quilted coat, a wide leather belt with a brass buckle, brown trousers and tall black boots."
+      },
+      {
+        "key": "tobb",
+        "name": "Tobb",
+        "kind": "halfling",
+        "looks": "A small, round halfling man with curly copper hair, big ears, freckles and a gap between his front teeth. He wears a mustard-yellow waistcoat with four wooden buttons over a white shirt with rolled sleeves, green short trousers, and goes barefoot. A coil of rope hangs from his shoulder."
+      },
+      {
+        "key": "issarel",
+        "name": "Issarel",
+        "kind": "elf",
+        "looks": "A tall, thin elf man with long straight white hair tied back, pointed ears, sharp cheekbones, amber eyes and light grey skin. He wears a deep blue robe with silver leaves embroidered along the hem and cuffs, and a green glass pendant on a black cord."
+      }
+    ],
+    "places": [
+      {
+        "key": "lantern-inn",
+        "name": "The Lantern Inn",
+        "looks": "A low-ceilinged inn with dark oak beams, whitewashed walls, a floor of worn red tiles and dozens of small brass lanterns hanging on chains.",
+        "views": [
+          {
+            "key": "hearth",
+            "name": "The hearth",
+            "words": "A wide view of the common room, looking at a big round stone fireplace, with two long tables in front of it and a stag's skull above the mantel."
+          },
+          {
+            "key": "bar",
+            "name": "The bar",
+            "words": "A wide view of a curved oak bar with six stools, shelves of green bottles behind it and a narrow staircase on the right."
+          }
+        ]
+      }
+    ]
+  },
+  "storyboard": {
+    "look": "Painted fantasy illustration with visible brushwork and natural colours.",
+    "scenes": [
+      {
+        "shots": [
+          { "picture": "Maren kneels in deep snow and studies a line of tracks, a pine forest behind her.", "cast": ["maren"] },
+          { "picture": "Tobb climbs a rope up a mossy cliff beside a waterfall, grinning.", "cast": ["tobb"] },
+          { "picture": "Issarel reads a huge open book by candlelight in a dark library.", "cast": ["issarel"] },
+          { "picture": "Maren laughs with her head thrown back.", "cast": ["maren"], "close": true }
+        ]
+      },
+      {
+        "place": "lantern-inn",
+        "light": "Warm lantern light at night.",
+        "shots": [
+          { "picture": "Tobb stands on a long table and tells a story with both arms spread wide.", "cast": ["tobb"], "view": "hearth" },
+          { "picture": "Maren sits on a bar stool, seen from the side, and holds a clay mug in both hands.", "cast": ["maren"], "view": "bar" }
+        ]
+      },
+      {
+        "place": "lantern-inn",
+        "light": "Grey morning light from windows on the left.",
+        "shots": [
+          { "picture": "Maren, Tobb and Issarel lean over a map spread out on a table.", "cast": ["maren", "tobb", "issarel"], "view": "hearth" }
+        ]
+      }
+    ]
+  }
+}

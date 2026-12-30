@@ -22,6 +22,8 @@ const own: GeneratorChoice = {
   state: "ONLINE",
   remainingToday: 20,
   resetsAt: null,
+  references: "SUPPORTED",
+  referencesNotice: null,
 };
 
 function shared(
@@ -36,6 +38,8 @@ function shared(
     state,
     remainingToday: state === "AT_LIMIT" ? 0 : null,
     resetsAt,
+    references: "SUPPORTED",
+    referencesNotice: null,
   };
 }
 

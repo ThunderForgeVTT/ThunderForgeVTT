@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries SET kind = $3\n         WHERE id = $2 AND kind IS NULL\n           AND EXISTS (SELECT 1 FROM world_lore_entries WHERE id = $1 AND kind = $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ce9bf23972ee2efd03eb9671ded61fcfdcb09eabb006c48932a7c071f7010cb2"
+}

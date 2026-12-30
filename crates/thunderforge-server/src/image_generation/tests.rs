@@ -7,13 +7,12 @@
 //! jobs in the shared database never move this one's day limits.
 
 use std::future::Future;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request as HttpRequest, StatusCode, header};
 use serde_json::{Value, json};
-use thunderforge_imagegen::ImageGenerator as _;
+use thunderforge_imagegen::imagegen::{DynImageGenerator, ImageGenerator as _};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -30,10 +29,18 @@ use crate::test_support::{test_app_state, tiny_png_bytes};
 
 const FLAG: &str = "THUNDERFORGE_FEATURE_IMAGE_GENERATION";
 
+/// Reference pictures on, and what they need.
+pub(crate) const REFERENCES_ON: &[(&str, Option<&str>)] = &[
+    (FLAG, Some("true")),
+    ("THUNDERFORGE_FEATURE_PICTURE_REFERENCES", Some("true")),
+];
+
 /// The flag on, and limits no other test's rows can reach.
 pub(crate) fn on() -> Vec<(&'static str, Option<&'static str>)> {
     vec![
         (FLAG, Some("true")),
+        // Said, not unset: another test may have stored the switch as on.
+        ("THUNDERFORGE_FEATURE_PICTURE_REFERENCES", Some("false")),
         ("THUNDERFORGE_IMAGEGEN_DAILY_PER_INSTANCE", Some("100000")),
         ("THUNDERFORGE_IMAGEGEN_DAILY_PER_USER", Some("40")),
         ("THUNDERFORGE_IMAGEGEN_MAX_IN_FLIGHT_PER_USER", Some("1")),
@@ -59,8 +66,23 @@ where
 }
 
 pub(crate) fn code(e: &async_graphql::Error) -> String {
-    e.extensions
-        .as_ref()
+    code_in(e.extensions.as_ref())
+}
+
+/// The code a GraphQL call was refused with.
+pub(super) fn refused(response: &async_graphql::Response) -> String {
+    code_in(
+        response
+            .errors
+            .first()
+            .expect("refused")
+            .extensions
+            .as_ref(),
+    )
+}
+
+fn code_in(extensions: Option<&async_graphql::ErrorExtensionValues>) -> String {
+    extensions
         .and_then(|x| x.get("code"))
         .map(|v| v.to_string().trim_matches('"').to_owned())
         .unwrap_or_default()
@@ -104,6 +126,7 @@ pub(crate) fn portrait(actor: Uuid, prompt: &str) -> Request {
         negative_prompt: None,
         shape: None,
         seed: Some(7),
+        drawing: Default::default(),
     }
 }
 
@@ -577,12 +600,12 @@ fn a_picture_becomes_a_candidate_and_accepting_puts_it_on_the_actor() {
 
         // Only the requester may accept.
         let stranger = insert_test_user(&mut test_db());
-        let e = accept::accept(&t.state, stranger, false, None, job.id)
+        let e = accept::accept(&t.state, stranger, false, None, job.id, false)
             .await
             .unwrap_err();
         assert_eq!(code(&e), "JOB_UNKNOWN");
 
-        let accepted = accept::accept(&t.state, t.gm, false, None, job.id)
+        let accepted = accept::accept(&t.state, t.gm, false, None, job.id, false)
             .await
             .unwrap();
         assert!(accepted.attached);
@@ -595,7 +618,7 @@ fn a_picture_becomes_a_candidate_and_accepting_puts_it_on_the_actor() {
                 .iter()
                 .any(|i| i.role == "portrait" && i.asset_id == accepted.asset_id)
         );
-        let e = accept::accept(&t.state, t.gm, false, None, job.id)
+        let e = accept::accept(&t.state, t.gm, false, None, job.id, false)
             .await
             .unwrap_err();
         assert_eq!(code(&e), "JOB_NOT_FINISHED");
@@ -704,7 +727,7 @@ fn the_sweep_interrupts_unclaimed_jobs_and_expires_candidates() {
         .unwrap();
         let swept = sweep::run_once(&t.state).await.unwrap();
         assert!(swept.expired.contains(&next.id));
-        let e = accept::accept(&t.state, t.gm, false, None, next.id)
+        let e = accept::accept(&t.state, t.gm, false, None, next.id, false)
             .await
             .unwrap_err();
         assert_eq!(code(&e), "CANDIDATE_EXPIRED");
@@ -736,12 +759,12 @@ fn the_mem_worker_makes_a_picture_end_to_end() {
         let base = serve(&t.state).await;
         let (_, key) = connected_key(&t.state, t.gm).await;
         let shutdown = tokio_util::sync::CancellationToken::new();
-        let generator = Arc::new(thunderforge_imagegen::mem::MemGenerator::default());
+        let generator = thunderforge_imagegen::painter::TestPainter::new();
         let config =
             thunderforge_imagegen::worker::WorkerConfig::new(url::Url::parse(&base).unwrap(), key);
         let worker = tokio::spawn(thunderforge_imagegen::worker::run(
             config,
-            generator.clone(),
+            DynImageGenerator::new(generator.clone()),
             shutdown.clone(),
         ));
         // Wait for the hello.
@@ -760,16 +783,22 @@ fn the_mem_worker_makes_a_picture_end_to_end() {
         let job = admit(&t.state, &person(t.gm), portrait(t.actor, "a knight"))
             .await
             .unwrap();
-        let mut done = super::graphql::job_after_wait(&t.state, t.gm, job.id, Duration::ZERO)
+        let mut done = super::graphql::job_after_wait(&t.state, t.gm, job.id, Duration::ZERO, None)
             .await
             .unwrap();
         for _ in 0..10 {
             if !matches!(done.state.as_str(), "waiting" | "running") {
                 break;
             }
-            done = super::graphql::job_after_wait(&t.state, t.gm, job.id, Duration::from_secs(5))
-                .await
-                .unwrap();
+            done = super::graphql::job_after_wait(
+                &t.state,
+                t.gm,
+                job.id,
+                Duration::from_secs(5),
+                None,
+            )
+            .await
+            .unwrap();
         }
         assert_eq!(done.state, jobs::FINISHED, "{done:?}");
         assert_eq!(
@@ -791,8 +820,22 @@ pub(crate) mod mcp;
 #[path = "tests_prompt.rs"]
 mod prompt;
 
+#[path = "tests_references.rs"]
+mod references;
+
 #[path = "connection_paths_tests.rs"]
 mod connection_paths;
 
 #[path = "report_tests.rs"]
 mod reports;
+
+#[path = "../picture_references/leak_tests.rs"]
+mod leaks;
+#[path = "tests_references_mcp.rs"]
+mod references_mcp;
+#[path = "tests_several.rs"]
+mod several;
+#[path = "tests_sheets.rs"]
+mod sheets;
+#[path = "tests_views.rs"]
+mod views;

@@ -6,6 +6,8 @@
 //! | lore entry | `authorize_lore_image_upload` (Editor, not paused) | none, `cover`, `lead` |
 //! | actor | `authorize_actor_image_upload` (incl. a player's own character and the world's withholding of player art) | `portrait`, `token` |
 //! | world | `authorize_world_image_upload` (whoever runs it, not paused) | `icon`, `header`, `background`, `map` |
+//! | actor sheet | the actor's own check, as for its portrait (spec 129) | none |
+//! | place view | the lore entry's own check, for a location (spec 129) | none |
 //! | scene | `authorize_canvas_image_upload` (a member, not paused) | none; `background` also needs the Game Master |
 
 use async_graphql::{Enum, Error, ErrorExtensions, Result as GraphQLResult};
@@ -25,6 +27,10 @@ pub enum TargetKind {
     Actor,
     World,
     Scene,
+    /// A character's reference sheet; the id is the character.
+    ActorSheet,
+    /// One view of a location; the id is the view.
+    PlaceView,
 }
 
 impl TargetKind {
@@ -34,6 +40,8 @@ impl TargetKind {
             TargetKind::Actor => "actor",
             TargetKind::World => "world",
             TargetKind::Scene => "scene",
+            TargetKind::ActorSheet => "actor_sheet",
+            TargetKind::PlaceView => "place_view",
         }
     }
 
@@ -43,6 +51,8 @@ impl TargetKind {
             "actor" => TargetKind::Actor,
             "world" => TargetKind::World,
             "scene" => TargetKind::Scene,
+            "actor_sheet" => TargetKind::ActorSheet,
+            "place_view" => TargetKind::PlaceView,
             _ => return None,
         })
     }
@@ -118,6 +128,7 @@ impl Target {
             (TargetKind::World, Some(r)) => WorldImageRole::parse(r).is_some(),
             (TargetKind::LoreEntry, None | Some("cover" | "lead")) => true,
             (TargetKind::Scene, None | Some("background")) => true,
+            (TargetKind::ActorSheet | TargetKind::PlaceView, None) => true,
             _ => false,
         };
         if !ok {
@@ -130,6 +141,9 @@ impl Target {
                     }
                     TargetKind::LoreEntry => "A lore entry's role is cover, lead or none",
                     TargetKind::Scene => "A scene's role is background or none",
+                    TargetKind::ActorSheet | TargetKind::PlaceView => {
+                        "A reference picture has no role"
+                    }
                 },
             ));
         }
@@ -143,7 +157,8 @@ impl Target {
             (TargetKind::LoreEntry, Some("cover")) | (TargetKind::World, Some("header")) => {
                 Shape::Wide
             }
-            (TargetKind::Scene, Some("background")) => Shape::Landscape,
+            (TargetKind::Scene, Some("background"))
+            | (TargetKind::ActorSheet | TargetKind::PlaceView, _) => Shape::Landscape,
             _ => Shape::Square,
         }
     }
@@ -158,7 +173,12 @@ impl Target {
 
     /// Whether accepting a picture puts it straight in the target's role.
     pub fn attaches_on_accept(&self) -> bool {
-        self.role.is_some()
+        self.role.is_some() || self.is_reference()
+    }
+
+    /// Whether the picture is itself something to paint from (spec 129).
+    pub fn is_reference(&self) -> bool {
+        matches!(self.kind, TargetKind::ActorSheet | TargetKind::PlaceView)
     }
 }
 
@@ -173,7 +193,7 @@ pub async fn world_of(state: &AppState, target: &Target) -> GraphQLResult<Uuid> 
                 .fetch_optional(&mut *conn)
                 .await
         }
-        TargetKind::Actor => {
+        TargetKind::Actor | TargetKind::ActorSheet => {
             sqlx::query_scalar!("SELECT world_id FROM world_actors WHERE id = $1", target.id)
                 .fetch_optional(&mut *conn)
                 .await
@@ -190,6 +210,15 @@ pub async fn world_of(state: &AppState, target: &Target) -> GraphQLResult<Uuid> 
             sqlx::query_scalar!("SELECT world_id FROM scenes WHERE scene_id = $1", target.id)
                 .fetch_optional(&mut *conn)
                 .await
+        }
+        TargetKind::PlaceView => {
+            sqlx::query_scalar!(
+                "SELECT e.world_id FROM lore_place_views v
+                 JOIN world_lore_entries e ON e.id = v.lore_entry_id WHERE v.id = $1",
+                target.id
+            )
+            .fetch_optional(&mut *conn)
+            .await
         }
     }
     .map_err(|_| Error::new("Failed to reach the database"))?;
@@ -215,6 +244,34 @@ pub async fn authorize(
             authorize_actor_image_upload(state, user_id, is_admin, target.id, role)
                 .await
                 .map_err(crate::graphql::mutations_actor_images::to_graphql_error)
+        }
+        // A sheet is part of the character's look: its portrait's own check.
+        TargetKind::ActorSheet => {
+            authorize_actor_image_upload(state, user_id, is_admin, target.id, "portrait")
+                .await
+                .map_err(crate::graphql::mutations_actor_images::to_graphql_error)
+        }
+        TargetKind::PlaceView => {
+            let mut conn = crate::db::acquire(&state.pg)
+                .await
+                .map_err(|_| Error::new("Failed to reach the database"))?;
+            let entry = sqlx::query!(
+                "SELECT e.id, e.kind FROM lore_place_views v
+                 JOIN world_lore_entries e ON e.id = v.lore_entry_id WHERE v.id = $1",
+                target.id
+            )
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|_| Error::new("Failed to reach the database"))?
+            .ok_or_else(|| refused("NOT_FOUND", "That picture's target was not found"))?;
+            drop(conn);
+            authorize_lore_image_upload(state, user_id, is_admin, entry.id)
+                .await
+                .map_err(crate::graphql::mutations_lore_images::to_graphql_error)?;
+            if entry.kind.as_deref() != Some(crate::picture_references::PLACE_KIND) {
+                return Err(refused("NOT_A_PLACE", "Only a location can have views"));
+            }
+            Ok(())
         }
         TargetKind::World => authorize_world_image_upload(state, user_id, is_admin, target.id)
             .await
@@ -258,6 +315,17 @@ mod unit {
         assert!(Target::new(TargetKind::LoreEntry, id, None).is_ok());
         assert!(Target::new(TargetKind::LoreEntry, id, Some("Cover".into())).is_ok());
         assert!(Target::new(TargetKind::Scene, id, Some("pasted".into())).is_err());
+    }
+
+    #[test]
+    fn a_reference_picture_has_no_role() {
+        for kind in [TargetKind::ActorSheet, TargetKind::PlaceView] {
+            assert_eq!(TargetKind::parse(kind.as_str()), Some(kind));
+            assert!(Target::new(kind, Uuid::nil(), Some("portrait".into())).is_err());
+            let target = Target::new(kind, Uuid::nil(), None).unwrap();
+            assert!(target.is_reference() && target.attaches_on_accept());
+            assert_eq!(target.default_shape(), Shape::Landscape);
+        }
     }
 
     #[test]

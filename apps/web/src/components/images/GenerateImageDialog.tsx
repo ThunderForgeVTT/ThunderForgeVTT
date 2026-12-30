@@ -23,11 +23,19 @@ import {
 } from "./generatorChoice";
 import { LeaveOutOption } from "./LeaveOutOption";
 import { leaveOutMode, negationIn } from "./promptGuidance";
+import { ReferencePicker } from "./ReferencePicker";
+import {
+  cannotPaintReason,
+  hiddenNotice,
+  type ReferenceSubject,
+} from "./referenceChoice";
+import { paintedFromText } from "@thunderforge/ui/generated-image-mark-text.ts";
 import type {
   GeneratedImageAsset,
   ImageGenerationTarget,
   ImageShape,
 } from "@/api/imageGeneration";
+import type { SuggestedReference } from "@/api/pictureReferences";
 import {
   inMaking,
   type UseImageGenerationResult,
@@ -54,7 +62,31 @@ export interface GenerateImageDialogProps {
   onAccepted: (asset: GeneratedImageAsset) => void;
   /** "Generate again from this": the description to start from. */
   initial?: { prompt: string; negativePrompt: string } | null;
+  /** Spec 129: what the picture is best painted from, preselected; null
+   * while that is still being asked. */
+  suggested?: SuggestedReference[] | null;
+  /** Spec 129: the place's views to choose between. */
+  views?: SuggestedReference[];
+  /** Spec 129: the characters and places that can be added. */
+  subjects?: ReferenceSubject[];
+  picturesOf?: (subject: ReferenceSubject) => Promise<SuggestedReference[]>;
+  /** The description to start from, when nothing is being made again. */
+  words?: string;
+  /** Spec 129: set when the picture is a character's reference sheet. */
+  sheet?: SheetDrawing;
 }
+
+/** What drawing a reference sheet starts from. */
+export interface SheetDrawing {
+  /** What the character is, in a few words. */
+  subject: string;
+  /** The description to start from. */
+  words: string;
+  /** Whether there is a portrait to start from. */
+  hasPortrait: boolean;
+}
+
+const NO_REFERENCES: SuggestedReference[] = [];
 
 const SHAPES: { value: ImageShape; label: string }[] = [
   { value: "SQUARE", label: "Square" },
@@ -88,6 +120,12 @@ export function GenerateImageDialog({
   generation,
   onAccepted,
   initial,
+  suggested = NO_REFERENCES,
+  views = NO_REFERENCES,
+  subjects,
+  picturesOf,
+  words,
+  sheet,
 }: GenerateImageDialogProps) {
   const {
     status,
@@ -103,15 +141,28 @@ export function GenerateImageDialog({
     discard,
     reset,
   } = generation;
-  const [prompt, setPrompt] = useState(initial?.prompt ?? "");
+  const [prompt, setPrompt] = useState(
+    initial?.prompt ?? sheet?.words ?? words ?? "",
+  );
   const [negative, setNegative] = useState(initial?.negativePrompt ?? "");
   const [shape, setShape] = useState<ImageShape>(defaultShape);
   const [seed, setSeed] = useState("");
   // Carried-over "leave out" text is never hidden behind "More options".
   const [more, setMore] = useState(Boolean(initial?.negativePrompt));
+  const [subject, setSubject] = useState(sheet?.subject ?? "");
+  const [fromPortrait, setFromPortrait] = useState(false);
+  // Until the person changes them, the suggested ones stand.
+  const [kept, setKept] = useState<SuggestedReference[] | null>(null);
+  const references = kept ?? suggested ?? NO_REFERENCES;
   const mode = leaveOutMode(status?.negativePrompt);
   const negation = mode === "tips" ? negationIn(prompt) : null;
   const making = inMaking(job);
+  // The job whose hidden references the person was asked about (FR-023).
+  const [askedAbout, setAskedAbout] = useState<string | null>(null);
+  const confirming = job !== null && askedAbout === job.id;
+  const paintedFrom = paintedFromText(job?.generation.references);
+  const useLabel =
+    sheet || target.kind === "PLACE_VIEW" ? "Approve as reference" : "Use this";
   const elapsed = useElapsed(job?.createdAt ?? null, making);
 
   const choices = useMemo(() => status?.generators ?? [], [status]);
@@ -141,6 +192,11 @@ export function GenerateImageDialog({
     rememberChoice(shareId);
   };
 
+  const paintsFrom = chosen ? chosen.references : (status?.references ?? null);
+  const usesPictures = references.length > 0 || fromPortrait;
+  // Never dropped quietly: the person takes them off first (FR-013).
+  const cannotPaintFrom = cannotPaintReason(paintsFrom, usesPictures);
+
   const submit = () => {
     const parsed = seed.trim() === "" ? null : Number(seed);
     void start({
@@ -151,11 +207,19 @@ export function GenerateImageDialog({
       shape,
       seed: parsed !== null && Number.isFinite(parsed) ? parsed : null,
       shareId: chosenId,
+      ...(sheet ? { subject: subject.trim(), fromPortrait } : {}),
+      ...(references.length > 0
+        ? { references: references.map(({ kind, id }) => ({ kind, id })) }
+        : {}),
     });
   };
 
   const use = async () => {
-    const asset = await accept();
+    if (job?.hiddenReferences && !confirming) {
+      setAskedAbout(job.id);
+      return;
+    }
+    const asset = await accept(confirming);
     if (asset) {
       onAccepted(asset);
       reset();
@@ -174,9 +238,8 @@ export function GenerateImageDialog({
         <DialogHeader>
           <DialogTitle>Generate a {slotLabel}</DialogTitle>
           <DialogDescription>
-            {chosenId === null
-              ? "Made on your own local AI suite. Nothing changes until you choose Use this."
-              : "Nothing changes until you choose Use this."}
+            {chosenId === null ? "Made on your own local AI suite. " : ""}
+            Nothing changes until you choose {useLabel}.
           </DialogDescription>
         </DialogHeader>
 
@@ -199,6 +262,28 @@ export function GenerateImageDialog({
               >
                 {unavailable}
               </p>
+            ) : null}
+            {sheet ? (
+              <div className="grid gap-1">
+                <Label htmlFor="generate-image-subject">
+                  What the character is, in a few words
+                </Label>
+                <Input
+                  id="generate-image-subject"
+                  data-testid="generate-image-subject"
+                  maxLength={120}
+                  placeholder="a tall woman in dented silver plate"
+                  aria-describedby="generate-image-subject-hint"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                />
+                <p
+                  id="generate-image-subject-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  The generator reads this instead of the name.
+                </p>
+              </div>
             ) : null}
             <div className="grid gap-1">
               <Label htmlFor="generate-image-prompt">
@@ -237,6 +322,55 @@ export function GenerateImageDialog({
                 </p>
               ) : null}
             </div>
+            {sheet?.hasPortrait ? (
+              <label className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  data-testid="generate-image-from-portrait"
+                  checked={fromPortrait}
+                  disabled={!fromPortrait && paintsFrom !== "SUPPORTED"}
+                  onChange={(e) => setFromPortrait(e.target.checked)}
+                />
+                Start from the current portrait
+              </label>
+            ) : null}
+            <ReferencePicker
+              references={references}
+              views={views}
+              subjects={subjects}
+              picturesOf={picturesOf}
+              onChange={setKept}
+              disabled={busy}
+            />
+            {cannotPaintFrom ? (
+              <div className="grid gap-2" data-testid="generate-image-cannot">
+                <p role="status" className="text-sm">
+                  {cannotPaintFrom}
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="min-h-11 justify-self-start"
+                  data-testid="generate-image-without-references"
+                  onClick={() => {
+                    setKept([]);
+                    setFromPortrait(false);
+                  }}
+                >
+                  Generate without references
+                </Button>
+              </div>
+            ) : null}
+            {usesPictures && chosen?.referencesNotice ? (
+              <p
+                className="text-sm"
+                data-testid="generate-image-references-notice"
+              >
+                {chosen.referencesNotice}
+              </p>
+            ) : null}
             <div className="grid gap-1">
               <Label htmlFor="generate-image-shape">Shape</Label>
               <select
@@ -308,6 +442,26 @@ export function GenerateImageDialog({
           />
         ) : null}
 
+        {job?.state === "FINISHED" && paintedFrom ? (
+          <p
+            className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+            data-testid="generate-image-painted-from"
+          >
+            Painted from: {paintedFrom}
+          </p>
+        ) : null}
+
+        {job?.state === "FINISHED" && job.hiddenReferences ? (
+          <p
+            role={confirming ? "alert" : undefined}
+            className="text-sm [overflow-wrap:anywhere]"
+            data-testid="generate-image-hidden"
+          >
+            {hiddenNotice(job.generation.references)}
+            {confirming ? " Use it anyway?" : ""}
+          </p>
+        ) : null}
+
         {job &&
         !making &&
         job.state !== "FINISHED" &&
@@ -351,6 +505,9 @@ export function GenerateImageDialog({
               disabled={
                 busy ||
                 prompt.trim() === "" ||
+                (sheet !== undefined && subject.trim() === "") ||
+                suggested === null ||
+                cannotPaintFrom !== null ||
                 (chosen !== null &&
                   !generatorUsable(chosen, {
                     notForThisPicture: leftOut(chosen.shareId),
@@ -388,7 +545,7 @@ export function GenerateImageDialog({
                 onClick={() => void use()}
                 data-testid="generate-image-accept"
               >
-                Use this
+                {confirming ? "Use it anyway" : useLabel}
               </Button>
             </>
           ) : null}

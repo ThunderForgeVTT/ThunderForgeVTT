@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.version_id, j.target_id, i.asset_id AS \"portrait?\", v.object_key AS \"object_key?\"\n           FROM image_generation_references r\n           JOIN image_generation_jobs j ON j.id = r.job_id\n           LEFT JOIN picture_reference_versions v\n             ON v.id = r.version_id AND v.removed_at IS NULL AND v.object_deleted_at IS NULL\n           LEFT JOIN world_actor_images i\n             ON i.asset_id = r.portrait_asset_id AND i.actor_id = j.target_id\n                AND i.role = 'portrait'\n           WHERE r.job_id = $1 AND r.position = $2\n             AND j.local_ai_key_id = $3 AND j.state = 'running'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_references",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "target_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "portrait?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_images",
+            "name": "asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "object_key?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "picture_reference_versions",
+            "name": "object_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int2",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "a3dac1d8dd64d6c94fd83c36598f6459ab65049a750055bd2e85daaa9b9031e8"
+}

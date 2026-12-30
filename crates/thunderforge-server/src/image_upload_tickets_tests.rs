@@ -51,6 +51,22 @@ async fn entry(state: &AppState, owner: Uuid, world: Uuid) -> Uuid {
     .id
 }
 
+/// A location of the world's with one view, which has no picture yet.
+async fn place_view(state: &AppState, owner: Uuid, world: Uuid) -> Uuid {
+    let entry = entry(state, owner, world).await;
+    sqlx::query!(
+        "UPDATE world_lore_entries SET kind = 'location' WHERE id = $1",
+        entry
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    crate::picture_references::store::add_view(&mut conn, entry, "the gate", "Oak", owner)
+        .await
+        .unwrap()
+}
+
 /// Asks for a ticket as `user` through a session, returning its secret.
 async fn ticket(state: &AppState, user: Uuid, entry: Uuid) -> String {
     let issued = request_lore_image_upload_impl(state, user, false, None, Some(ORIGIN), entry)
@@ -685,8 +701,15 @@ async fn spec_110s_path_takes_any_ticket() {
     assert_eq!(response.status(), StatusCode::CREATED);
 }
 
-#[tokio::test]
-async fn an_assistant_asks_for_actor_world_and_scene_tickets() {
+#[test]
+fn an_assistant_asks_for_actor_world_and_scene_tickets() {
+    crate::image_generation::tests::with(
+        crate::image_generation::tests::REFERENCES_ON,
+        assistant_tickets,
+    );
+}
+
+async fn assistant_tickets() {
     let state = test_app_state();
     let mut db = test_db();
     let gm = insert_test_user(&mut db);
@@ -704,6 +727,7 @@ async fn an_assistant_asks_for_actor_world_and_scene_tickets() {
         scopes: BTreeSet::from([
             "world:read".to_owned(),
             "characters:write".to_owned(),
+            "lore:write".to_owned(),
             "scenery:write".to_owned(),
         ]),
         worlds: vec![WorldGrant {
@@ -712,7 +736,18 @@ async fn an_assistant_asks_for_actor_world_and_scene_tickets() {
             actor_id: None,
         }],
     };
+    let view = place_view(&state, gm, world).await;
     for (name, scope, args) in [
+        (
+            "requestPlaceViewUpload",
+            "lore:write",
+            json!({ "viewId": view }),
+        ),
+        (
+            "requestActorSheetUpload",
+            "characters:write",
+            json!({ "actorId": actor, "subject": "a bandit" }),
+        ),
         (
             "requestActorImageUpload",
             "characters:write",
@@ -803,4 +838,149 @@ async fn a_ticket_whose_target_is_gone_stores_nothing() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+}
+
+/// Spec 129: a sheet's ticket passes the checks a portrait's does, keeps the
+/// short description, and stores a picture with no generation record.
+#[test]
+fn a_sheet_is_uploaded_like_a_portrait() {
+    use crate::graphql::image_assets::request_actor_sheet_upload_impl;
+    use crate::image_generation::tests::{code, person, with};
+
+    with(crate::image_generation::tests::REFERENCES_ON, || async {
+        let state = test_app_state();
+        let mut db = test_db();
+        let gm = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, gm);
+        insert_test_scene(&mut db, world, gm);
+        let player = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world, player, "Player");
+        let actor = actor(&state, gm, world).await;
+        let ask = async |user: Uuid, subject: &str| {
+            request_actor_sheet_upload_impl(&state, &person(user), Some(ORIGIN), actor, subject)
+                .await
+        };
+
+        assert_eq!(
+            code(&ask(player, "a bandit").await.unwrap_err()),
+            "FORBIDDEN"
+        );
+        for bad in [" ".to_owned(), "x".repeat(121)] {
+            assert_eq!(code(&ask(gm, &bad).await.unwrap_err()), "BAD_INPUT");
+        }
+
+        let ticket = token_of(&ask(gm, " a bandit ").await.expect("a ticket").url);
+        // Refused bytes give the ticket back.
+        let (status, body) = put(
+            &state,
+            &ticket,
+            Some("image/png"),
+            None,
+            b"not a picture".to_vec(),
+        )
+        .await;
+        assert!(status.is_client_error(), "{status} {body}");
+        assert_eq!(row(&state, &ticket).await, (None, None));
+        let (status, _) = put(&state, &ticket, Some("text/plain"), None, vec![1]).await;
+        assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+        let (status, body) = put(&state, &ticket, Some("image/png"), None, tiny_png_bytes()).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["kind"], "actorSheet");
+        assert_eq!(body["version"], 1);
+        let version: Uuid = body["id"].as_str().unwrap().parse().unwrap();
+        assert_eq!(row(&state, &ticket).await.1, Some(version));
+        let stored = sqlx::query!(
+            r#"SELECT s.subject, v.words,
+                          (SELECT count(*) FROM image_generation_jobs j
+                           WHERE j.asset_id = v.id) AS "records!"
+                   FROM actor_reference_sheets s
+                   JOIN picture_reference_versions v ON v.id = s.current_version_id
+                   WHERE s.actor_id = $1"#,
+            actor
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
+        assert_eq!(stored.subject, "a bandit");
+        assert_eq!(stored.words, None);
+        assert_eq!(stored.records, 0);
+
+        // Someone whose right ended after the ticket was issued.
+        sqlx::query!(
+            "INSERT INTO world_actor_permissions (id, actor_id, user_id, level)
+                 VALUES ($1, $2, $3, 'Editor')",
+            Uuid::now_v7(),
+            actor,
+            player
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
+        let late = token_of(&ask(player, "a bandit").await.expect("a ticket").url);
+        sqlx::query!(
+            "DELETE FROM world_actor_permissions WHERE actor_id = $1 AND user_id = $2",
+            actor,
+            player
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
+        let (status, body) = put(&state, &late, Some("image/png"), None, tiny_png_bytes()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    });
+}
+
+/// Spec 129: a view's ticket is for whoever may edit the location, checked
+/// again at use; the picture leaves the view's words alone.
+#[test]
+fn a_view_is_uploaded_by_whoever_may_edit_the_location() {
+    use crate::graphql::image_assets::request_place_view_upload_impl as ask;
+    use crate::image_generation::tests::{code, person, with};
+
+    with(crate::image_generation::tests::REFERENCES_ON, || async {
+        let state = test_app_state();
+        let mut db = test_db();
+        let gm = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, gm);
+        let player = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world, player, "Player");
+        let view = place_view(&state, gm, world).await;
+
+        let theirs = ask(&state, &person(player), Some(ORIGIN), view)
+            .await
+            .unwrap_err();
+        let absent = ask(&state, &person(gm), Some(ORIGIN), Uuid::now_v7())
+            .await
+            .unwrap_err();
+        assert_eq!(code(&theirs), "FORBIDDEN");
+        assert_eq!(theirs.message, absent.message);
+
+        let url = async || {
+            let ticket = ask(&state, &person(gm), Some(ORIGIN), view).await;
+            token_of(&ticket.expect("a ticket").url)
+        };
+        let (first, late) = (url().await, url().await);
+        let png = Some("image/png");
+        let (status, body) = put(&state, &first, png, None, tiny_png_bytes()).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["kind"], "placeView");
+        assert_eq!(body["viewId"], json!(view));
+        let words = sqlx::query_scalar!("SELECT words FROM lore_place_views WHERE id = $1", view)
+            .fetch_one(&state.pg)
+            .await
+            .unwrap();
+        assert_eq!(words, "Oak");
+
+        // No longer a location by the time the second is used.
+        sqlx::query!(
+            "UPDATE world_lore_entries SET kind = NULL WHERE world_id = $1",
+            world
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
+        let (status, body) = put(&state, &late, png, None, tiny_png_bytes()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    });
 }

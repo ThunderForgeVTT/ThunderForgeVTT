@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH gone AS (\n               UPDATE picture_reference_versions v\n               SET removed_at = now(), object_deleted_at = now(), updated_by = $2,\n                   updated_at = now()\n               FROM picture_reference_versions old\n               WHERE v.id = old.id AND v.actor_id = $1 AND v.removed_at IS NULL\n               RETURNING v.object_key, old.object_deleted_at AS was\n             )\n             INSERT INTO picture_reference_orphans (object_key)\n             SELECT DISTINCT object_key FROM gone WHERE was IS NULL\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "618912a86a63bbe3dcfeeb3f4ece681b11d4904c2e9bbc6c22635636281a2ab3"
+}

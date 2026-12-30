@@ -1,6 +1,9 @@
 import { lazy, Suspense, useState } from "react";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
-import { FEATURE_IMAGE_GENERATION } from "@/api/featureFlags";
+import {
+  FEATURE_IMAGE_GENERATION,
+  FEATURE_PICTURE_REFERENCES,
+} from "@/api/featureFlags";
 import type {
   GeneratedImageAsset,
   ImageGenerationTarget,
@@ -8,6 +11,13 @@ import type {
 } from "@/api/imageGeneration";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { useImageGeneration } from "@/hooks/useImageGeneration";
+import {
+  picturesOf,
+  usePicturedViews,
+  useReferenceSubjects,
+  useSuggestedReferences,
+} from "@/hooks/usePictureReferences";
+import type { SheetDrawing } from "@/components/images/GenerateImageDialog";
 import { generateOffer } from "@/components/images/generateOffer";
 
 const GenerateImageDialog = lazy(() =>
@@ -39,6 +49,12 @@ export interface GenerateImageButtonProps {
    * with it.
    */
   again?: { prompt: string; negativePrompt: string } | null;
+  /** Spec 129: set when the picture is a character's reference sheet. */
+  sheet?: SheetDrawing;
+  /** The description to start from. */
+  words?: string;
+  /** What the button says; "Generate" unless given. */
+  label?: string;
 }
 
 export function GenerateImageButton(props: GenerateImageButtonProps) {
@@ -55,10 +71,30 @@ function GenerateImageButtonOn({
   onAccepted,
   ofWhat,
   again,
+  sheet,
+  words,
+  label = "Generate",
 }: GenerateImageButtonProps) {
   const generation = useImageGeneration(worldId, true);
   const [open, setOpen] = useState(false);
   const [initial, setInitial] = useState<GenerateImageButtonProps["again"]>();
+  // Spec 129: a reference picture is drawn without references itself.
+  const referencesOn =
+    useFeatureFlag(FEATURE_PICTURE_REFERENCES) &&
+    target.kind !== "ACTOR_SHEET" &&
+    target.kind !== "PLACE_VIEW";
+  const suggested = useSuggestedReferences(
+    worldId,
+    target,
+    referencesOn && open,
+  );
+  // Only a place has a view suggested; its others are asked for then.
+  const views = usePicturedViews(
+    target.kind === "LORE_ENTRY" && suggested?.some((r) => r.kind === "VIEW")
+      ? target.id
+      : null,
+  );
+  const subjects = useReferenceSubjects(worldId, referencesOn && open);
   const [seenAgain, setSeenAgain] = useState(again);
   if (again !== seenAgain) {
     setSeenAgain(again);
@@ -82,11 +118,11 @@ function GenerateImageButtonOn({
           variant="secondary"
           size="sm"
           className="justify-self-start"
-          aria-label={`Generate ${slotLabel}${ofWhat ?? ""}`}
+          aria-label={`${label} ${slotLabel}${ofWhat ?? ""}`}
           data-testid={testId}
           onClick={() => setOpen(true)}
         >
-          Generate
+          {label}
         </Button>
       ) : null}
       {offer.dialog ? (
@@ -106,6 +142,12 @@ function GenerateImageButtonOn({
             generation={generation}
             onAccepted={onAccepted}
             initial={initial}
+            suggested={suggested}
+            views={views}
+            subjects={subjects}
+            picturesOf={picturesOf}
+            words={words}
+            sheet={sheet}
           />
         </Suspense>
       ) : null}

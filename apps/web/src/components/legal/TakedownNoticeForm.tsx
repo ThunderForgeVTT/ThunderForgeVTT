@@ -116,6 +116,7 @@ export function TakedownNoticeForm() {
             <SelectItem value="WORLD_ITEM">Item</SelectItem>
             <SelectItem value="WORLD_LORE_ENTRY">Lore entry</SelectItem>
             <SelectItem value="SCENE">Scene</SelectItem>
+            <SelectItem value="PICTURE_REFERENCE">Reference picture</SelectItem>
           </SelectContent>
         </Select>
       </Field>

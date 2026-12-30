@@ -9,20 +9,23 @@ use std::time::Instant;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use serde_json::json;
 use uuid::Uuid;
 
 use super::prompt_guidance::{HONOURED, IGNORED};
+use super::reference_support::ReferenceCapability;
 use super::worker_keys::{self, Bearer};
 use super::{CLAIM_WAIT, CONNECTED_WITHIN, HEARTBEAT, SILENCE, jobs};
 use crate::image_upload_tickets::{self, Target as TicketTarget};
+use crate::picture_references::{ask, serve, uses};
 use crate::sharing::queue::{self, Candidate};
 use crate::state::AppState;
 use thunderforge_imagegen::protocol::{
-    self, ClaimAnswer, ClaimedJob, Fail, Hello, HelloAnswer, Progress, ProgressAnswer, UploadTicket,
+    self, ClaimAnswer, ClaimedJob, ClaimedReference, Fail, Hello, HelloAnswer, Progress,
+    ProgressAnswer, UploadTicket,
 };
 
 /// The routes, relative to `/api`.
@@ -31,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/local-ai/hello", post(hello))
         .route("/local-ai/claim", post(claim))
         .route("/local-ai/jobs/{id}/progress", post(progress))
+        .route("/local-ai/jobs/{id}/references/{n}", get(reference))
         .route("/local-ai/jobs/{id}/fail", post(fail))
 }
 
@@ -128,6 +132,7 @@ async fn hello(State(state): State<AppState>, headers: HeaderMap, body: Json<Hel
         .map(|f| f.chars().take(80).collect());
     let version: String = hello.version.chars().take(40).collect();
     let negative_prompt = hello.negative_prompt.map(|s| s.as_str());
+    let references = hello.references.map(|s| s.as_str());
     let capabilities: Vec<String> = hello
         .capabilities
         .into_iter()
@@ -141,7 +146,7 @@ async fn hello(State(state): State<AppState>, headers: HeaderMap, body: Json<Hel
         "UPDATE local_ai_keys
          SET reported_model_label = $2, reported_workflow_fingerprint = $3,
              reported_version = $4, reported_capabilities = $5, capacity = $6,
-             reported_negative_prompt = $7, last_seen_at = now(), updated_at = now()
+             reported_negative_prompt = $7, reported_references = $8, last_seen_at = now(), updated_at = now()
          WHERE id = $1 AND revoked_at IS NULL",
         bearer.key_id,
         label,
@@ -150,6 +155,7 @@ async fn hello(State(state): State<AppState>, headers: HeaderMap, body: Json<Hel
         &capabilities,
         capacity,
         negative_prompt,
+        references,
     )
     .execute(&mut *conn)
     .await;
@@ -171,6 +177,9 @@ enum Claimed {
     Nothing,
     /// The key was revoked, or its owner disabled, since it was presented.
     KeyGone,
+    /// Spec 129: this job's references could no longer be used, so it was
+    /// ended; the next job is offered at once.
+    Lost(Uuid),
 }
 
 fn key_unknown() -> Response {
@@ -196,7 +205,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
     // out the job, and held (FOR SHARE) so a revoke waits for it: a key
     // revoked, or an owner disabled, while the claim waited gets nothing.
     let live = sqlx::query_scalar!(
-        r#"SELECT k.id FROM local_ai_keys k
+        r#"SELECT k.reported_references FROM local_ai_keys k
            WHERE k.id = $1 AND k.revoked_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM account_terminations t
                              WHERE t.account_id = k.user_id AND t.closed_at IS NULL
@@ -206,9 +215,13 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
     )
     .fetch_optional(&mut *tx)
     .await?;
-    if live.is_none() {
+    let Some(reported_references) = live else {
         return Ok(Claimed::KeyGone);
-    }
+    };
+    // Spec 129 (FR-013): a job with references waits for a key that can use
+    // them; one that said nothing cannot.
+    let paints_from_references = ReferenceCapability::of_stored(reported_references.as_deref())
+        == ReferenceCapability::Supported;
     let running = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM image_generation_jobs
            WHERE local_ai_key_id = $1 AND state = 'running'"#,
@@ -237,6 +250,8 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
            LEFT JOIN shared_requests r ON r.id = j.shared_request_id
            LEFT JOIN connection_shares s ON s.id = r.share_id
            WHERE j.state = 'waiting'
+             AND ($6 OR NOT EXISTS (SELECT 1 FROM image_generation_references f
+                                    WHERE f.job_id = j.id))
              AND ((j.requested_by = $1 AND j.shared_request_id IS NULL
                    AND ($3 OR j.negative_prompt = '' OR NOT EXISTS (
                      SELECT 1 FROM local_ai_keys k
@@ -255,6 +270,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
         honours,
         CONNECTED_WITHIN.num_seconds() as f64,
         sharing_on,
+        paints_from_references,
     )
     .fetch_all(&mut *tx)
     .await?;
@@ -296,7 +312,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
             break;
         };
         job = sqlx::query!(
-            r#"SELECT id, prompt, negative_prompt, width, height, seed_requested,
+            r#"SELECT id, requested_by, prompt, painted_prompt, negative_prompt, width, height, seed_requested,
                       shared_request_id
                FROM image_generation_jobs
                WHERE id = $1 AND state = 'waiting'
@@ -313,6 +329,35 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
     let Some(job) = job else {
         return Ok(Claimed::Nothing);
     };
+    // Spec 129 (FR-022): the rights of now, not of when it was asked for.
+    let failed = |e: async_graphql::Error| sqlx::Error::Protocol(e.message);
+    let references = uses::positions(&mut tx, job.id).await?;
+    if !references.is_empty() {
+        let gone = match ask::asker_now(&mut tx, job.requested_by)
+            .await
+            .map_err(failed)?
+        {
+            Some(asker) => uses::recheck(&mut tx, asker, job.id)
+                .await
+                .map_err(failed)?
+                .err(),
+            None => Some(uses::Gone { name: None }),
+        };
+        if let Some(gone) = gone {
+            jobs::end(
+                &mut tx,
+                job.id,
+                &[jobs::WAITING],
+                jobs::FAILED,
+                Some(protocol::REFERENCE_UNAVAILABLE),
+                Some(&gone.message()),
+                false,
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(Claimed::Lost(job.id));
+        }
+    }
     // The deadline runs from when the work starts (D8), not from when it
     // was asked for: a job may have queued.
     let deadline = sqlx::query_scalar!(
@@ -348,7 +393,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
     Ok(Claimed::Job(ClaimedJob {
         kind: protocol::KIND_IMAGE_GENERATION.to_owned(),
         id: job.id,
-        prompt: job.prompt,
+        prompt: job.painted_prompt.unwrap_or(job.prompt),
         // Spec 116: kept on the job, never sent to a model that ignores it.
         negative_prompt: if bearer.negative_prompt.as_deref() == Some(IGNORED) {
             String::new()
@@ -364,6 +409,13 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::E
             expires_at: ticket.expires_at,
             max_bytes: TicketTarget::Generation { job_id: job.id }.max_bytes() as u64,
         },
+        references: references
+            .into_iter()
+            .map(|position| ClaimedReference {
+                position,
+                path: protocol::reference_path(job.id, position),
+            })
+            .collect(),
     }))
 }
 
@@ -395,6 +447,10 @@ async fn claim(State(state): State<AppState>, headers: HeaderMap) -> Response {
             }
             Ok(Claimed::Nothing) => {}
             Ok(Claimed::KeyGone) => return key_unknown(),
+            Ok(Claimed::Lost(job_id)) => {
+                state.image_generation.changed(job_id);
+                continue;
+            }
             Err(_) => return server_error(),
         }
         let left = until.saturating_duration_since(Instant::now());
@@ -456,6 +512,52 @@ async fn progress(
             }
             job_unknown()
         }
+        Err(_) => server_error(),
+    }
+}
+
+/// `GET /api/local-ai/jobs/{id}/references/{n}` (spec 129): one picture a
+/// running job of this key is painted from. Everything it may not have, for
+/// any reason, is the one [`job_unknown`].
+async fn reference(
+    State(state): State<AppState>,
+    Path((id, n)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let bearer = match admit(&state, &headers).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let found = {
+        let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
+            return server_error();
+        };
+        if let Err(r) = within_limit(&mut conn, &bearer).await {
+            return r;
+        }
+        let found = match n.parse::<i16>() {
+            Ok(n) => serve::object_of_job(&mut conn, bearer.key_id, id, n).await,
+            Err(_) => Ok(None),
+        };
+        if matches!(found, Ok(None)) {
+            not_this_keys(&mut conn, &bearer, "worker.reference").await;
+        }
+        found
+    };
+    match found {
+        Ok(Some(key)) => match serve::png(&state, &key).await {
+            Ok(Some(png)) => (
+                [
+                    (header::CONTENT_TYPE, "image/png"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                png,
+            )
+                .into_response(),
+            Ok(None) => job_unknown(),
+            Err(()) => server_error(),
+        },
+        Ok(None) => job_unknown(),
         Err(_) => server_error(),
     }
 }

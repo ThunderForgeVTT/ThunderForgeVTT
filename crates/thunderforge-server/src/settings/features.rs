@@ -70,8 +70,16 @@ pub const DISCORD_COMPANION: &str = "feature.discord_companion";
 /// by default; reads off whenever [`IMAGE_GENERATION`] is off.
 pub const CONNECTION_SHARING: &str = "feature.connection_sharing";
 
+/// Approved reference pictures of characters and places, and generating from
+/// them (spec 129 FR-052). Off by default; reads off whenever
+/// [`IMAGE_GENERATION`] is off.
+pub const PICTURE_REFERENCES: &str = "feature.picture_references";
+
 /// Flags that read off whenever another is off: (flag, what it needs).
-const NEEDS: &[(&str, &str)] = &[(CONNECTION_SHARING, IMAGE_GENERATION)];
+const NEEDS: &[(&str, &str)] = &[
+    (CONNECTION_SHARING, IMAGE_GENERATION),
+    (PICTURE_REFERENCES, IMAGE_GENERATION),
+];
 
 /// One flag, and who may be told how it is set.
 #[derive(Debug, Clone, Copy)]
@@ -116,6 +124,10 @@ pub const FEATURES: &[Feature] = &[
     },
     Feature {
         key: IMAGE_GENERATION,
+        public: false,
+    },
+    Feature {
+        key: PICTURE_REFERENCES,
         public: false,
     },
     Feature {
@@ -231,6 +243,19 @@ mod tests {
         assert!(is_on(&settings("true", "true"), CONNECTION_SHARING));
         assert!(!is_on(&settings("true", "false"), CONNECTION_SHARING));
         assert!(!is_on(&settings("false", "true"), CONNECTION_SHARING));
+    }
+
+    #[test]
+    fn picture_references_are_off_by_default_and_need_image_generation() {
+        let settings = |references: Option<&str>, images: &str| {
+            Settings::default().overlaid(vec![
+                (PICTURE_REFERENCES, references.map(str::to_owned)),
+                (IMAGE_GENERATION, Some(images.to_owned())),
+            ])
+        };
+        assert!(!is_on(&settings(None, "true"), PICTURE_REFERENCES));
+        assert!(is_on(&settings(Some("true"), "true"), PICTURE_REFERENCES));
+        assert!(!is_on(&settings(Some("true"), "false"), PICTURE_REFERENCES));
     }
 
     #[test]

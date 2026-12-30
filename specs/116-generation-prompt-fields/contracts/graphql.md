@@ -1,5 +1,7 @@
 # Contract: GraphQL (amends spec 112 contracts/graphql.md)
 
+**Extended by**: [spec 129](../../129-consistent-pictures/contracts/graphql.md): `references` beside `negativePrompt` on availability, keys and shares.
+
 ```graphql
 enum NegativePromptSupport { HONOURED IGNORED UNKNOWN }
 

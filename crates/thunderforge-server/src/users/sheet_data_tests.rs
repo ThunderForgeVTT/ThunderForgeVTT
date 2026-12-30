@@ -119,7 +119,7 @@ async fn the_export_carries_the_sheets_at_v4_and_the_zip_keeps_each_file() {
         .await
         .expect("export");
 
-    assert_eq!(export.manifest.schema_version, "v4");
+    assert_eq!(export.manifest.schema_version, "v5");
     let counts = &export.manifest.counts;
     assert_eq!(
         (

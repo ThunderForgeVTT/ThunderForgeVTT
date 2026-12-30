@@ -140,6 +140,17 @@ function WaitingRequest({
           Leave out: {request.negativePrompt}
         </p>
       ) : null}
+      {request.referenceCount > 0 ? (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid={`shared-request-references-${request.id}`}
+        >
+          {request.referenceCount === 1
+            ? "Comes with a reference picture"
+            : `Comes with ${request.referenceCount} reference pictures`}
+          , sent to your generator if you approve.
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Lapses {dateTime.format(new Date(request.lapsesAt))}
       </p>

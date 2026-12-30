@@ -187,6 +187,9 @@ export interface PendingSharedRequest {
   targetLabel: string;
   prompt: string;
   negativePrompt: string;
+  /** Spec 129: how many reference pictures come with it. The sharer is told
+   * nothing else about them. */
+  referenceCount: number;
   createdAt: string;
   lapsesAt: string;
 }
@@ -254,7 +257,7 @@ export async function fetchPendingSharedRequests(): Promise<
     `query PendingSharedRequests {
       pendingSharedRequests {
         id world { id name } askerName target { kind id role } targetLabel
-        prompt negativePrompt createdAt lapsesAt
+        prompt negativePrompt referenceCount createdAt lapsesAt
       }
     }`,
   );

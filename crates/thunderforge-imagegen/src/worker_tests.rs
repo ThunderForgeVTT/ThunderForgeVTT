@@ -9,29 +9,29 @@ use axum::body::Bytes as Body;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{post, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
+use mbr_imagegen::GeneratorInfo;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::*;
-use crate::{GenerateError, GeneratedImage, GeneratorInfo};
 
 /// A generator for these tests: fixed bytes after a delay, or an error.
+#[derive(Default)]
 struct TestGenerator {
     delay: Duration,
     fail: Option<GenerateError>,
+    given: Arc<Mutex<Vec<GenerateRequest>>>,
 }
 
-#[async_trait::async_trait]
 impl ImageGenerator for TestGenerator {
     fn describe(&self) -> GeneratorInfo {
         GeneratorInfo {
             adapter: "test",
             model_label: "Test model".into(),
             workflow_fingerprint: Some("sha256:00".into()),
-            negative_prompt: Some(crate::protocol::NegativePromptSupport::Ignored),
         }
     }
     async fn health(&self) -> Result<(), GenerateError> {
@@ -42,6 +42,7 @@ impl ImageGenerator for TestGenerator {
         req: GenerateRequest,
         cancel: CancellationToken,
     ) -> Result<GeneratedImage, GenerateError> {
+        self.given.lock().unwrap().push(req.clone());
         tokio::select! {
             () = cancel.cancelled() => return Err(GenerateError::Cancelled),
             () = tokio::time::sleep(self.delay) => {}
@@ -66,6 +67,8 @@ struct Fake {
     events: Vec<String>,
     upload: Option<(String, Option<String>, Vec<u8>)>,
     hello_body: Option<serde_json::Value>,
+    /// What each reference position answers; any other is a 404.
+    references: Vec<(u32, &'static [u8])>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -128,6 +131,22 @@ async fn fail(State(s): State<Shared>, Path(id): Path<String>, Json(body): Json<
     StatusCode::NO_CONTENT.into_response()
 }
 
+async fn reference(
+    State(s): State<Shared>,
+    Path((id, position)): Path<(String, u32)>,
+    headers: HeaderMap,
+) -> Response {
+    let mut fake = s.lock().unwrap();
+    fake.events.push(format!("reference {id} {position}"));
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match fake.references.iter().find(|(p, _)| *p == position) {
+        Some((_, bytes)) => ([("content-type", "image/png")], *bytes).into_response(),
+        None => (StatusCode::NOT_FOUND, Json(json!({"code": "JOB_UNKNOWN"}))).into_response(),
+    }
+}
+
 async fn upload(
     State(s): State<Shared>,
     Path(ticket): Path<String>,
@@ -151,6 +170,10 @@ async fn serve(fake: Fake) -> (Url, Shared) {
         .route("/api/local-ai/claim", post(claim))
         .route("/api/local-ai/jobs/{id}/progress", post(progress))
         .route("/api/local-ai/jobs/{id}/fail", post(fail))
+        .route(
+            "/api/local-ai/jobs/{id}/references/{position}",
+            get(reference),
+        )
         .route("/api/image-uploads/{ticket}", put(upload))
         .with_state(shared.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -173,6 +196,19 @@ fn job(id: &str) -> serde_json::Value {
     })
 }
 
+/// [`job`], painted from the references at these positions.
+fn job_with_references(id: &str, positions: &[u32]) -> serde_json::Value {
+    let mut job = job(id);
+    job["references"] = positions
+        .iter()
+        .map(|p| {
+            let path = protocol::reference_path(id.parse().unwrap(), *p);
+            json!({"position": p, "path": path})
+        })
+        .collect();
+    job
+}
+
 const JOB: &str = "00000000-0000-0000-0000-000000000001";
 
 fn config(server: Url) -> WorkerConfig {
@@ -180,13 +216,19 @@ fn config(server: Url) -> WorkerConfig {
     c.feature_off_retry = Duration::from_millis(20);
     c.backoff_min = Duration::from_millis(10);
     c.backoff_max = Duration::from_millis(40);
+    c.negative_prompt = Some(NegativePromptSupport::Ignored);
+    c.references = Some(ReferenceSupport::Supported);
     c
 }
 
 async fn run_until_stopped(config: WorkerConfig, generator: TestGenerator) -> Stopped {
     tokio::time::timeout(
         Duration::from_secs(10),
-        run(config, Arc::new(generator), CancellationToken::new()),
+        run(
+            config,
+            DynImageGenerator::new(generator),
+            CancellationToken::new(),
+        ),
     )
     .await
     .expect("the worker stops on its own")
@@ -204,6 +246,7 @@ async fn hello_claim_generate_upload_then_stop_on_401() {
         TestGenerator {
             delay: Duration::from_millis(50),
             fail: None,
+            ..TestGenerator::default()
         },
     )
     .await;
@@ -219,6 +262,76 @@ async fn hello_claim_generate_upload_then_stop_on_401() {
     assert_eq!(hello["modelLabel"], "Test model");
     assert_eq!(hello["capabilities"], json!(["image_generation"]));
     assert_eq!(hello["negativePrompt"], "ignored");
+    assert_eq!(hello["references"], "supported");
+    assert!(!fake.events.iter().any(|e| e.starts_with("reference")));
+}
+
+#[tokio::test]
+async fn references_are_fetched_in_order_and_painted_from() {
+    let (url, shared) = serve(Fake {
+        claims: VecDeque::from([Some(job_with_references(JOB, &[1, 2])), None, None]),
+        references: vec![(2, b"the hall"), (1, b"the knight")],
+        ..Fake::default()
+    })
+    .await;
+    let generator = TestGenerator::default();
+    let given = generator.given.clone();
+    run_until_stopped(config(url), generator).await;
+    let given = given.lock().unwrap();
+    assert_eq!(given.len(), 1);
+    assert_eq!(given[0].references, ["the knight", "the hall"]);
+    assert_eq!(given[0].seed, Some(7));
+    assert!(shared.lock().unwrap().upload.is_some());
+}
+
+/// SC-005: never painted without them.
+#[tokio::test]
+async fn a_job_missing_one_reference_fails_and_nothing_is_painted() {
+    let (url, shared) = serve(Fake {
+        claims: VecDeque::from([Some(job_with_references(JOB, &[1, 2])), None, None]),
+        references: vec![(1, b"the knight")],
+        ..Fake::default()
+    })
+    .await;
+    let generator = TestGenerator::default();
+    let given = generator.given.clone();
+    run_until_stopped(config(url), generator).await;
+    assert!(given.lock().unwrap().is_empty(), "nothing was painted");
+    let fake = shared.lock().unwrap();
+    assert!(
+        fake.events
+            .contains(&format!("fail {JOB} reference_unavailable")),
+        "{:?}",
+        fake.events
+    );
+    assert!(fake.upload.is_none());
+}
+
+/// The key never leaves for another host, whatever the claim says.
+#[tokio::test]
+async fn a_reference_on_another_server_is_not_asked_for() {
+    let (elsewhere, other) = serve(Fake {
+        references: vec![(1, b"the knight")],
+        ..Fake::default()
+    })
+    .await;
+    let mut job = job_with_references(JOB, &[1]);
+    let path = protocol::reference_path(JOB.parse().unwrap(), 1);
+    job["references"][0]["path"] = json!(elsewhere.join(&path).unwrap().as_str());
+    let (url, shared) = serve(Fake {
+        claims: VecDeque::from([Some(job), None, None]),
+        ..Fake::default()
+    })
+    .await;
+    run_until_stopped(config(url), TestGenerator::default()).await;
+    assert!(other.lock().unwrap().events.is_empty());
+    assert!(
+        shared
+            .lock()
+            .unwrap()
+            .events
+            .contains(&format!("fail {JOB} reference_unavailable"))
+    );
 }
 
 #[tokio::test]
@@ -236,6 +349,7 @@ async fn a_cancelling_beat_stops_the_run_and_nothing_is_uploaded() {
         TestGenerator {
             delay: Duration::from_secs(30),
             fail: None,
+            ..TestGenerator::default()
         },
     )
     .await;
@@ -257,6 +371,7 @@ async fn a_generator_failure_is_reported_with_its_code() {
         TestGenerator {
             delay: Duration::ZERO,
             fail: Some(GenerateError::OutOfMemory),
+            ..TestGenerator::default()
         },
     )
     .await;
@@ -279,6 +394,7 @@ async fn an_unknown_key_stops_at_hello() {
         TestGenerator {
             delay: Duration::ZERO,
             fail: None,
+            ..TestGenerator::default()
         },
     )
     .await;
@@ -298,6 +414,7 @@ async fn feature_off_idles_then_says_hello_again() {
         TestGenerator {
             delay: Duration::ZERO,
             fail: None,
+            ..TestGenerator::default()
         },
     )
     .await;
@@ -314,9 +431,10 @@ async fn an_unreachable_server_is_retried_until_shutdown() {
     let shutdown = CancellationToken::new();
     let handle = tokio::spawn(run(
         config(url),
-        Arc::new(TestGenerator {
+        DynImageGenerator::new(TestGenerator {
             delay: Duration::ZERO,
             fail: None,
+            ..TestGenerator::default()
         }),
         shutdown.clone(),
     ));
