@@ -91,6 +91,8 @@ steps=(
   'cargo test -p thunderforge-site -p thunderforge-landing-server'
   'pnpm -F @thunderforge/web run typecheck'
   'pnpm -F @thunderforge/web run test'
+  'pnpm -F @thunderforge/landing run typecheck'
+  'pnpm -F @thunderforge/landing run test'
   'pnpm -F @thunderforge/landing run build'
   "${layout_steps[@]}"
   'GC_BUILD_KEEP=1000 GC_INCREMENTAL_KEEP=1000 make gc-target'

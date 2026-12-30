@@ -133,6 +133,27 @@ test("a written formula rolls with the Roll button and with Enter", async ({ pag
   expectClean(opened);
 });
 
+test("a die of listed faces shows the face it landed on, on a round die", async ({ page }) => {
+  const opened = await openLanding(page);
+  const t = tray(page);
+  // Each die shows a face that is listed, never its place in the list.
+  const listed: Preset = { label: "", formula: "6d{10,20,30}kh4+1", modifier: 1, thrown: 6, kept: 4, faces: [10, 30] };
+
+  await t.input.fill(listed.formula);
+  await t.rollButton.click();
+  const roll = await readRoll(t, listed.formula);
+  expectConsistent(listed, roll);
+  for (const d of roll.dice) expect([10, 20, 30]).toContain(d.value);
+  const outlines = await t.dice.evaluateAll((els) => els.map((el) => el.querySelector("path")?.getAttribute("d")));
+  // The same outline the tray gives a size it has no shape for, as the table does.
+  await t.input.fill("1d7");
+  await t.rollButton.click();
+  await readRoll(t, "1d7");
+  const round = await t.dice.first().locator("path").first().getAttribute("d");
+  expect(outlines).toEqual(Array(6).fill(round));
+  expectClean(opened);
+});
+
 test("nonsense is refused and nothing is rolled", async ({ page }) => {
   const opened = await openLanding(page);
   const t = tray(page);

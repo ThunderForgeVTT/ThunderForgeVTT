@@ -80,3 +80,6 @@ pub(crate) use app::*;
 
 mod token_art;
 pub(crate) use token_art::*;
+
+mod token_update;
+pub(crate) use token_update::*;

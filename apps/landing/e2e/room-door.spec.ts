@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { HALL_POINT } from "../src/room/script.ts";
 import { BOOT_TIMEOUT, BUILT, engine } from "./support/engine.ts";
 import { expectClean, openLanding } from "./support/page.ts";
-import { bootRoom, pad, recordSaid, room, roomFrame, saidLog, seen, square } from "./support/room.ts";
+import { bootRoom, engineHero, pad, recordSaid, room, roomFrame, saidLog, seen, square } from "./support/room.ts";
 
 /**
  * Spec 091 T037, FR-021: the door icon on the table takes a click through
@@ -87,6 +87,28 @@ test.describe("the door on the table", () => {
       await expect.poll(() => page.evaluate(() => scrollY), { message: `${width}px` }).toBeGreaterThan(y0);
       expect((await engine<{ scale: number }>(page, "camera_state")).scale, `${width}px`).toBe(cam.scale);
     }
+    expectClean(opened);
+  });
+
+  test("steps taken right after Start over are not lost when the table draws no frame between them", async ({ page }) => {
+    const opened = await openLanding(page);
+    await bootRoom(page);
+    // Off screen the table is paused, and what the page sends waits.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(roomFrame(page)).toHaveClass(/engine-frame--paused/);
+    const start = room(page).getByRole("button", { name: "Start over" });
+    const south = pad(page, "South");
+    // One task: no frame can run between the restart and the last step.
+    await start.evaluate((button, down) => {
+      (button as HTMLElement).click();
+      for (let i = 0; i < 3; i += 1) (down as HTMLElement).click();
+    }, await south.elementHandle());
+    await expect.poll(() => square(page)).toBe("2,0.5");
+
+    await roomFrame(page).scrollIntoViewIfNeeded();
+    await expect(roomFrame(page)).toHaveClass(/engine-frame--running/);
+    await expect.poll(() => engineHero(page)).toEqual({ x: 2, y: 0.5 });
+    await iconOnPage(page, "door-hall");
     expectClean(opened);
   });
 });
