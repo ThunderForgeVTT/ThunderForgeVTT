@@ -15,7 +15,7 @@ vi.mock("@/hooks/usePictureReferences", () => ({
     sheet: page.sheet,
     error: page.error,
     refetch: vi.fn(),
-    saveSubject: vi.fn(),
+    describe: vi.fn(),
     upload: vi.fn(),
     remove: vi.fn(),
   }),
@@ -31,6 +31,8 @@ function panel(sheet: Partial<ActorReferenceSheet> | null): string {
   page.sheet = sheet && {
     actorId: "actor-1",
     subject: null,
+    depictedAs: null,
+    depictedWords: null,
     picture: null,
     suggestedWords: "",
     hasPortrait: false,
@@ -65,6 +67,7 @@ describe("ReferenceSheetPanel", () => {
     panel({ suggestedWords: "a scar over one brow", hasPortrait: true });
     expect(page.drawing).toEqual({
       subject: "",
+      answer: { depictedAs: null, depictedWords: "" },
       words: "a scar over one brow",
       hasPortrait: true,
     });
@@ -86,6 +89,36 @@ describe("ReferenceSheetPanel", () => {
     expect(html).toContain("a tall woman in dented plate");
     expect(html).toContain("Replace reference sheet for Maren");
     expect(html).toContain("Remove reference sheet for Maren");
+  });
+
+  it("asks for the answer an older sheet has none of (spec 131)", () => {
+    const picture = {
+      versionId: "v-1",
+      version: 1,
+      url: "/api/picture-references/v-1",
+      width: 1024,
+      height: 768,
+    };
+    const open = panel({ subject: "a tall red head", picture });
+    expect(open).toContain("Not answered yet, so pictures may guess.");
+    expect(open).not.toContain('checked=""');
+
+    const answered = panel({
+      subject: "a tall red head",
+      picture,
+      depictedAs: "SOMETHING_ELSE",
+      depictedWords: "a brass construct",
+    });
+    expect(answered).not.toContain("Not answered yet");
+    expect(answered).toContain('checked=""');
+    expect(answered).toContain("a brass construct");
+    expect(page.drawing).toMatchObject({
+      subject: "a tall red head",
+      answer: {
+        depictedAs: "SOMETHING_ELSE",
+        depictedWords: "a brass construct",
+      },
+    });
   });
 
   it("shows a refusal with a way to try again", () => {

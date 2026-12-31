@@ -20,10 +20,26 @@ export interface ReferencePicture {
   height: number;
 }
 
+/** Spec 131: what a character is, said in every picture of it. */
+export type DepictedAs = "WOMAN" | "MAN" | "SOMETHING_ELSE";
+
+/** What is saved with a sheet, or asked for with a new one. */
+export interface SheetDescription {
+  /** What the character is, in a few words. */
+  subject: string;
+  /** Left out, what is saved stays. */
+  depictedAs?: DepictedAs;
+  /** The person's own words, with SOMETHING_ELSE. */
+  depictedWords?: string | null;
+}
+
 export interface ActorReferenceSheet {
   actorId: string;
   /** What the character is, in a few words; null before the first sheet. */
   subject: string | null;
+  /** Spec 131: null until answered. */
+  depictedAs: DepictedAs | null;
+  depictedWords: string | null;
   /** Null until a sheet is approved or uploaded, and once removed. */
   picture: ReferencePicture | null;
   /** What Draw starts from: the last portrait's words, or the
@@ -63,7 +79,7 @@ export const PLACE_KIND = "location";
 export const MAX_PLACE_VIEWS = 12;
 
 const PICTURE = `versionId version url width height`;
-const SHEET = `actorId subject suggestedWords hasPortrait picture { ${PICTURE} }`;
+const SHEET = `actorId subject depictedAs depictedWords suggestedWords hasPortrait picture { ${PICTURE} }`;
 const VIEW = `id name words picture { ${PICTURE} }`;
 
 export async function fetchActorReferenceSheet(
@@ -80,15 +96,25 @@ export async function fetchActorReferenceSheet(
 
 export async function updateActorReferenceSheet(
   actorId: string,
-  subject: string,
+  described: SheetDescription,
 ): Promise<ActorReferenceSheet> {
   const data = await postGraphQL<{
     updateActorReferenceSheet: ActorReferenceSheet;
   }>(
-    `mutation UpdateActorReferenceSheet($actorId: UUID!, $subject: String!) {
-      updateActorReferenceSheet(actorId: $actorId, subject: $subject) { ${SHEET} }
+    `mutation UpdateActorReferenceSheet(
+      $actorId: UUID!
+      $subject: String!
+      $depictedAs: DepictedAs
+      $depictedWords: String
+    ) {
+      updateActorReferenceSheet(
+        actorId: $actorId
+        subject: $subject
+        depictedAs: $depictedAs
+        depictedWords: $depictedWords
+      ) { ${SHEET} }
     }`,
-    { actorId, subject },
+    { actorId, ...described },
   );
   return data.updateActorReferenceSheet;
 }
@@ -109,16 +135,26 @@ export async function removeActorReferenceSheet(
  * the file itself. */
 export async function uploadActorReferenceSheet(
   actorId: string,
-  subject: string,
+  described: SheetDescription,
   file: Blob,
 ): Promise<void> {
   const data = await postGraphQL<{
     requestActorSheetUpload: { url: string };
   }>(
-    `mutation RequestActorSheetUpload($actorId: UUID!, $subject: String!) {
-      requestActorSheetUpload(actorId: $actorId, subject: $subject) { url }
+    `mutation RequestActorSheetUpload(
+      $actorId: UUID!
+      $subject: String!
+      $depictedAs: DepictedAs
+      $depictedWords: String
+    ) {
+      requestActorSheetUpload(
+        actorId: $actorId
+        subject: $subject
+        depictedAs: $depictedAs
+        depictedWords: $depictedWords
+      ) { url }
     }`,
-    { actorId, subject },
+    { actorId, ...described },
   );
   await putTicket(data.requestActorSheetUpload.url, file);
 }

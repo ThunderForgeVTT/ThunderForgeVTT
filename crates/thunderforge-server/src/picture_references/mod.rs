@@ -2,6 +2,8 @@
 //! approved views, which later pictures are painted from.
 //!
 //! - [`ask`]: what a request says about references, and what its job stores.
+//! - [`depicted`]: whether a character is a woman, a man or something else
+//!   (spec 131), and how its description says so.
 //! - [`graphql`]: a sheet, for the people who may change it.
 //! - [`link`]: a link an assistant hands on, fetched once.
 //! - [`record`]: what a picture was painted from, for its record.
@@ -32,6 +34,7 @@ use crate::image_generation::targets::{Target, TargetKind};
 
 pub mod ask;
 pub mod copy;
+pub mod depicted;
 pub mod graphql;
 pub mod graphql_views;
 pub mod link;

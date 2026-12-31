@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT depicted_as, depicted_words FROM actor_reference_sheets WHERE actor_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "depicted_as",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_as"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "depicted_words",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_words"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "8c73fc51477b51d42adae0bc1f30a96f04e047e172bc89704b0444780df44039"
+}

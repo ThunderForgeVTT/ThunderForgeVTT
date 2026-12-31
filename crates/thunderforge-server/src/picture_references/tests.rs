@@ -4,6 +4,7 @@
 
 use uuid::Uuid;
 
+use super::depicted::Depicted;
 use super::store::{self, Owner, Version};
 use super::uses::{self, Kind};
 use super::*;
@@ -139,6 +140,7 @@ impl Room {
             &Owner::Sheet {
                 actor_id,
                 subject: "a tall woman".into(),
+                depicted: Depicted::from_row(Some("something_else"), Some("a construct".into())),
             },
             None,
             tiny_png_bytes(),
@@ -612,6 +614,7 @@ async fn an_unusable_picture_changes_nothing() {
         &Owner::Sheet {
             actor_id: room.actor,
             subject: "someone else".into(),
+            depicted: None,
         },
         None,
         b"not a picture".to_vec(),

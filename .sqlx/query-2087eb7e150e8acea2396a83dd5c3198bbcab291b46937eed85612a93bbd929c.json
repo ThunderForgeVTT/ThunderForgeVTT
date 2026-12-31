@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subject, depicted_as, depicted_words, current_version_id\n         FROM actor_reference_sheets WHERE actor_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "depicted_as",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_as"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "depicted_words",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_words"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "current_version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "current_version_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "2087eb7e150e8acea2396a83dd5c3198bbcab291b46937eed85612a93bbd929c"
+}

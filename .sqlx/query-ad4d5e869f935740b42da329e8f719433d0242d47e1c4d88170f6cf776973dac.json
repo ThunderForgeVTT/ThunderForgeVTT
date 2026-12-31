@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT v.id, v.version, a.label, s.subject\n                     FROM actor_reference_sheets s\n                     JOIN world_actors a ON a.id = s.actor_id\n                     JOIN picture_reference_versions v ON v.id = s.current_version_id\n                     WHERE s.actor_id = $1 AND a.world_id = $2 AND v.removed_at IS NULL",
+  "query": "SELECT v.id, v.version, a.label, s.subject, s.depicted_as, s.depicted_words\n                     FROM actor_reference_sheets s\n                     JOIN world_actors a ON a.id = s.actor_id\n                     JOIN picture_reference_versions v ON v.id = s.current_version_id\n                     WHERE s.actor_id = $1 AND a.world_id = $2 AND v.removed_at IS NULL",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,28 @@
             "name": "subject"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "depicted_as",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_as"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "depicted_words",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "actor_reference_sheets",
+            "name": "depicted_words"
+          }
+        }
       }
     ],
     "parameters": {
@@ -58,8 +80,10 @@
       false,
       false,
       false,
-      false
+      false,
+      true,
+      true
     ]
   },
-  "hash": "6e3f784d56b10868e103ceea550c56ea9052b763ccc1b5710cbbe5f72eec4095"
+  "hash": "ad4d5e869f935740b42da329e8f719433d0242d47e1c4d88170f6cf776973dac"
 }

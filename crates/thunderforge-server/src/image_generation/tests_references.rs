@@ -75,6 +75,7 @@ pub(super) async fn sheet(state: &AppState, actor_id: Uuid, by: Uuid) {
     let owner = Owner::Sheet {
         actor_id,
         subject: "a tall woman".into(),
+        depicted: None,
     };
     store::approve(state, &owner, None, tiny_png_bytes(), by)
         .await

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO image_upload_tickets\n           (id, token_hash, user_id, target_kind, target_id, role, as_admin, connection_id,\n            expires_at, created_at, subject, depicted_as, depicted_words)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2428d3d9363f548407c9f421863da51dcc11df319d23242d873592ec7b4cff65"
+}

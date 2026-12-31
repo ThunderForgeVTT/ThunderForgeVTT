@@ -45,7 +45,8 @@ pub async fn sheet(
         return Ok(());
     }
     let Some(sheet) = sqlx::query!(
-        "SELECT subject, current_version_id FROM actor_reference_sheets WHERE actor_id = $1",
+        "SELECT subject, depicted_as, depicted_words, current_version_id
+         FROM actor_reference_sheets WHERE actor_id = $1",
         from
     )
     .fetch_optional(&mut *conn)
@@ -54,11 +55,14 @@ pub async fn sheet(
         return Ok(());
     };
     sqlx::query!(
-        "INSERT INTO actor_reference_sheets (actor_id, subject, created_by, updated_by)
-         VALUES ($1, $2, $3, $3)",
+        "INSERT INTO actor_reference_sheets
+             (actor_id, subject, depicted_as, depicted_words, created_by, updated_by)
+         VALUES ($1, $2, $4, $5, $3, $3)",
         to,
         sheet.subject,
-        copying.by
+        copying.by,
+        sheet.depicted_as,
+        sheet.depicted_words
     )
     .execute(&mut *conn)
     .await?;

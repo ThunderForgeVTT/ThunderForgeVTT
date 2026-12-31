@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT subject FROM image_generation_jobs WHERE id = $1",
+  "query": "SELECT painted_prompt FROM image_generation_jobs WHERE id = $1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "subject",
+        "name": "painted_prompt",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "image_generation_jobs",
-            "name": "subject"
+            "name": "painted_prompt"
           }
         }
       }
@@ -24,5 +24,5 @@
       true
     ]
   },
-  "hash": "592895bcc0dfe1f8a54c2194e6157c491a9ecd833ac6685c9a1d168ce271441e"
+  "hash": "df26db917ed9c91654bdd993e0651b8e0b5d6d68b816734c5972fedb0ef5a73f"
 }

@@ -1,0 +1,13 @@
+{
+  "_comment": [
+    "Plain words that already say a character is a woman or a man (spec 131,",
+    "research R2). Read by the server (picture_references/depicted.rs) and by",
+    "the web (components/images/depictedAs.ts), so both agree.",
+    "",
+    "Matched as whole words, in any case. Leave out words that often name",
+    "somebody else (wife, queen, he, men): a false match would drop the answer",
+    "from the generator's words, while saying it twice costs nothing."
+  ],
+  "woman": ["woman", "female", "lady", "girl"],
+  "man": ["man", "male", "gentleman", "boy"]
+}

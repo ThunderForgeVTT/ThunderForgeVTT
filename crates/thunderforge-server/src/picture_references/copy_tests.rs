@@ -107,6 +107,19 @@ async fn sheet_of(room: &Room, actor: Uuid) -> Option<(String, Option<Uuid>)> {
     .map(|r| (r.subject, r.current_version_id))
 }
 
+/// A copy says the same of its character as the original does (spec 131).
+async fn answered(room: &Room, actor: Uuid) {
+    let row = sqlx::query!(
+        "SELECT depicted_as, depicted_words FROM actor_reference_sheets WHERE actor_id = $1",
+        actor
+    )
+    .fetch_one(&room.state.pg)
+    .await
+    .unwrap();
+    assert_eq!(row.depicted_as.as_deref(), Some("something_else"));
+    assert_eq!(row.depicted_words.as_deref(), Some("a construct"));
+}
+
 /// An entry's views in order: name and shown version.
 async fn views_of(room: &Room, entry: Uuid) -> Vec<(String, Option<Uuid>)> {
     sqlx::query!(
@@ -136,6 +149,7 @@ async fn a_rescued_character_keeps_its_sheet_when_the_original_goes() {
         .unwrap();
     drop(conn);
     let (subject, copied) = sheet_of(&room, ctx.actor_map[&room.actor]).await.unwrap();
+    answered(&room, ctx.actor_map[&room.actor]).await;
     let copied = copied.unwrap();
     assert_eq!(subject, "a tall woman");
     assert_ne!(copied, sheet.id, "a version of its own");
@@ -167,6 +181,7 @@ async fn a_copy_by_someone_who_could_change_the_original_carries() {
 
     let (actor, entry, _) = by_collection(&room, room.gm).await;
     let (subject, version) = sheet_of(&room, actor).await.unwrap();
+    answered(&room, actor).await;
     assert_eq!(subject, "a tall woman");
     assert!(version.is_some());
     let views = views_of(&room, entry).await;

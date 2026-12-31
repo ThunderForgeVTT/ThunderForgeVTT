@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO actor_reference_sheets AS s\n             (actor_id, subject, depicted_as, depicted_words, created_by, updated_by)\n         VALUES ($1, $2, $4, $5, $3, $3)\n         ON CONFLICT (actor_id) DO UPDATE\n         SET subject = $2,\n             depicted_as = COALESCE($4, s.depicted_as),\n             depicted_words = CASE WHEN $4 IS NULL THEN s.depicted_words ELSE $5 END,\n             updated_by = $3, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "501860e89e1cba2975d9a4e3cd154ebfd49da0080a2b0d1f07bf65bb65ca2170"
+}

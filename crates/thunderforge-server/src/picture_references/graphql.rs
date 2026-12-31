@@ -6,6 +6,7 @@ use async_graphql::{Context, Enum, InputObject, Object, Result as GraphQLResult,
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::depicted::{self, Depicted, DepictedAs};
 use super::uses::Kind;
 use super::{
     Caller, ENTITY_TYPE, MAX_SUBJECT, MAX_WORDS, ask, database, graphql_views, may_change_sheet,
@@ -65,6 +66,15 @@ pub struct ActorReferenceSheet {
     /// What the character is, in a few words; the generator reads it in
     /// place of the character's name. Null before the first sheet.
     pub subject: Option<String>,
+    /// Whether the character is a woman, a man or something else. Null when
+    /// nobody has said yet: ask the person, and set it with
+    /// `updateActorReferenceSheet`. Until then pictures may guess.
+    pub depicted_as: Option<DepictedAs>,
+    /// The person's own words for something else.
+    pub depicted_words: Option<String>,
+    /// Set when `subject` plainly says otherwise than `depictedAs`: pass it
+    /// on.
+    pub notice: Option<String>,
     /// Null when the character has no approved sheet.
     pub picture: Option<ReferencePicture>,
     /// Words to start a drawing from: your last portrait request for the
@@ -133,6 +143,7 @@ pub async fn store_upload(
     is_admin: bool,
     actor_id: Uuid,
     subject: &str,
+    depicted: Option<Depicted>,
     bytes: Vec<u8>,
 ) -> GraphQLResult<ReferencePicture> {
     let who = Requester {
@@ -142,7 +153,11 @@ pub async fn store_upload(
         assistant_client: None,
     };
     let subject = authorize_upload(state, &who, actor_id, subject).await?;
-    let owner = store::Owner::Sheet { actor_id, subject };
+    let owner = store::Owner::Sheet {
+        actor_id,
+        subject,
+        depicted,
+    };
     Ok(stored(
         store::approve(state, &owner, None, bytes, user_id).await?,
     ))
@@ -222,6 +237,7 @@ async fn read(
     // The person's own last request: another's words are theirs.
     let row = sqlx::query!(
         r#"SELECT a.description, s.subject AS "subject?",
+                  s.depicted_as AS "depicted_as?", s.depicted_words AS "depicted_words?",
                   (SELECT j.prompt FROM image_generation_jobs j
                    WHERE j.target_kind = 'actor' AND j.target_id = a.id
                      AND j.target_role = 'portrait' AND j.requested_by = $2
@@ -239,9 +255,17 @@ async fn read(
     .map_err(database)?
     .ok_or_else(|| refusal("NOT_FOUND", "Not found"))?;
     let words = row.asked.or(row.description).unwrap_or_default();
+    let answer = Depicted::from_row(row.depicted_as.as_deref(), row.depicted_words);
+    let notice = row
+        .subject
+        .as_deref()
+        .and_then(|subject| depicted::notice(subject, answer.as_ref()));
     Ok(ActorReferenceSheet {
         actor_id,
         subject: row.subject,
+        depicted_as: answer.as_ref().map(|a| a.depicted_as),
+        notice: notice.map(str::to_owned),
+        depicted_words: answer.and_then(|a| a.words),
         picture: picture(&mut conn, actor_id).await?,
         suggested_words: words.trim().chars().take(MAX_WORDS).collect(),
         has_portrait: row.has_portrait,
@@ -306,7 +330,8 @@ impl PictureReferenceQuery {
     /// character looking the same in every later picture. For whoever may
     /// set the character's art. When `picture` is null the character has
     /// none: offer to draw one with `generateImage` (target `ACTOR_SHEET`,
-    /// starting from `suggestedWords`), or to upload one with
+    /// once the person has said whether the character is a woman, a man or
+    /// something else), or to upload one with
     /// `requestActorSheetUpload`. See the picture with
     /// `pictureReferenceLink`. Players are never told it exists: neither
     /// should you.
@@ -330,32 +355,34 @@ pub struct PictureReferenceMutation;
 impl PictureReferenceMutation {
     /// Correct the short description of what a character is ("a tall woman
     /// in dented silver plate"), 1-120 characters. The generator reads it in
-    /// place of the character's name. Pictures already made do not change.
+    /// place of the character's name. `depictedAs` says whether the
+    /// character is a woman, a man or something else (`depictedWords`: the
+    /// person's own words for it, up to 60 characters), so that pictures
+    /// stop guessing: ask the person, never guess it yourself. Left out, the
+    /// answer stays. Pictures already made do not change.
     #[graphql(directive = mcp::apply("images:generate".to_owned(), None))]
     async fn update_actor_reference_sheet(
         &self,
         ctx: &Context<'_>,
         actor_id: Uuid,
         subject: String,
+        depicted_as: Option<DepictedAs>,
+        depicted_words: Option<String>,
     ) -> GraphQLResult<ActorReferenceSheet> {
         let state = app_state(ctx)?;
         let who = requester(ctx)?;
         authorize_change(state, &who, actor_id).await?;
         let subject = text("The short description", &subject, MAX_SUBJECT)?;
+        let answer = depicted::Asked {
+            depicted_as,
+            words: depicted_words,
+        }
+        .read()?;
         {
             let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
-            sqlx::query!(
-                "INSERT INTO actor_reference_sheets (actor_id, subject, created_by, updated_by)
-                 VALUES ($1, $2, $3, $3)
-                 ON CONFLICT (actor_id) DO UPDATE
-                 SET subject = $2, updated_by = $3, updated_at = now()",
-                actor_id,
-                subject,
-                who.user_id
-            )
-            .execute(&mut *conn)
-            .await
-            .map_err(database)?;
+            store::describe(&mut conn, actor_id, &subject, answer.as_ref(), who.user_id)
+                .await
+                .map_err(database)?;
         }
         read(state, who.user_id, actor_id).await
     }

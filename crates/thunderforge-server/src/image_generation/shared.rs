@@ -186,7 +186,9 @@ pub async fn pending_for(
         r#"SELECT r.id, r.world_id, w.name AS world_name, r.asker_name, j.target_kind,
                   j.target_id, j.target_role,
                   COALESCE(a.label, l.title, pe.title, tw.name, sc.name, '') AS "target_label!",
-                  j.prompt, j.negative_prompt, r.created_at,
+                  -- A sheet asked for with no words shows its description.
+                  COALESCE(NULLIF(j.prompt, ''), j.subject, '') AS "prompt!",
+                  j.negative_prompt, r.created_at,
                   (SELECT count(*) FROM image_generation_references x
                    WHERE x.job_id = j.id) AS "reference_count!"
            FROM shared_requests r

@@ -148,7 +148,7 @@ fn a_player_learns_nothing_of_references_by_any_path() {
             &t,
             &key,
             &format!(
-                r#"target: {{ kind: ACTOR_SHEET, id: "{}" }}, subject: "a tall woman""#,
+                r#"target: {{ kind: ACTOR_SHEET, id: "{}" }}, subject: "a tall woman", depictedAs: WOMAN"#,
                 t.actor
             ),
         )
