@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Link2 } from "lucide-react";
 import type { AffiliationKind } from "@/api/actorsGallery";
 import { getLoreTitles } from "@/api/lore";
@@ -39,6 +39,40 @@ function useLoreTitles(worldId: string, loreKind: string) {
 }
 
 /**
+ * Closes the list when the field loses the focus. When a press took it, only
+ * once the press is over: closing moves whatever is below the list, and the
+ * button being pressed would slip away from under the pointer.
+ */
+function useCloseOnBlur(
+  field: RefObject<HTMLInputElement | null>,
+  close: () => void,
+) {
+  const pressing = useRef(false);
+  useEffect(() => {
+    const down = () => (pressing.current = true);
+    const up = () => (pressing.current = false);
+    window.addEventListener("mousedown", down, true);
+    window.addEventListener("mouseup", up, true);
+    return () => {
+      window.removeEventListener("mousedown", down, true);
+      window.removeEventListener("mouseup", up, true);
+    };
+  }, []);
+  return () => {
+    if (!pressing.current) return close();
+    window.addEventListener(
+      "mouseup",
+      // After the click that follows the release.
+      () =>
+        setTimeout(() => {
+          if (document.activeElement !== field.current) close();
+        }),
+      { once: true },
+    );
+  };
+}
+
+/**
  * Spec 132 US5: a home town or faction. Typing offers the lore entries that
  * fit; anything else stays what was typed. The list opens in the page's own
  * flow, so it works the same inside a dialog and on a phone.
@@ -61,6 +95,8 @@ export function AffiliationField({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const onBlur = useCloseOnBlur(field, () => setOpen(false));
   const suggestions = draft.loreEntryId
     ? []
     : suggestionsFor(draft.text, entries);
@@ -83,6 +119,7 @@ export function AffiliationField({
     <div className="grid min-w-0 gap-2">
       <Label htmlFor={id}>{label}</Label>
       <Input
+        ref={field}
         id={id}
         role="combobox"
         autoComplete="off"
@@ -98,7 +135,7 @@ export function AffiliationField({
         disabled={disabled}
         value={draft.text}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={onBlur}
         onChange={(event) => {
           onDraft(draftFor(event.target.value, entries));
           setOpen(true);

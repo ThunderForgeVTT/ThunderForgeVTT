@@ -189,9 +189,9 @@ test("home towns and factions are set in the gallery and reach a player only as 
     await gm.getByTestId("actors-search").fill("ashen");
     await expect(gm.getByTestId("actors-count")).toHaveText("1 of 3 actors");
     await openActors(gm, world.worldId, "?sort=home&group=home");
-    await expect(gm.getByTestId("actors-group").first()).toContainText(
-      "Gull Harbor",
-    );
+    await expect(
+      gm.getByRole("heading", { name: /^Gull Harbor/ }).first(),
+    ).toBeVisible();
   });
 });
 
@@ -207,6 +207,11 @@ test("a player says where the character they play is from, and nothing about any
     gm,
     world.worldId,
     "belongpc",
+  );
+  await must(
+    gm,
+    `mutation ($actorId: UUID!) { setActorAvailability(actorId: $actorId, available: true) { __typename } }`,
+    { actorId: world.rook },
   );
   await must(
     player,
@@ -288,6 +293,8 @@ test("a player says where the character they play is from, and nothing about any
     await gm.getByRole("checkbox", { name: "Select Rook" }).check();
     await gm.getByTestId("actors-set-home").click();
     await gm.getByTestId("affiliation-home").fill("");
+    // The open list is above the button: closing it must not lose the press.
+    await expect(gm.getByTestId("affiliation-home-option")).toHaveCount(1);
     await gm.getByRole("button", { name: "Remove home town" }).click();
     await expect(gm.getByTestId("set-affiliation-dialog")).toHaveCount(0);
     await expect(cardOf(gm, world.rook).getByTestId("actor-home")).toHaveCount(

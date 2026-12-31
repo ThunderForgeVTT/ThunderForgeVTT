@@ -70,7 +70,7 @@ open an unassigned character.
     touched (24 specs, 2 shards): 96 passed, 5 failed. All five were specs
     still describing the old page or tool list; corrected and rerun: 14 passed,
     then `actor-art` alone 3 passed. Demo: 69 passed.
-- [ ] T028 Finished screens, desktop and phone, to the owner's vote
+- [X] T028 Finished screens, desktop and phone, to the owner's vote
 - [ ] T029 Up to date with main, `make ci` on the final commit, push, pull request, merge, each approved by the owner
 
 ## Phase 8: User Story 5, say where someone belongs (P2, part 2)
@@ -78,28 +78,33 @@ open an unassigned character.
 **Independent test**: set, filter, sort; a player who may not read the entry
 sees nothing.
 
-- [ ] T030 [US5] Migration `crates/thunderforge-server/migrations/*_actor_affiliations.{up,down}.sql`
-- [ ] T031 [US5] Failing tests for the rules in contracts/graphql.md, part 2, in `S/actor_affiliations/tests.rs`
-- [ ] T032 [US5] Store, readable view and `setActorsAffiliation` in `S/actor_affiliations/`, `S/graphql/mutations_actor_affiliations.rs`; add both to the gallery and `WorldActor`
-- [ ] T033 [US5] Export and copies in `S/users/export_content_pg.rs`, `S/collections/{copy_pg,rescue}.rs`, `S/graphql/mutations_actor_shares.rs`, with leak tests
-- [ ] T034 [US5] Assistant tools, SDL, `.sqlx/`, play-pause class
-- [ ] T035 [US5] Field with lore suggestions, cards, columns, filters, sort, groups, search and setting several at once in `W/pages/world/actors/`
+- [X] T030 [US5] Migration `crates/thunderforge-server/migrations/*_actor_affiliations.{up,down}.sql`
+- [X] T031 [US5] Failing tests for the rules in contracts/graphql.md, part 2, in `S/actor_affiliations/tests.rs`
+- [X] T032 [US5] Store, readable view and `setActorsAffiliation` in `S/actor_affiliations/`, `S/graphql/mutations_actor_affiliations.rs`; add both to the gallery and `WorldActor`
+- [X] T033 [US5] Export and copies in `S/users/export_content_pg.rs`, `S/collections/{copy_pg,rescue}.rs`, `S/graphql/mutations_actor_shares.rs`, with leak tests
+- [X] T034 [US5] Assistant tools, SDL, `.sqlx/`, play-pause class
+- [X] T035 [US5] Field with lore suggestions, cards, columns, filters, sort, groups, search and setting several at once in `W/pages/world/actors/`
 
 ## Phase 9: User Story 6, a player's own character (P2, part 2)
 
-- [ ] T036 [US6] Tests: a player sets both on the character they hold, and nothing on any other, in `S/actor_affiliations/tests.rs`
-- [ ] T037 [US6] The two fields on the actor's page in `W/pages/world/actor/`
+- [X] T036 [US6] Tests: a player sets both on the character they hold, and nothing on any other, in `S/actor_affiliations/tests.rs`
+- [X] T037 [US6] The two fields on the actor's page in `W/pages/world/actor/`
 
 ## Phase 10: User Story 7, who lives there (P3, part 2)
 
-- [ ] T038 [US7] `actorsOfLoreEntry` with leak tests in `S/graphql/queries/`
-- [ ] T039 [US7] "Who lives here" and "Members" on the lore page in `W/pages/world/lore/`
+- [X] T038 [US7] `actorsOfLoreEntry` with leak tests in `S/graphql/queries/`
+- [X] T039 [US7] "Who lives here" and "Members" on the lore page in `W/pages/world/lore/`
 
 ## Phase 11: Part 2 gate
 
-- [ ] T040 [P] Demo and guides for home towns and factions
-- [ ] T041 E2E: `apps/web/e2e/actors-gallery-belonging.spec.ts`; run the slice, its neighbours and the demo; record results here
-- [ ] T042 Finished screens to the owner's vote
+- [X] T040 [P] Demo and guides for home towns and factions
+- [X] T041 E2E: `apps/web/e2e/actors-gallery-belonging.spec.ts`; run the slice, its neighbours and the demo; record results here
+  - 2026-12-31: the slice, 2 shards: 25 passed, 2 failed, both mistakes in
+    the new spec. Its rerun with `assistants-read` and `lore-wiki-structure`:
+    4 passed, 1 failed on a real defect (a press on the dialog's button was
+    lost while the lore list was open). Fixed; the spec: 2 passed.
+    Demo: 69 passed.
+- [X] T042 Finished screens to the owner's vote
 - [ ] T043 `make ci` on the final commit, push, pull request, merge, each approved by the owner
 - [ ] T044 Remove merged local branches; report what is left
 
