@@ -40,8 +40,10 @@ It lands in two parts, each complete by itself:
 - An NPC turned into a player character is unassigned and offered to players
   for picking right away.
 - A missing-portrait filter was offered and not chosen.
-- The gallery's layout is chosen from three mockups. *Pending the owner's
-  vote; recorded here once given.*
+- The gallery's layout is **"Party first"**, chosen from three mockups: player
+  characters lead in large cards, unassigned ones first, and NPCs follow in a
+  compact section. With it, the owner asked for portraits that can be hidden,
+  a table view and a grid view, and a gallery other pages can reuse.
 
 ### Words used here
 
@@ -142,6 +144,11 @@ same actors show in the same order.
    **Then** there is no class filter.
 4. **Given** nothing matches, **When** the gallery shows, **Then** it says so
    and offers to clear the search and filters.
+5. **Given** the gallery, **When** someone switches between grid and table,
+   **Then** the same actors show with the same tags, details and actions, and
+   that person's browser remembers the choice.
+6. **Given** either view, **When** someone hides portraits, **Then** no
+   portrait shows, everything else stays, and the browser remembers it.
 
 ---
 
@@ -289,6 +296,12 @@ lists both to the Game Master and one to a player.
   town or faction all count as a change.
 - **FR-014**: Search MUST match names; with part 2, home towns and factions.
 - **FR-015**: Search, filters and sort MUST be in the page's address.
+- **FR-016**: The gallery MUST offer a grid and a table with the same actors,
+  tags, details and actions, and MUST let portraits be hidden in both. Both
+  choices are remembered per browser and are not in the address, since they
+  are one person's taste and not part of what is shared.
+- **FR-017**: The gallery MUST be built so that another page can reuse it for
+  other content. Changing other pages to use it is not included.
 
 **Converting**
 
