@@ -48,4 +48,4 @@ game system's own sheet, and shared code may not name a system's fields.
 
 - A new path that claims a character must lock the actor's row first.
 - Editors who are not Game Masters can no longer change the kind.
-- A new game system gets filters by adding `actorSummary`.
+- A new game system gets filters by adding `actor_summary`.

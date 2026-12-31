@@ -15,9 +15,9 @@ Two parts, each with its own gate, pull request and merge.
 
 ## Phase 2: Foundational (part 1)
 
-- [ ] T003 [P] Manifest block `actorSummary` with tests in `crates/thunderforge-pack-system-spec/src/actor_summary.rs`, `actor_summary_tests.rs`, `lib.rs`
-- [ ] T004 Declare it in `packs/systems/{dnd5e,cypher_system,genie,basic-game-system}/system.json`; declare Cypher's type, descriptor, focus and tier in its `data_types`
-- [ ] T005 Read level, class, race and type from a sheet, with tests, in `S/actor_summary.rs`
+- [X] T003 [P] Manifest block `actor_summary` with tests in `crates/thunderforge-pack-system-spec/src/actor_summary.rs`, `actor_summary_tests.rs`, `lib.rs`
+- [X] T004 Declare it in `packs/systems/{dnd5e,cypher_system,genie,basic-game-system}/system.json`; declare Cypher's type, descriptor, focus and tier in its `data_types`
+- [X] T005 Read level, class, race and type from a sheet, with tests, in `crates/thunderforge-pack-system-spec/src/actor_summary.rs`
 - [ ] T006 `actorsGallery` with a fixed number of queries, visibility tests (hidden NPC, moderated actor, player's view) and a query-count or pool-of-one test, in `S/graphql/queries/actors_gallery.rs`
 - [ ] T007 Assistant exposure, id mapping, play-pause class, budget and SDL: `S/mcp/reach.rs`, `S/graphql/play_pause_surface_gated.rs`, `apps/thunderforge/schema.graphql`, `.sqlx/`
 - [ ] T008 [P] The reusable `Gallery` (sections, groups, grid, table, portraits, selection, empty state) with fixtures and tests in `packages/ui/src/gallery/`

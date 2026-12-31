@@ -17,7 +17,7 @@ viewer may do).
 
 ## R2. Where level, class, race and type come from
 
-**Decision**: an optional `actorSummary` block in the system's manifest. Each
+**Decision**: an optional `actor_summary` block in the system's manifest. Each
 of `level`, `class`, `race` and `type` has a label and an ordered list of
 sources; the first with a value wins. A source may name a property inside an
 array's items, which gives several values. The query returns which facts the

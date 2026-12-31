@@ -57,7 +57,7 @@ telemetry or logs.
   are checked in the server functions every route shares; the new table
   carries `created_by` and `updated_by`. Pass.
 - **IV. ADRs and specs first**: ADR-132 records conversion as one locked step
-  and the manifest's `actorSummary`. Pass.
+  and the manifest's `actor_summary`. Pass.
 - **V. Verify before done**: checks per task, one `make ci` per part. Pass.
 - **VI. Every feature is proven by its own slice**: `actors-gallery` (see
   Slice). Pass.
@@ -89,7 +89,6 @@ packs/systems/{dnd5e,cypher_system,genie,basic-game-system}/system.json
 crates/thunderforge-server/
 ├── migrations/20270101…_actor_affiliations.{up,down}.sql   # part 2
 └── src/
-    ├── actor_summary.rs                      # new: sheet -> level, class, race, type
     ├── actor_affiliations/                   # new, part 2
     ├── graphql/mutations_actor_conversion.rs # new
     ├── graphql/mutations_actor_affiliations.rs # new, part 2
