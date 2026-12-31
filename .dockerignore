@@ -1,5 +1,5 @@
 # Keeps the Docker build context to what a from-source build needs. The
-# Dockerfile's `build` stage copies the whole context, so everything listed
+# Dockerfile's `planner` stage copies the whole context, so everything listed
 # here is either regenerated inside the build, irrelevant to it, or something
 # that must never leave this machine.
 #
@@ -34,4 +34,8 @@ playwright-report/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/torture-results/
-apps/web/e2e/.demo/
+# The browser suites run against an image, never inside a build of one; left in,
+# an edited spec would rebuild the site.
+apps/*/e2e/
+apps/web/e2e-layout/
+apps/web/playtest/

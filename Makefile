@@ -202,7 +202,7 @@ clean:
 # and publishes only the app (compose.ports.yml adds the rest on 127.0.0.1);
 # compose.dev.yml is the dependency stack a host-run `make dev` uses.
 #
-# Nothing here needs a host toolchain: the Dockerfile's build stage compiles
+# Nothing here needs a host toolchain: the Dockerfile's stages compile
 # the engine, the client and the server itself. A cold build is long (see the
 # note in the Dockerfile); BuildKit cache mounts make the next one short.
 container:
