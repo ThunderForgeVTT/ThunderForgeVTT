@@ -1,7 +1,7 @@
 {
   "uid": "thunderforge-landing",
   "title": "ThunderForge: Landing",
-  "description": "thunderforge.dev: nginx's health and access log, and what visitors do on the page (spec 086 US4).",
+  "description": "thunderforge.dev: the server's health and access log, from nginx or our own image (spec 130), and what visitors do on the page (spec 086 US4).",
   "tags": ["thunderforge", "spec-086"],
   "timezone": "browser",
   "schemaVersion": 39,
@@ -45,7 +45,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "nginx",
+      "title": "Server",
       "collapsed": false,
       "panels": [],
       "id": 1,
@@ -58,8 +58,8 @@
     },
     {
       "type": "stat",
-      "title": "nginx up",
-      "description": "nginx_up from the exporter sidecar, which reads stub_status on the pod's loopback (127.0.0.1:8081). 0 means the exporter cannot reach nginx; no value means the sidecar is not deployed.",
+      "title": "Landing up",
+      "description": "1 when it answers. nginx's own word (nginx_up, from its exporter sidecar) while that image runs, and whether Prometheus could read the pod's metrics otherwise. No value means no pod is scraped.",
       "datasource": {
         "type": "prometheus",
         "uid": "${prometheus}"
@@ -114,7 +114,7 @@
             "type": "prometheus",
             "uid": "${prometheus}"
           },
-          "expr": "min(nginx_up{namespace=\"thunderforge-dev\"})",
+          "expr": "min(nginx_up{namespace=\"thunderforge-dev\"} or up{namespace=\"thunderforge-dev\", job=\"thunderforge-dev/thunderforge-landing\"})",
           "legendFormat": "up",
           "instant": true,
           "queryType": "instant"
@@ -164,11 +164,11 @@
             "type": "prometheus",
             "uid": "${prometheus}"
           },
-          "expr": "sum(rate(nginx_http_requests_total{namespace=\"thunderforge-dev\"}[$__rate_interval]))",
+          "expr": "sum(rate(nginx_http_requests_total{namespace=\"thunderforge-dev\"}[$__rate_interval]) or rate(landing_http_requests_total{namespace=\"thunderforge-dev\"}[$__rate_interval]))",
           "legendFormat": "requests/s"
         }
       ],
-      "description": "Every request nginx served, /healthz and probes included, from stub_status.",
+      "description": "Every request served, /healthz and probes included.",
       "id": 3,
       "gridPos": {
         "h": 6,
@@ -213,8 +213,26 @@
             "type": "prometheus",
             "uid": "${prometheus}"
           },
-          "expr": "sum by (__name__) ({__name__=~\"nginx_connections_(active|reading|writing|waiting)\", namespace=\"thunderforge-dev\"})",
-          "legendFormat": "{{__name__}}"
+          "expr": "sum(nginx_connections_active{namespace=\"thunderforge-dev\"} or landing_connections_open{namespace=\"thunderforge-dev\"})",
+          "legendFormat": "open"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prometheus}"
+          },
+          "expr": "sum((nginx_connections_reading{namespace=\"thunderforge-dev\"} + nginx_connections_writing{namespace=\"thunderforge-dev\"}) or landing_http_requests_in_flight{namespace=\"thunderforge-dev\"})",
+          "legendFormat": "in use"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${prometheus}"
+          },
+          "expr": "sum(nginx_connections_waiting{namespace=\"thunderforge-dev\"} or (landing_connections_open{namespace=\"thunderforge-dev\"} - landing_http_requests_in_flight{namespace=\"thunderforge-dev\"}))",
+          "legendFormat": "waiting"
         }
       ],
       "id": 4,
@@ -223,7 +241,8 @@
         "w": 10,
         "x": 14,
         "y": 1
-      }
+      },
+      "description": "In use is a request being read or answered. Waiting is open with nothing asked."
     },
     {
       "type": "row",
@@ -275,7 +294,7 @@
             "type": "loki",
             "uid": "${loki}"
           },
-          "expr": "sum by (status) (count_over_time({namespace=\"thunderforge-dev\", container=\"nginx\"} | json | __error__=\"\" [$__interval]))",
+          "expr": "sum by (status) (count_over_time({namespace=\"thunderforge-dev\", container=~\"nginx|landing\"} | json | __error__=\"\" | status > 0 [$__interval]))",
           "legendFormat": "{{status}}"
         }
       ],
@@ -325,7 +344,7 @@
             "type": "loki",
             "uid": "${loki}"
           },
-          "expr": "sum(sum_over_time({namespace=\"thunderforge-dev\", container=\"nginx\"} | json | __error__=\"\" | unwrap bytes [$__interval]))",
+          "expr": "sum(sum_over_time({namespace=\"thunderforge-dev\", container=~\"nginx|landing\"} | json | __error__=\"\" | unwrap bytes [$__interval]))",
           "legendFormat": "bytes"
         }
       ],
@@ -374,7 +393,7 @@
             "type": "loki",
             "uid": "${loki}"
           },
-          "expr": "topk(25, sum by (path, status) (count_over_time({namespace=\"thunderforge-dev\", container=\"nginx\"} | json | __error__=\"\" [$__range])))",
+          "expr": "topk(25, sum by (path, status) (count_over_time({namespace=\"thunderforge-dev\", container=~\"nginx|landing\"} | json | __error__=\"\" | status > 0 [$__range])))",
           "legendFormat": "{{path}} {{status}}",
           "instant": true,
           "queryType": "instant"
@@ -426,11 +445,11 @@
             "type": "loki",
             "uid": "${loki}"
           },
-          "expr": "sum by (cache) (count_over_time({namespace=\"thunderforge-dev\", container=\"nginx\"} | json | __error__=\"\" | path=~\"/gh/.*\" [$__interval]))",
+          "expr": "sum by (cache) (count_over_time({namespace=\"thunderforge-dev\", container=~\"nginx|landing\"} | json | __error__=\"\" | path=~\"/gh/.*\" [$__interval]))",
           "legendFormat": "{{cache}}"
         }
       ],
-      "description": "The GitHub proxy's $upstream_cache_status: HIT is served from nginx's cache, MISS and EXPIRED went to GitHub.",
+      "description": "How /gh/ was answered. HIT came from the server's memory and MISS from GitHub. UPDATING and STALE are the last good answer, while a new one is fetched or because GitHub failed. EXPIRED is nginx's word for asking GitHub again.",
       "id": 9,
       "gridPos": {
         "h": 10,
