@@ -5,6 +5,8 @@
  */
 export const ACTOR_FILTERS = [
   "player",
+  "home",
+  "faction",
   "level",
   "class",
   "race",
@@ -13,13 +15,16 @@ export const ACTOR_FILTERS = [
 ] as const;
 export type ActorFilter = (typeof ACTOR_FILTERS)[number];
 
+/** The filter value for an actor with no home town, or no faction. */
+export const NONE = "none";
+
 const SHOWS = ["everyone", "unassigned", "characters", "npcs"] as const;
 export type ActorsShow = (typeof SHOWS)[number];
 
-const SORTS = ["default", "name", "changed", "level"] as const;
+const SORTS = ["default", "name", "changed", "home", "level"] as const;
 export type ActorsSort = (typeof SORTS)[number];
 
-const GROUPS = ["type", "none"] as const;
+const GROUPS = ["type", "home", "faction", "none"] as const;
 export type ActorsGroup = (typeof GROUPS)[number];
 
 export interface ActorsChoice {

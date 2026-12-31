@@ -5,6 +5,7 @@ import type {
 } from "@/api/actorsGallery";
 import {
   ACTOR_FILTERS,
+  NONE,
   fold,
   type ActorFilter,
   type ActorsChoice,
@@ -47,6 +48,14 @@ const collator = new Intl.Collator(undefined, {
   sensitivity: "base",
 });
 
+/** What our own filters are called; the others use the system's words. */
+const OWN_LABEL: Partial<Record<ActorFilter, string>> = {
+  player: "Player",
+  home: "Home town",
+  faction: "Faction",
+  visible: "Visible to players",
+};
+
 const FIELD_OF: Partial<Record<ActorFilter, ActorSummaryKey>> = {
   level: "LEVEL",
   class: "CLASS",
@@ -64,6 +73,14 @@ function valuesOf(actor: GalleryActor, key: ActorFilter): Pair[] {
       return actor.player
         ? [{ value: actor.player.memberId, label: actor.player.username }]
         : [];
+    case "home":
+      return actor.homeTown
+        ? text(actor.homeTown.text)
+        : [{ value: NONE, label: "No home town" }];
+    case "faction":
+      return actor.faction
+        ? text(actor.faction.text)
+        : [{ value: NONE, label: "No faction" }];
     case "level":
       return actor.level === null ? [] : text(String(actor.level));
     case "class":
@@ -97,6 +114,10 @@ export function isShown(actor: GalleryActor, show: ActorsShow): boolean {
 const byName = (a: GalleryActor, b: GalleryActor) =>
   collator.compare(a.label, b.label) || (a.actorId < b.actorId ? -1 : 1);
 
+/** By name, and what has none after everything that has one. */
+const noneLast = (a: string, b: string) =>
+  Number(a === "") - Number(b === "") || collator.compare(a, b);
+
 function comparator(choice: ActorsChoice) {
   return (a: GalleryActor, b: GalleryActor): number => {
     switch (choice.sort) {
@@ -105,6 +126,11 @@ function comparator(choice: ActorsChoice) {
       case "changed":
         return (
           Date.parse(b.changedAt) - Date.parse(a.changedAt) || byName(a, b)
+        );
+      case "home":
+        return (
+          noneLast(a.homeTown?.text ?? "", b.homeTown?.text ?? "") ||
+          byName(a, b)
         );
       case "level":
         // Highest first; an actor without a level goes last.
@@ -126,18 +152,26 @@ function groupNpcs(
   typeLabel: string | undefined,
   choice: ActorsChoice,
 ): ActorGroup[] {
-  if (choice.group === "none" || !typeLabel) {
-    return [{ key: "all", items: npcs }];
-  }
+  const by = {
+    type: { label: typeLabel, of: (a: GalleryActor) => a.creatureType },
+    home: { label: OWN_LABEL.home, of: (a: GalleryActor) => a.homeTown?.text },
+    faction: {
+      label: OWN_LABEL.faction,
+      of: (a: GalleryActor) => a.faction?.text,
+    },
+    none: undefined,
+  }[choice.group];
+  if (!by?.label) return [{ key: "all", items: npcs }];
   const groups = new Map<string, ActorGroup>();
   for (const actor of npcs) {
-    const key = fold(actor.creatureType ?? "");
+    const value = by.of(actor) ?? "";
+    const key = fold(value);
     const group = groups.get(key);
     if (group) group.items.push(actor);
     else {
       groups.set(key, {
         key: key || "none",
-        label: actor.creatureType ?? `No ${typeLabel.toLowerCase()}`,
+        label: value || `No ${by.label.toLowerCase()}`,
         items: [actor],
       });
     }
@@ -145,11 +179,20 @@ function groupNpcs(
   // One heading saying that nobody has one is no grouping at all.
   if (groups.size === 1 && groups.has("")) return [{ key: "all", items: npcs }];
   return [...groups]
-    .sort(([a], [b]) =>
-      a === "" || b === "" ? (a === "" ? 1 : -1) : collator.compare(a, b),
-    )
+    .sort(([a], [b]) => noneLast(a, b))
     .map(([, group]) => group);
 }
+
+/** A chosen value that no actor has. An id says nothing about who it was. */
+function missingLabel(key: ActorFilter, value: string): string {
+  if (key === "player") return "Someone else";
+  if (fold(value) !== NONE) return value;
+  if (key === "home") return "No home town";
+  return key === "faction" ? "No faction" : value;
+}
+
+const isNoneValue = (key: ActorFilter, { value }: FacetValue) =>
+  (key === "home" || key === "faction") && fold(value) === NONE;
 
 /**
  * Everything the page draws from one read of the world: which actors match,
@@ -160,11 +203,9 @@ export function filterActors(
   fields: readonly ActorSummaryField[],
   choice: ActorsChoice,
 ): FilteredActors {
-  const fieldLabel = (key: ActorFilter): string | undefined => {
-    if (key === "player") return "Player";
-    if (key === "visible") return "Visible to players";
-    return fields.find((field) => field.key === FIELD_OF[key])?.label;
-  };
+  const fieldLabel = (key: ActorFilter): string | undefined =>
+    OWN_LABEL[key] ??
+    fields.find((field) => field.key === FIELD_OF[key])?.label;
   const wanted = Object.fromEntries(
     ACTOR_FILTERS.map((key) => [key, new Set(choice.filters[key].map(fold))]),
   ) as Record<ActorFilter, Set<string>>;
@@ -184,9 +225,12 @@ export function filterActors(
 
   for (const actor of actors) {
     for (const show of shows) if (isShown(actor, show)) counts[show] += 1;
-    const name = fold(actor.label);
+    const found = [actor.label, actor.homeTown?.text, actor.faction?.text]
+      .map((part) => fold(part ?? ""))
+      .join("\n");
     const base =
-      isShown(actor, choice.show) && words.every((word) => name.includes(word));
+      isShown(actor, choice.show) &&
+      words.every((word) => found.includes(word));
     const values = ACTOR_FILTERS.map(
       (key) => [key, valuesOf(actor, key)] as const,
     );
@@ -226,19 +270,23 @@ export function filterActors(
       if (!tally.has(fold(value))) {
         tally.set(fold(value), {
           value,
-          label: key === "player" ? "Someone else" : value,
+          label: missingLabel(key, value),
           count: 0,
           selected: true,
         });
       }
     }
-    if (tally.size === 0) return [];
+    // Nobody has one: a filter that only says so has nothing to choose.
+    if ([...tally.values()].every((v) => isNoneValue(key, v) && !v.selected))
+      return [];
     return [
       {
         key,
         label: label ?? key,
-        values: [...tally.values()].sort((a, b) =>
-          collator.compare(a.label, b.label),
+        values: [...tally.values()].sort(
+          (a, b) =>
+            Number(isNoneValue(key, a)) - Number(isNoneValue(key, b)) ||
+            collator.compare(a.label, b.label),
         ),
       },
     ];

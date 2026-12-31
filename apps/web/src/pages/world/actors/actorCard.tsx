@@ -1,7 +1,19 @@
-import { Eye, EyeOff, Hand, UserRound } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Flag,
+  Hand,
+  House,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
 import { Badge } from "@thunderforge/ui/badge.tsx";
 import type { GalleryColumn } from "@thunderforge/ui/gallery/Gallery.tsx";
-import type { ActorSummaryField, GalleryActor } from "@/api/actorsGallery";
+import type {
+  ActorAffiliation,
+  ActorSummaryField,
+  GalleryActor,
+} from "@/api/actorsGallery";
 
 /** "Level 6 Human Fighter", in the game system's word for the level. */
 export function characterSummary(
@@ -50,6 +62,28 @@ function Visibility({ actor }: { actor: GalleryActor }) {
   );
 }
 
+/** A word before it for a listener, who doesn't get the picture. */
+function Belongs({
+  icon: Icon,
+  what,
+  to,
+  testId,
+}: {
+  icon: LucideIcon;
+  what: string;
+  to: ActorAffiliation | null;
+  testId: string;
+}) {
+  if (!to) return null;
+  return (
+    <span className={`${NOTE} max-w-full`} data-testid={testId}>
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="sr-only">{what}: </span>
+      <span className="wrap-anywhere">{to.text}</span>
+    </span>
+  );
+}
+
 export function ActorFacts({
   actor,
   lacksArt,
@@ -67,6 +101,18 @@ export function ActorFacts({
         {actor.isNpc ? "NPC" : "Player character"}
       </Badge>
       {actor.isNpc ? <Visibility actor={actor} /> : <PlayedBy actor={actor} />}
+      <Belongs
+        icon={House}
+        what="Home town"
+        to={actor.homeTown}
+        testId="actor-home"
+      />
+      <Belongs
+        icon={Flag}
+        what="Faction"
+        to={actor.faction}
+        testId="actor-faction"
+      />
       {actor.offered ? (
         <span className={NOTE}>
           <Hand aria-hidden="true" className="size-3.5 shrink-0" />
@@ -119,6 +165,18 @@ export function actorColumns(
       empty: (actor) => actor.isNpc,
     },
     ...facts,
+    {
+      key: "home",
+      label: "Home town",
+      cell: (actor) => actor.homeTown?.text ?? none,
+      empty: (actor) => !actor.homeTown,
+    },
+    {
+      key: "faction",
+      label: "Faction",
+      cell: (actor) => actor.faction?.text ?? none,
+      empty: (actor) => !actor.faction,
+    },
     ...(isGm
       ? [
           {

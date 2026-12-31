@@ -8,7 +8,7 @@ import {
   setActorVisibleToPlayers,
   uploadActorImage,
 } from "@/api/actors";
-import type { GalleryActor } from "@/api/actorsGallery";
+import type { AffiliationKind, GalleryActor } from "@/api/actorsGallery";
 import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
 import { portraitOf, tokenImageOf } from "@/pages/world/actor/actorImagery";
 import { LazyHeroBuilderDialog } from "@/pages/world/actor/heroBuilderLazy";
@@ -55,6 +55,8 @@ import { ActorsToolbar } from "./ActorsToolbar";
 import { ConvertActorDialog } from "./ConvertActorDialog";
 import { GiveActorDialog } from "./GiveActorDialog";
 import { NewActorActions } from "./NewActorActions";
+import { SelectionBar } from "./SelectionBar";
+import { SetAffiliationDialog } from "./SetAffiliationDialog";
 import { useActorsGallery, type ImagesByActor } from "./useActorsGallery";
 
 const said = (err: unknown, fallback: string) =>
@@ -164,6 +166,8 @@ function ActorsGalleryView({
   const [look, setLook] = useState<ActorsLook>(readStoredLook);
   const [open, setOpen] = useState<Open | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [ticked, setTicked] = useState<ReadonlySet<string> | null>(null);
+  const [setting, setSetting] = useState<AffiliationKind | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [portraitFor, setPortraitFor] = useState<GalleryActor | null>(null);
 
@@ -182,6 +186,19 @@ function ActorsGalleryView({
     () => filterActors(data.actors, data.fields, choice),
     [data, choice],
   );
+  // Only what the list shows can be changed, so nobody changes an actor that
+  // a filter has taken out of sight.
+  const selected = useMemo(
+    () => shown.matches.filter((actor) => ticked?.has(actor.actorId)),
+    [shown.matches, ticked],
+  );
+  const onTick = (actorId: string, on: boolean) =>
+    setTicked((current) => {
+      const next = new Set(current);
+      if (on) next.add(actorId);
+      else next.delete(actorId);
+      return next;
+    });
   const columns = useMemo(
     () => actorColumns(data.fields, isGm),
     [data.fields, isGm],
@@ -293,6 +310,12 @@ function ActorsGalleryView({
   };
 
   const typeWord = data.fields.find((field) => field.key === "TYPE")?.label;
+  const groups: { value: ActorsGroup; label: string }[] = [
+    ...(typeWord ? [{ value: "type" as const, label: typeWord }] : []),
+    { value: "home", label: "Home town" },
+    { value: "faction", label: "Faction" },
+    { value: "none", label: "Nothing" },
+  ];
   const sections: GallerySection<GalleryActor>[] = [
     {
       key: "characters",
@@ -306,9 +329,9 @@ function ActorsGalleryView({
       title: "NPCs",
       shape: "row",
       groups: shown.npcs,
-      aside: typeWord ? (
+      aside: (
         <Select
-          value={choice.group}
+          value={choice.group === "type" && !typeWord ? "none" : choice.group}
           onValueChange={(group) =>
             change((current) => ({ ...current, group: group as ActorsGroup }))
           }
@@ -323,11 +346,14 @@ function ActorsGalleryView({
             <SelectValue />
           </SelectTrigger>
           <SelectContent position="popper" align="end">
-            <SelectItem value="type">{typeWord}</SelectItem>
-            <SelectItem value="none">Nothing</SelectItem>
+            {groups.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
-      ) : undefined,
+      ),
       testId: "actors-npcs",
     },
   ];
@@ -357,6 +383,8 @@ function ActorsGalleryView({
             setLook(next);
             storeLook(next);
           }}
+          selecting={ticked !== null}
+          onSelecting={(on) => setTicked(on ? new Set() : null)}
         />
         <ActorsFilters
           facets={shown.facets}
@@ -396,12 +424,44 @@ function ActorsGalleryView({
         view={look.view}
         portraits={look.portraits}
         columns={columns}
+        selection={
+          ticked
+            ? {
+                selected: new Set(selected.map((actor) => actor.actorId)),
+                onToggle: onTick,
+              }
+            : undefined
+        }
         empty={
           <p className="text-sm" data-testid="actors-no-match">
             No actor matches. Try another word, or take a filter away.
           </p>
         }
       />
+
+      {ticked ? (
+        <SelectionBar
+          count={selected.length}
+          shown={shown.matches.length}
+          onAll={() =>
+            setTicked(new Set(shown.matches.map((actor) => actor.actorId)))
+          }
+          onSet={setSetting}
+          onDone={() => setTicked(null)}
+        />
+      ) : null}
+      {setting ? (
+        <SetAffiliationDialog
+          worldId={worldId}
+          kind={setting}
+          actors={selected}
+          onClose={() => setSetting(null)}
+          onSet={(said) => {
+            toast.success(said);
+            refetch();
+          }}
+        />
+      ) : null}
 
       <input
         ref={fileInput}

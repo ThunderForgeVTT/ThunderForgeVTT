@@ -587,6 +587,22 @@ export function getWorldLoreKinds(worldId: string): Promise<LoreKindRecord[]> {
   ).then((data) => data.worldLoreKinds);
 }
 
+/** Spec 132: every entry's title and kind, to offer some of them by name. */
+export function getLoreTitles(
+  worldId: string,
+): Promise<Pick<LoreEntryRecord, "id" | "title" | "kind">[]> {
+  return postGraphQL<{
+    worldLoreEntries: Pick<LoreEntryRecord, "id" | "title" | "kind">[];
+  }>(
+    `
+      query LoreTitles($worldId: UUID!) {
+        worldLoreEntries(worldId: $worldId) { id title kind }
+      }
+    `,
+    { worldId },
+  ).then((data) => data.worldLoreEntries);
+}
+
 /** Spec 108 (US3): every entry's infobox, for a kind's index. */
 export function getLoreKindIndex(
   worldId: string,

@@ -28,6 +28,8 @@ function actor(label: string, over: Partial<GalleryActor> = {}): GalleryActor {
     classes: [],
     race: null,
     creatureType: null,
+    homeTown: null,
+    faction: null,
     ...over,
   };
 }
@@ -177,6 +179,62 @@ describe("groups of NPCs", () => {
   it("does not group when asked not to, or when nobody has a type", () => {
     expect(labels("group=none")).toEqual([undefined]);
     expect(labels("", [npc("Tam")])).toEqual([undefined]);
+  });
+});
+
+describe("home towns and factions", () => {
+  const at = (text: string) => ({ text, loreEntryId: null, loreSlug: null });
+  const people = [
+    npc("Aldo", { homeTown: at("Oakford"), faction: at("The Watch") }),
+    npc("Berta", { homeTown: at("oakford") }),
+    npc("Cord"),
+    actor("Dara", { homeTown: at("Ashmere"), faction: at("The Watch") }),
+  ];
+  const found = (query: string) =>
+    run(query, people).matches.map((a) => a.label);
+  const values = (key: string, query = "") =>
+    run(query, people)
+      .facets.find((f) => f.key === key)
+      ?.values.map((v) => [v.label, v.count]);
+
+  it("filters by either, and by having none", () => {
+    expect(found("home=OAKFORD&sort=name")).toEqual(["Aldo", "Berta"]);
+    expect(found("home=none")).toEqual(["Cord"]);
+    expect(found("faction=The+Watch&home=Ashmere")).toEqual(["Dara"]);
+    expect(values("home")).toEqual([
+      ["Ashmere", 1],
+      ["Oakford", 2],
+      ["No home town", 1],
+    ]);
+    expect(values("faction")?.at(-1)).toEqual(["No faction", 2]);
+  });
+
+  it("offers neither filter while nobody has one", () => {
+    expect(run("").facets.some((f) => f.key === "home")).toBe(false);
+    // Unless it is chosen, so it can be taken away.
+    expect(run("home=none").facets.some((f) => f.key === "home")).toBe(true);
+  });
+
+  it("finds an actor by its home town or faction", () => {
+    expect(found("q=oakf&sort=name")).toEqual(["Aldo", "Berta"]);
+    expect(found("q=watch+dara")).toEqual(["Dara"]);
+  });
+
+  it("sorts by home town, those without one last", () => {
+    expect(found("sort=home")).toEqual(["Dara", "Aldo", "Berta", "Cord"]);
+  });
+
+  it("groups NPCs by either", () => {
+    const labels = (query: string) =>
+      run(query, people).npcs.map((g) => [g.label, g.items.length]);
+    expect(labels("group=home")).toEqual([
+      ["Oakford", 2],
+      ["No home town", 1],
+    ]);
+    expect(labels("group=faction")).toEqual([
+      ["The Watch", 1],
+      ["No faction", 2],
+    ]);
   });
 });
 
