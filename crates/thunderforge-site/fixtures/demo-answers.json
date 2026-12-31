@@ -44,7 +44,9 @@
     },
     {
       "name": "an endpoint browsers cannot send to",
-      "settings": { "THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT": "collector:4317" },
+      "settings": {
+        "THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT": "collector:4317"
+      },
       "restrictions": "connect-src 'self' data: blob:",
       "config": {
         "enabled": true,
@@ -86,7 +88,10 @@
     {
       "path": "/demo/engine.json",
       "status": 200,
-      "headers": { "content-type": "application/json", "cache-control": "no-cache" },
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-cache"
+      },
       "body_of": "engine.json"
     },
     {
@@ -140,7 +145,10 @@
     {
       "path": "/demo/telemetry.json",
       "status": 200,
-      "headers": { "content-type": "application/json", "cache-control": "no-store" }
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store"
+      }
     }
   ]
 }

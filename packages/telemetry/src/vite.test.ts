@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   OFF_JSON,
@@ -21,6 +22,25 @@ test("connect-src has the contract's three rows", () => {
     "connect-src 'self' data: blob: https://otel.example.org",
   );
   assert.equal(connectSrcFor(null), "connect-src 'self' data: blob:");
+});
+
+// The servers' rule is Rust (`crates/thunderforge-site`), so this stand-in for
+// dev and preview is held to the table their tests read (spec 130, US4).
+test("connect-src is what both servers send", () => {
+  const table = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../../crates/thunderforge-site/fixtures/demo-answers.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  ) as { states: { name: string; config: object; restrictions: string }[] };
+  assert.ok(table.states.length > 0);
+  for (const { name, config, restrictions } of table.states) {
+    const cfg = previewConfig(JSON.stringify(config));
+    assert.equal(connectSrcFor(cfg), restrictions, name);
+  }
 });
 
 test('unset or broken env serves exactly {"enabled":false}', () => {
