@@ -108,11 +108,11 @@ pub const GATED_LORE: &[(&str, &str)] = &[
     // views as its entry does.
     (
         "requestActorSheetUpload",
-        r#"mutation { requestActorSheetUpload(actorId: "{actor}", subject: "a knight") { __typename } }"#,
+        r#"mutation { requestActorSheetUpload(actorId: "{actor}", subject: "a knight", depictedAs: MAN) { __typename } }"#,
     ),
     (
         "updateActorReferenceSheet",
-        r#"mutation { updateActorReferenceSheet(actorId: "{actor}", subject: "a knight") { __typename } }"#,
+        r#"mutation { updateActorReferenceSheet(actorId: "{actor}", subject: "a knight", depictedAs: MAN) { __typename } }"#,
     ),
     (
         "removeActorReferenceSheet",

@@ -40,6 +40,7 @@ use crate::graphql::mutations_world_images::{
 };
 use crate::graphql::types::{GraphQLActorImage, GraphQLLoreImageAsset};
 use crate::mcp::oauth::tokens::{hash_secret, new_secret};
+use crate::picture_references::depicted::Depicted;
 use crate::play_pause::gate::{GateError, WORLD_PLAY_PAUSED};
 use crate::state::AppState;
 use crate::storage::transcode::{MAX_LORE_IMAGE_UPLOAD_BYTES, MAX_UPLOAD_BYTES};
@@ -87,8 +88,13 @@ pub enum Target {
     /// suite for one job. Stored as a candidate, never on the target yet.
     Generation { job_id: Uuid },
     /// Spec 129: a character's reference sheet, with the short description
-    /// it is stored with.
-    ActorSheet { actor_id: Uuid, subject: String },
+    /// and the answer (spec 131) it is stored with; a ticket issued before
+    /// the question has none.
+    ActorSheet {
+        actor_id: Uuid,
+        subject: String,
+        depicted: Option<Depicted>,
+    },
     /// Spec 129: the picture of one of a location's views.
     PlaceView { view_id: Uuid },
 }
@@ -145,12 +151,21 @@ impl Target {
         }
     }
 
+    /// The stored answer beside it.
+    fn depicted(&self) -> Option<&Depicted> {
+        match self {
+            Self::ActorSheet { depicted, .. } => depicted.as_ref(),
+            _ => None,
+        }
+    }
+
     /// The row's columns back as a target; `None` for one no ticket makes.
     pub fn from_row(
         kind: &str,
         id: Uuid,
         role: Option<&str>,
         subject: Option<String>,
+        depicted: Option<Depicted>,
     ) -> Option<Self> {
         Some(match (kind, role) {
             ("lore", _) => Self::Lore { entry_id: id },
@@ -159,6 +174,7 @@ impl Target {
             ("actor_sheet", _) => Self::ActorSheet {
                 actor_id: id,
                 subject: subject?,
+                depicted,
             },
             ("actor", Some(role)) => Self::Actor {
                 actor_id: id,
@@ -213,8 +229,8 @@ pub async fn issue(
     sqlx::query!(
         "INSERT INTO image_upload_tickets
            (id, token_hash, user_id, target_kind, target_id, role, as_admin, connection_id,
-            expires_at, created_at, subject)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            expires_at, created_at, subject, depicted_as, depicted_words)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
         id,
         hash_secret(&token),
         user_id,
@@ -226,6 +242,8 @@ pub async fn issue(
         expires_at,
         now,
         target.subject(),
+        target.depicted().map(|d| d.depicted_as.as_str()),
+        target.depicted().and_then(|d| d.words.as_deref()),
     )
     .execute(&mut *conn)
     .await?;
@@ -270,7 +288,8 @@ pub async fn claim(
            AND (connection_id IS NULL OR EXISTS (
                SELECT 1 FROM assistant_connections c
                WHERE c.id = t.connection_id AND c.revoked_at IS NULL))
-         RETURNING id, user_id, target_kind, target_id, role, as_admin, subject",
+         RETURNING id, user_id, target_kind, target_id, role, as_admin, subject,
+                   depicted_as, depicted_words",
         hash,
         now,
     )
@@ -282,6 +301,7 @@ pub async fn claim(
             row.target_id,
             row.role.as_deref(),
             row.subject,
+            Depicted::from_row(row.depicted_as.as_deref(), row.depicted_words),
         )
         .ok_or_else(|| sqlx::Error::Protocol("a ticket with an unknown target".into()))?;
         return Ok(Ok(Claimed {
@@ -641,9 +661,19 @@ async fn store(
                 }),
             })
         }
-        Target::ActorSheet { actor_id, subject } => {
+        Target::ActorSheet {
+            actor_id,
+            subject,
+            depicted,
+        } => {
             let picture = crate::picture_references::graphql::store_upload(
-                state, user_id, is_admin, *actor_id, subject, bytes,
+                state,
+                user_id,
+                is_admin,
+                *actor_id,
+                subject,
+                depicted.clone(),
+                bytes,
             )
             .await
             .map_err(reference_stopped)?;

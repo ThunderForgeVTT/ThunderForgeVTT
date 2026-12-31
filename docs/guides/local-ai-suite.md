@@ -192,11 +192,23 @@ instance's operator switches this on separately (Admin → Image generation →
 **A character's reference sheet.** On the character's edit page, under
 **Reference sheet**:
 
-1. Describe how they look in a few words, and save.
+1. Describe how they look in a few words, and answer whether the character
+   is a woman, a man or something else. For something else you can add your
+   own words, such as "a brass construct".
 2. Choose **Draw** to have your suite make one, or upload a picture you
    already have. If the character has a portrait, you can start from it.
-3. Look at the result, and approve it with **Use this**. Nothing is painted
-   from it before that.
+   **Clothes and pose** is optional: say what they wear and how they stand.
+   Leave places and scenes for later pictures, because whatever is on the
+   sheet comes back in them.
+3. Look at the result, and approve it with **Approve as reference**. Nothing
+   is painted from it before that. If it doesn't clearly look like the
+   answer you gave, draw it again before you approve it: later pictures copy
+   the sheet, so they will be just as unclear.
+
+Your answer is said in the sheet and in every later picture of that
+character, so you don't have to repeat it. You can change it later without
+drawing a new sheet. A sheet from before this question says "Not answered
+yet": answer it and save, and the next pictures use it.
 
 From then on, generating a picture of that character starts with their sheet
 chosen. Take it off for one picture if you want something different.
@@ -223,7 +235,9 @@ Good to know:
   cannot. If yours cannot, the Generate dialog offers to go on without.
 
 Reference pictures bring the results close, not identical. Look before you
-use one.
+use one. A trait that a model ties to one gender can still win over your
+answer: a bearded dwarf woman may come out as a man. Drawing the sheet again,
+or uploading a picture you like, is the way around it.
 
 ## Sharing your generator with a world
 

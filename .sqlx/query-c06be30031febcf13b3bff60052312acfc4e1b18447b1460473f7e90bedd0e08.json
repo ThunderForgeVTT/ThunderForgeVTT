@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO actor_reference_sheets\n             (actor_id, subject, depicted_as, depicted_words, created_by, updated_by)\n         VALUES ($1, $2, $4, $5, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c06be30031febcf13b3bff60052312acfc4e1b18447b1460473f7e90bedd0e08"
+}

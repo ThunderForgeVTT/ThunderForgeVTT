@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT r.id, r.world_id, w.name AS world_name, r.asker_name, j.target_kind,\n                  j.target_id, j.target_role,\n                  COALESCE(a.label, l.title, pe.title, tw.name, sc.name, '') AS \"target_label!\",\n                  j.prompt, j.negative_prompt, r.created_at,\n                  (SELECT count(*) FROM image_generation_references x\n                   WHERE x.job_id = j.id) AS \"reference_count!\"\n           FROM shared_requests r\n           JOIN connection_shares s ON s.id = r.share_id\n           JOIN worlds w ON w.id = r.world_id\n           JOIN image_generation_jobs j ON j.id = r.subject_id AND j.shared_request_id = r.id\n           LEFT JOIN world_actors a ON j.target_kind IN ('actor', 'actor_sheet') AND a.id = j.target_id\n           LEFT JOIN world_lore_entries l ON j.target_kind = 'lore_entry' AND l.id = j.target_id\n           LEFT JOIN lore_place_views pv ON j.target_kind = 'place_view' AND pv.id = j.target_id\n           LEFT JOIN world_lore_entries pe ON pe.id = pv.lore_entry_id\n           LEFT JOIN worlds tw ON j.target_kind = 'world' AND tw.id = j.target_id\n           LEFT JOIN scenes sc ON j.target_kind = 'scene' AND sc.scene_id = j.target_id\n           WHERE s.sharer_id = $1 AND s.kind = $2 AND r.approval = 'awaiting'\n             AND s.ended_at IS NULL\n           ORDER BY r.created_at",
+  "query": "SELECT r.id, r.world_id, w.name AS world_name, r.asker_name, j.target_kind,\n                  j.target_id, j.target_role,\n                  COALESCE(a.label, l.title, pe.title, tw.name, sc.name, '') AS \"target_label!\",\n                  -- A sheet asked for with no words shows its description.\n                  COALESCE(NULLIF(j.prompt, ''), j.subject, '') AS \"prompt!\",\n                  j.negative_prompt, r.created_at,\n                  (SELECT count(*) FROM image_generation_references x\n                   WHERE x.job_id = j.id) AS \"reference_count!\"\n           FROM shared_requests r\n           JOIN connection_shares s ON s.id = r.share_id\n           JOIN worlds w ON w.id = r.world_id\n           JOIN image_generation_jobs j ON j.id = r.subject_id AND j.shared_request_id = r.id\n           LEFT JOIN world_actors a ON j.target_kind IN ('actor', 'actor_sheet') AND a.id = j.target_id\n           LEFT JOIN world_lore_entries l ON j.target_kind = 'lore_entry' AND l.id = j.target_id\n           LEFT JOIN lore_place_views pv ON j.target_kind = 'place_view' AND pv.id = j.target_id\n           LEFT JOIN world_lore_entries pe ON pe.id = pv.lore_entry_id\n           LEFT JOIN worlds tw ON j.target_kind = 'world' AND tw.id = j.target_id\n           LEFT JOIN scenes sc ON j.target_kind = 'scene' AND sc.scene_id = j.target_id\n           WHERE s.sharer_id = $1 AND s.kind = $2 AND r.approval = 'awaiting'\n             AND s.ended_at IS NULL\n           ORDER BY r.created_at",
   "describe": {
     "columns": [
       {
@@ -88,14 +88,9 @@
       },
       {
         "ordinal": 8,
-        "name": "prompt",
+        "name": "prompt!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "image_generation_jobs",
-            "name": "prompt"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 9,
@@ -141,11 +136,11 @@
       false,
       true,
       null,
-      false,
+      null,
       false,
       false,
       null
     ]
   },
-  "hash": "71b728905af511e52282f4d668194e76d3f74bf50bdb94d915dc6445991e1283"
+  "hash": "a519c6c074e16b045c9fd6e973c2d978c363945f51c259129824c8329550dd9e"
 }

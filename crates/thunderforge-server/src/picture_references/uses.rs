@@ -10,6 +10,7 @@ use async_graphql::Result as GraphQLResult;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use super::depicted::{Depicted, described};
 use super::wording::{self, Backdrop, Cast, Painted};
 use super::{
     Caller, ENTITY_TYPE, MAX_CHARACTERS, PLACE_KIND, database, may_change_sheet, may_change_views,
@@ -116,7 +117,7 @@ pub async fn check(
                     return Err(unavailable());
                 }
                 let row = sqlx::query!(
-                    "SELECT v.id, v.version, a.label, s.subject
+                    "SELECT v.id, v.version, a.label, s.subject, s.depicted_as, s.depicted_words
                      FROM actor_reference_sheets s
                      JOIN world_actors a ON a.id = s.actor_id
                      JOIN picture_reference_versions v ON v.id = s.current_version_id
@@ -128,10 +129,11 @@ pub async fn check(
                 .await
                 .map_err(database)?
                 .ok_or_else(unavailable)?;
+                let answer = Depicted::from_row(row.depicted_as.as_deref(), row.depicted_words);
                 cast.push(Cast {
                     version_id: row.id,
                     name: row.label,
-                    subject: row.subject,
+                    subject: described(&row.subject, answer.as_ref()),
                 });
                 (row.id, row.version)
             }
@@ -188,7 +190,8 @@ pub async fn check(
 }
 
 /// A sheet started from the character's own portrait (research R10), for
-/// someone who may change that character.
+/// someone who may change that character. `subject` as the generator reads
+/// it.
 pub async fn check_portrait(
     conn: &mut PgConnection,
     actor_id: Uuid,

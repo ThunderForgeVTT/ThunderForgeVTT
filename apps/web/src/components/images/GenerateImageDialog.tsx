@@ -11,6 +11,8 @@ import {
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import { Textarea } from "@thunderforge/ui/textarea.tsx";
+import { answerFields, UNANSWERED, type DepictedAnswer } from "./depictedAs";
+import { DepictedAsField } from "./DepictedAsField";
 import { GeneratorChoice } from "./GeneratorChoice";
 import {
   defaultGeneratorChoice,
@@ -80,7 +82,9 @@ export interface GenerateImageDialogProps {
 export interface SheetDrawing {
   /** What the character is, in a few words. */
   subject: string;
-  /** The description to start from. */
+  /** Spec 131: whether it is a woman, a man or something else. */
+  answer: DepictedAnswer;
+  /** The clothes and pose to start from. */
   words: string;
   /** Whether there is a portrait to start from. */
   hasPortrait: boolean;
@@ -150,6 +154,7 @@ export function GenerateImageDialog({
   // Carried-over "leave out" text is never hidden behind "More options".
   const [more, setMore] = useState(Boolean(initial?.negativePrompt));
   const [subject, setSubject] = useState(sheet?.subject ?? "");
+  const [answer, setAnswer] = useState(sheet?.answer ?? UNANSWERED);
   const [fromPortrait, setFromPortrait] = useState(false);
   // Until the person changes them, the suggested ones stand.
   const [kept, setKept] = useState<SuggestedReference[] | null>(null);
@@ -207,7 +212,9 @@ export function GenerateImageDialog({
       shape,
       seed: parsed !== null && Number.isFinite(parsed) ? parsed : null,
       shareId: chosenId,
-      ...(sheet ? { subject: subject.trim(), fromPortrait } : {}),
+      ...(sheet
+        ? { subject: subject.trim(), fromPortrait, ...answerFields(answer) }
+        : {}),
       ...(references.length > 0
         ? { references: references.map(({ kind, id }) => ({ kind, id })) }
         : {}),
@@ -285,17 +292,38 @@ export function GenerateImageDialog({
                 </p>
               </div>
             ) : null}
+            {sheet ? (
+              <DepictedAsField
+                value={answer}
+                onChange={setAnswer}
+                subject={subject}
+                disabled={busy}
+                testId="generate-image-depicted"
+              />
+            ) : null}
             <div className="grid gap-1">
               <Label htmlFor="generate-image-prompt">
-                Describe the picture
+                {sheet ? "Clothes and pose (optional)" : "Describe the picture"}
               </Label>
               <Textarea
                 id="generate-image-prompt"
                 data-testid="generate-image-prompt"
                 maxLength={2000}
+                aria-describedby={
+                  sheet ? "generate-image-prompt-hint" : undefined
+                }
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
+              {sheet ? (
+                <p
+                  id="generate-image-prompt-hint"
+                  className="text-xs text-muted-foreground"
+                >
+                  What they wear and how they stand. Leave places and scenes for
+                  later pictures: whatever is on the sheet comes back in them.
+                </p>
+              ) : null}
               {sharedLine ? (
                 <p
                   className="text-xs text-muted-foreground"
@@ -504,8 +532,9 @@ export function GenerateImageDialog({
               type="button"
               disabled={
                 busy ||
-                prompt.trim() === "" ||
-                (sheet !== undefined && subject.trim() === "") ||
+                (sheet
+                  ? subject.trim() === "" || answer.depictedAs === null
+                  : prompt.trim() === "") ||
                 suggested === null ||
                 cannotPaintFrom !== null ||
                 (chosen !== null &&

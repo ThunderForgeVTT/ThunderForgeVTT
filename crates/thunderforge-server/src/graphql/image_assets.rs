@@ -41,6 +41,7 @@ use crate::image_generation::graphql::requester;
 use crate::image_upload_tickets::{Target, issue, upload_url};
 use crate::mcp::directive::mcp;
 use crate::models::LoreImageAsset;
+use crate::picture_references::depicted::{self, DepictedAs};
 use crate::picture_references::{graphql::authorize_upload, graphql_views};
 use crate::scene_levels::{LevelChanges, update_level};
 use crate::state::AppState;
@@ -73,6 +74,9 @@ pub struct ImageUploadTicket {
     /// the whole credential: send no other.
     pub url: String,
     pub expires_at: DateTime<Utc>,
+    /// `ACTOR_SHEET` only: set when the short description plainly says
+    /// otherwise than `depictedAs`. Pass it on.
+    pub notice: Option<String>,
 }
 
 /// One image uploaded to a scene.
@@ -146,6 +150,7 @@ async fn issue_ticket(
         role: target.role(),
         url: upload_url(asker.origin, &issued.token),
         expires_at: issued.expires_at,
+        notice: None,
     })
 }
 
@@ -175,21 +180,24 @@ pub async fn request_actor_sheet_upload_impl(
     origin: Option<&str>,
     actor_id: Uuid,
     subject: &str,
+    answer: &depicted::Asked,
 ) -> GraphQLResult<ImageUploadTicket> {
     let subject = authorize_upload(state, who, actor_id, subject).await?;
+    let depicted = Some(answer.required()?);
+    let notice = depicted::notice(&subject, depicted.as_ref()).map(str::to_owned);
     let asker = Asker {
         user_id: who.user_id,
         is_admin: who.is_admin,
         connection_id: who.connection_id,
         origin,
     };
-    issue_ticket(
-        state,
-        asker,
-        Target::ActorSheet { actor_id, subject },
-        ImageUploadTarget::ActorSheet,
-    )
-    .await
+    let target = Target::ActorSheet {
+        actor_id,
+        subject,
+        depicted,
+    };
+    let ticket = issue_ticket(state, asker, target, ImageUploadTarget::ActorSheet).await?;
+    Ok(ImageUploadTicket { notice, ..ticket })
 }
 
 /// Refuses whoever may not edit the view's location, then issues the ticket.
@@ -682,10 +690,12 @@ impl ImageAssetMutation {
     /// character looking the same in generated pictures, from an image
     /// file. Whoever may set the character's art may. Two steps:
     ///
-    /// 1. Call this with the character's id and `subject`: what the
+    /// 1. Call this with the character's id, `subject`: what the
     ///    character is, in 1 to 120 characters ("a tall woman in dented
-    ///    silver plate"). It answers with a `url`, good for one upload
-    ///    within 10 minutes.
+    ///    silver plate"), and `depictedAs`: whether that is a woman, a man
+    ///    or something else (`depictedWords`: the person's own words for
+    ///    it, up to 60 characters). Ask the person; never guess. It answers
+    ///    with a `url`, good for one upload within 10 minutes.
     /// 2. Upload the file's raw bytes to that URL with its content type,
     ///    for example `curl -X PUT --data-binary @sheet.webp -H
     ///    'Content-Type: image/webp' '<url>'`. The URL is the only
@@ -700,11 +710,18 @@ impl ImageAssetMutation {
         ctx: &Context<'_>,
         actor_id: Uuid,
         subject: String,
+        depicted_as: Option<DepictedAs>,
+        depicted_words: Option<String>,
     ) -> GraphQLResult<ImageUploadTicket> {
         let state = app_state(ctx)?;
         let who = requester(ctx)?;
         let (_, origin) = caller_context(ctx);
-        request_actor_sheet_upload_impl(state, &who, origin.as_deref(), actor_id, &subject).await
+        let answer = depicted::Asked {
+            depicted_as,
+            words: depicted_words,
+        };
+        request_actor_sheet_upload_impl(state, &who, origin.as_deref(), actor_id, &subject, &answer)
+            .await
     }
 
     /// Set the picture of one of a location's views from an image file.

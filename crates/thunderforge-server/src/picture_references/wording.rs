@@ -100,7 +100,8 @@ pub fn painting(words: &str, cast: &[Cast], at: Option<&Backdrop>) -> Result<Pai
     })
 }
 
-/// A character's reference sheet; from its portrait, that is image 1.
+/// A character's reference sheet; from its portrait, that is image 1. The
+/// words, what it wears and how it stands, may be empty.
 pub fn sheet(subject: &str, words: &str, from_portrait: bool) -> String {
     Character {
         kind: kind(subject),
@@ -228,6 +229,20 @@ mod tests {
         assert!(!plain.contains("image 1"), "{plain}");
         let from = sheet("a tall woman", "Dented silver plate", true);
         assert!(from.contains("of the tall woman from image 1:"), "{from}");
+    }
+
+    #[test]
+    fn a_sheet_without_clothes_or_pose_still_reads_well() {
+        for (from_portrait, who) in [
+            (false, "of one woman, a tall red head:"),
+            (true, "of the woman, a tall red head from image 1:"),
+        ] {
+            let words = sheet("woman, a tall red head", "", from_portrait);
+            assert!(words.contains(who), "{words}");
+            for hole in ["  ", ". .", "..", " .", ",."] {
+                assert!(!words.contains(hole), "{hole:?}: {words}");
+            }
+        }
     }
 
     #[test]

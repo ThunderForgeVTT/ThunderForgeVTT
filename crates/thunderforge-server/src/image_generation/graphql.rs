@@ -5,23 +5,23 @@
 use std::time::Duration;
 
 use async_graphql::{
-    ComplexObject, Context, Enum, Error, InputObject, Object, Result as GraphQLResult, SimpleObject,
+    ComplexObject, Context, Enum, Error, Object, Result as GraphQLResult, SimpleObject,
 };
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::accept;
-use super::admission::{self, Request, Requester, feature_off, refusal};
+use super::admission::{self, Requester, feature_off, refusal};
+pub use super::graphql_input::{GenerateImageInput, ImageGenerationTargetInput};
 use super::jobs::{self, JobRow};
 use super::prompt_guidance::{self, PromptCapability};
 use super::reference_support::{self, ReferenceCapability};
-use super::targets::{Shape, Target, TargetKind};
+use super::targets::{Shape, TargetKind};
 use super::worker_keys::{self, KeyRow};
 use crate::graphql::helpers::{app_state, authenticated_user, require_visible_world};
 use crate::graphql::mutations_sheet_import::GraphQLUserSummary;
 use crate::mcp::directive::mcp;
-use crate::picture_references::ask::Drawing;
-use crate::picture_references::graphql::{PictureReferenceInput, SuggestedReference, suggested};
+use crate::picture_references::graphql::{SuggestedReference, suggested};
 use crate::picture_references::record::{self, UsedPictureReference};
 use crate::state::AppState;
 
@@ -60,43 +60,6 @@ impl ImageGenerationState {
             _ => Self::Interrupted,
         }
     }
-}
-
-#[derive(InputObject, Debug, Clone)]
-pub struct ImageGenerationTargetInput {
-    pub kind: TargetKind,
-    pub id: Uuid,
-    /// Actor: portrait | token. World: icon | header | background | map.
-    /// Lore: cover | lead (optional: accepting then also sets it). Scene:
-    /// background (optional: accepting then also sets it).
-    pub role: Option<String>,
-}
-
-#[derive(InputObject, Debug, Clone)]
-pub struct GenerateImageInput {
-    pub target: ImageGenerationTargetInput,
-    /// What to draw, 1-2000 characters.
-    pub prompt: String,
-    /// What to leave out, up to 1000 characters.
-    pub negative_prompt: Option<String>,
-    /// Defaults by target: portrait→PORTRAIT, token→SQUARE,
-    /// cover/header→WIDE, scene background→LANDSCAPE, otherwise SQUARE.
-    pub shape: Option<Shape>,
-    pub seed: Option<i64>,
-    /// Spec 125: a generator shared with the world
-    /// (`worldConnectionShares`), to have the picture made on it. The
-    /// picture is made on the sharer's computer, which receives the
-    /// description to draw it. Null: your own generator.
-    pub share_id: Option<Uuid>,
-    /// `ACTOR_SHEET` only, and required there: what the character is, in 1
-    /// to 120 characters ("a tall woman in dented silver plate").
-    pub subject: Option<String>,
-    /// `ACTOR_SHEET` only: start from the character's current portrait.
-    #[graphql(default)]
-    pub from_portrait: bool,
-    /// Characters (up to 3) and one place to paint from, so that they look
-    /// as they do in their approved pictures. Null or empty: none.
-    pub references: Option<Vec<PictureReferenceInput>>,
 }
 
 #[derive(SimpleObject, Debug, Clone)]
@@ -839,7 +802,9 @@ impl ImageGenerationMutation {
     /// So that a character looks the same as before, pass the
     /// `suggestedReferences` of `imageGenerationStatus` as `references`
     /// unless the person says otherwise. A target of `ACTOR_SHEET` (`id` is
-    /// the character's) draws the reference sheet itself; one of
+    /// the character's) draws the reference sheet itself: it needs
+    /// `subject` and `depictedAs`, so ask the person whether the character
+    /// is a woman, a man or something else, and never guess. One of
     /// `PLACE_VIEW` (`id` is the view's, from `placeViews`) draws a view of
     /// a location, and `prompt` becomes the view's words once accepted.
     /// Show either to the person (`imageCandidateLink`) and get their yes
@@ -854,31 +819,16 @@ impl ImageGenerationMutation {
     ) -> GraphQLResult<ImageGenerationJob> {
         let state = app_state(ctx)?;
         let who = requester(ctx)?;
-        let target = Target::new(input.target.kind, input.target.id, input.target.role)?;
-        let job = admission::admit_through(
-            state,
-            &who,
-            Request {
-                target,
-                prompt: input.prompt,
-                negative_prompt: input.negative_prompt,
-                shape: input.shape,
-                seed: input.seed,
-                drawing: Drawing {
-                    subject: input.subject,
-                    from_portrait: input.from_portrait,
-                    references: input
-                        .references
-                        .unwrap_or_default()
-                        .iter()
-                        .map(PictureReferenceInput::asked)
-                        .collect(),
-                },
-            },
-            input.share_id,
-        )
-        .await?;
-        Ok(job.into())
+        let (share_id, disagrees) = (input.share_id, input.notice());
+        let job = admission::admit_through(state, &who, input.into_request()?, share_id).await?;
+        let mut job = ImageGenerationJob::from(job);
+        if let Some(disagrees) = disagrees {
+            job.notice = Some(match job.notice.take() {
+                Some(notice) => format!("{disagrees} {notice}"),
+                None => disagrees.to_owned(),
+            });
+        }
+        Ok(job)
     }
 
     /// Stop a picture in the making. Its generator is told at its next beat

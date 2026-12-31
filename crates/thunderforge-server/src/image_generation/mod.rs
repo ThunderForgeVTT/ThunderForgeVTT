@@ -23,6 +23,7 @@ pub mod admission;
 pub mod candidate;
 pub mod candidate_link;
 pub mod graphql;
+pub mod graphql_input;
 pub mod jobs;
 pub mod metrics;
 pub mod prompt_guidance;

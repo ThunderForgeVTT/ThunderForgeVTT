@@ -225,7 +225,7 @@ function ReportItem({
         >
           <dt>Description</dt>
           <dd data-testid="admin-image-generation-record-prompt">
-            {record.prompt}
+            {record.prompt || "—"}
           </dd>
           <dt>Left out</dt>
           <dd>{record.negativePrompt || "—"}</dd>

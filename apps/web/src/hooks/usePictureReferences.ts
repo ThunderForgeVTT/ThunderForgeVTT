@@ -17,6 +17,7 @@ import {
   uploadPlaceView,
   type ActorReferenceSheet,
   type PlaceView,
+  type SheetDescription,
   type SuggestedReference,
 } from "@/api/pictureReferences";
 
@@ -56,10 +57,10 @@ export function useActorReferenceSheet(actorId: string, portrait: unknown) {
     sheet,
     error,
     refetch,
-    saveSubject: async (subject: string) =>
-      setSheet(await updateActorReferenceSheet(actorId, subject)),
-    upload: async (subject: string, file: Blob) => {
-      await uploadActorReferenceSheet(actorId, subject, file);
+    describe: async (described: SheetDescription) =>
+      setSheet(await updateActorReferenceSheet(actorId, described)),
+    upload: async (described: SheetDescription, file: Blob) => {
+      await uploadActorReferenceSheet(actorId, described, file);
       await refetch();
     },
     remove: async () => {

@@ -137,7 +137,7 @@ fn an_assistant_draws_a_sheet_and_paints_a_portrait_from_it() {
 
         let job = ask(
             json!({ "kind": "ACTOR_SHEET", "id": t.actor }),
-            json!({ "subject": "a tall woman" }),
+            json!({ "subject": "a tall woman", "depictedAs": "WOMAN" }),
         )
         .await;
         let before = tool(&t.state, &grant, "actorReferenceSheet", of_actor.clone())

@@ -12,6 +12,7 @@ use async_graphql::Result as GraphQLResult;
 use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
+use super::depicted::Depicted;
 use super::{MAX_NAME, MAX_SUBJECT, MAX_VIEWS, MAX_WORDS, PLACE_KIND, database, refusal, text};
 use crate::state::AppState;
 use crate::storage::rustfs::{self, RustFsConfig};
@@ -23,8 +24,13 @@ const SWEEP_BATCH: i64 = 100;
 /// What a picture is approved for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owner {
-    /// A character's sheet, with its short description.
-    Sheet { actor_id: Uuid, subject: String },
+    /// A character's sheet, with its short description and whether that is
+    /// a woman, a man or something else; none keeps the sheet's own answer.
+    Sheet {
+        actor_id: Uuid,
+        subject: String,
+        depicted: Option<Depicted>,
+    },
     /// One of a location's views.
     View { view_id: Uuid },
 }
@@ -109,6 +115,35 @@ async fn forget(cfg: &RustFsConfig, key: &str) {
     }
 }
 
+/// Writes what a sheet says its character is, making the sheet's row if there
+/// is none. Without an answer, the one it has stays.
+pub(super) async fn describe(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    subject: &str,
+    depicted: Option<&Depicted>,
+    by: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO actor_reference_sheets AS s
+             (actor_id, subject, depicted_as, depicted_words, created_by, updated_by)
+         VALUES ($1, $2, $4, $5, $3, $3)
+         ON CONFLICT (actor_id) DO UPDATE
+         SET subject = $2,
+             depicted_as = COALESCE($4, s.depicted_as),
+             depicted_words = CASE WHEN $4 IS NULL THEN s.depicted_words ELSE $5 END,
+             updated_by = $3, updated_at = now()",
+        actor_id,
+        subject,
+        by,
+        depicted.map(|d| d.depicted_as.as_str()),
+        depicted.and_then(|d| d.words.as_deref())
+    )
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
 /// The rows of one approval, in one transaction. The owner's row is held
 /// throughout, so two approvals take turns and get different numbers.
 async fn save(
@@ -120,7 +155,11 @@ async fn save(
 ) -> Result<Option<Version>, sqlx::Error> {
     let mut tx = conn.begin().await?;
     let (world_id, actor_id, view_id, subject) = match owner {
-        Owner::Sheet { actor_id, subject } => {
+        Owner::Sheet {
+            actor_id,
+            subject,
+            depicted,
+        } => {
             let subject = subject.trim();
             // FOR KEY SHARE: the character cannot go before its row is in.
             let world = sqlx::query_scalar!(
@@ -132,17 +171,7 @@ async fn save(
             let Some(world) = world else {
                 return Ok(None);
             };
-            sqlx::query!(
-                "INSERT INTO actor_reference_sheets (actor_id, subject, created_by, updated_by)
-                 VALUES ($1, $2, $3, $3)
-                 ON CONFLICT (actor_id) DO UPDATE
-                 SET subject = $2, updated_by = $3, updated_at = now()",
-                actor_id,
-                subject,
-                by
-            )
-            .execute(&mut *tx)
-            .await?;
+            describe(&mut tx, *actor_id, subject, depicted.as_ref(), by).await?;
             (world, Some(*actor_id), None, Some(subject))
         }
         Owner::View { view_id } => {

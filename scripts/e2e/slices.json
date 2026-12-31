@@ -773,13 +773,15 @@
         "apps/web/src/pages/user/connections/LocalAiSuitesSection.tsx",
         "apps/web/src/pages/admin/components/ImageGenerationPanel.tsx",
         "apps/web/src/api/pictureReferences.ts",
+        "config/depicted-words.json",
         "apps/web/src/hooks/usePictureReferences.ts",
         "apps/web/src/pages/admin/components/CaseMadePictures.tsx",
         "apps/web/src/pages/world/actor/ReferenceSheetPanel{,.test}.tsx",
         "apps/web/src/pages/world/lore/PlaceViewsEditor.tsx",
         "crates/thunderforge-server/src/picture_references/**",
         "specs/112-image-generation/**",
-        "specs/129-consistent-pictures/**"
+        "specs/129-consistent-pictures/**",
+        "specs/131-character-gender/**"
       ]
     },
     {

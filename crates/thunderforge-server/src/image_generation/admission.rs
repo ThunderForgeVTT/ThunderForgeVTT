@@ -74,6 +74,17 @@ pub fn check_prompt(prompt: &str, negative: &str, limits: &Limits) -> GraphQLRes
             format!("Describe the picture in 1 to {PROMPT_MAX_CHARS} characters"),
         ));
     }
+    check_optional_prompt(prompt, negative, limits)
+}
+
+/// [`check_prompt`] for words that may be left empty, as a sheet's may.
+fn check_optional_prompt(prompt: &str, negative: &str, limits: &Limits) -> GraphQLResult<()> {
+    if prompt.chars().count() > PROMPT_MAX_CHARS {
+        return Err(refusal(
+            "PROMPT_INVALID",
+            format!("Describe the picture in at most {PROMPT_MAX_CHARS} characters"),
+        ));
+    }
     if negative.chars().count() > NEGATIVE_PROMPT_MAX_CHARS {
         return Err(refusal(
             "PROMPT_INVALID",
@@ -187,7 +198,12 @@ async fn admit_inner(
     // 3. The prompt.
     let prompt = req.prompt.trim().to_owned();
     let negative = req.negative_prompt.unwrap_or_default().trim().to_owned();
-    check_prompt(&prompt, &negative, &limits)?;
+    if req.target.kind == TargetKind::ActorSheet {
+        // Its short description is enough to draw it from (spec 131).
+        check_optional_prompt(&prompt, &negative, &limits)?;
+    } else {
+        check_prompt(&prompt, &negative, &limits)?;
+    }
     if req.seed.is_some_and(|s| s < 0) {
         return Err(refusal("PROMPT_INVALID", "A seed is a whole number from 0"));
     }
@@ -208,6 +224,9 @@ async fn admit_inner(
     if let Some(subject) = &prepared.subject {
         // The generator reads it too, so the operator's terms hold for it.
         check_prompt(subject, "", &limits)?;
+    }
+    if let Some(words) = prepared.depicted.as_ref().and_then(|d| d.words.as_deref()) {
+        check_prompt(words, "", &limits)?;
     }
     // Spec 125: through a share, the share's checks and the sharer's
     // generator, in place of the requester's own.
@@ -420,9 +439,9 @@ async fn insert_within_limits(
            (id, world_id, target_kind, target_id, target_role, requested_by, requested_by_name,
             connection_id, assistant_client, prompt, negative_prompt, shape, width, height,
             seed_requested, state, deadline_at, negative_prompt_support, subject,
-            created_by, updated_by)
+            depicted_as, depicted_words, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'waiting',
-                 $16, $17, $18, $6, $6)",
+                 $16, $17, $18, $19, $20, $6, $6)",
         ins.id,
         ins.world_id,
         ins.target.kind.as_str(),
@@ -441,6 +460,8 @@ async fn insert_within_limits(
         ins.deadline,
         ins.support,
         ins.prepared.subject,
+        ins.prepared.depicted_as(),
+        ins.prepared.depicted_words(),
     )
     .execute(&mut *tx)
     .await

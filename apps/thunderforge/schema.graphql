@@ -187,6 +187,21 @@ type ActorReferenceSheet {
 	"""
 	subject: String
 	"""
+	Whether the character is a woman, a man or something else. Null when
+	nobody has said yet: ask the person, and set it with
+	`updateActorReferenceSheet`. Until then pictures may guess.
+	"""
+	depictedAs: DepictedAs
+	"""
+	The person's own words for something else.
+	"""
+	depictedWords: String
+	"""
+	Set when `subject` plainly says otherwise than `depictedAs`: pass it
+	on.
+	"""
+	notice: String
+	"""
 	Null when the character has no approved sheet.
 	"""
 	picture: ReferencePicture
@@ -983,10 +998,12 @@ type AppMutationRoot {
 	character looking the same in generated pictures, from an image
 	file. Whoever may set the character's art may. Two steps:
 	
-	1. Call this with the character's id and `subject`: what the
+	1. Call this with the character's id, `subject`: what the
 	character is, in 1 to 120 characters ("a tall woman in dented
-	silver plate"). It answers with a `url`, good for one upload
-	within 10 minutes.
+	silver plate"), and `depictedAs`: whether that is a woman, a man
+	or something else (`depictedWords`: the person's own words for
+	it, up to 60 characters). Ask the person; never guess. It answers
+	with a `url`, good for one upload within 10 minutes.
 	2. Upload the file's raw bytes to that URL with its content type,
 	for example `curl -X PUT --data-binary @sheet.webp -H
 	'Content-Type: image/webp' '<url>'`. The URL is the only
@@ -996,7 +1013,7 @@ type AppMutationRoot {
 	It replaces the sheet for later pictures; pictures already made do
 	not change. See it with `actorReferenceSheet`. Images up to 25 MB.
 	"""
-	requestActorSheetUpload(actorId: UUID!, subject: String!): ImageUploadTicket! @mcp(scope: "characters:write")
+	requestActorSheetUpload(actorId: UUID!, subject: String!, depictedAs: DepictedAs, depictedWords: String): ImageUploadTicket! @mcp(scope: "characters:write")
 	"""
 	Set the picture of one of a location's views from an image file.
 	Whoever may edit the location's entry may. Two steps:
@@ -1091,7 +1108,9 @@ type AppMutationRoot {
 	So that a character looks the same as before, pass the
 	`suggestedReferences` of `imageGenerationStatus` as `references`
 	unless the person says otherwise. A target of `ACTOR_SHEET` (`id` is
-	the character's) draws the reference sheet itself; one of
+	the character's) draws the reference sheet itself: it needs
+	`subject` and `depictedAs`, so ask the person whether the character
+	is a woman, a man or something else, and never guess. One of
 	`PLACE_VIEW` (`id` is the view's, from `placeViews`) draws a view of
 	a location, and `prompt` becomes the view's words once accepted.
 	Show either to the person (`imageCandidateLink`) and get their yes
@@ -1130,9 +1149,13 @@ type AppMutationRoot {
 	"""
 	Correct the short description of what a character is ("a tall woman
 	in dented silver plate"), 1-120 characters. The generator reads it in
-	place of the character's name. Pictures already made do not change.
+	place of the character's name. `depictedAs` says whether the
+	character is a woman, a man or something else (`depictedWords`: the
+	person's own words for it, up to 60 characters), so that pictures
+	stop guessing: ask the person, never guess it yourself. Left out, the
+	answer stays. Pictures already made do not change.
 	"""
-	updateActorReferenceSheet(actorId: UUID!, subject: String!): ActorReferenceSheet! @mcp(scope: "images:generate")
+	updateActorReferenceSheet(actorId: UUID!, subject: String!, depictedAs: DepictedAs, depictedWords: String): ActorReferenceSheet! @mcp(scope: "images:generate")
 	"""
 	Remove a character's reference sheet. Later pictures can no longer be
 	painted from it, and one still waiting to be painted from it ends;
@@ -2542,7 +2565,8 @@ type AppQueryRoot {
 	character looking the same in every later picture. For whoever may
 	set the character's art. When `picture` is null the character has
 	none: offer to draw one with `generateImage` (target `ACTOR_SHEET`,
-	starting from `suggestedWords`), or to upload one with
+	once the person has said whether the character is a woman, a man or
+	something else), or to upload one with
 	`requestActorSheetUpload`. See the picture with
 	`pictureReferenceLink`. Players are never told it exists: neither
 	should you.
@@ -4406,6 +4430,18 @@ The input/output is a string in RFC3339 format.
 """
 scalar DateTime
 
+"""
+What a character is, for the words of its pictures.
+"""
+enum DepictedAs {
+	WOMAN
+	MAN
+	"""
+	Neither. `depictedWords` may say what, in the person's own words.
+	"""
+	SOMETHING_ELSE
+}
+
 enum DieSidesKind {
 	NUMERIC
 	FATE
@@ -5019,9 +5055,11 @@ enum FieldCertainty {
 input GenerateImageInput {
 	target: ImageGenerationTargetInput!
 	"""
-	What to draw, 1-2000 characters.
+	What to draw, 1-2000 characters. For `ACTOR_SHEET` it is what the
+	character wears and how it stands, and may be left out: leave places
+	and scenes for later pictures, or they come back in every one.
 	"""
-	prompt: String!
+	prompt: String! = ""
 	"""
 	What to leave out, up to 1000 characters.
 	"""
@@ -5044,6 +5082,16 @@ input GenerateImageInput {
 	to 120 characters ("a tall woman in dented silver plate").
 	"""
 	subject: String
+	"""
+	`ACTOR_SHEET` only, and required there: whether the character is a
+	woman, a man or something else. Ask the person; never guess.
+	"""
+	depictedAs: DepictedAs
+	"""
+	With `SOMETHING_ELSE` only: the person's own words for it, up to 60
+	characters.
+	"""
+	depictedWords: String
 	"""
 	`ACTOR_SHEET` only: start from the character's current portrait.
 	"""
@@ -8611,6 +8659,11 @@ type ImageUploadTicket {
 	"""
 	url: String!
 	expiresAt: DateTime!
+	"""
+	`ACTOR_SHEET` only: set when the short description plainly says
+	otherwise than `depictedAs`. Pass it on.
+	"""
+	notice: String
 }
 
 input ImportLorePageInput {

@@ -49,6 +49,7 @@ interface Job {
 
 interface Sheet {
   subject: string | null;
+  depictedAs: string | null;
   picture: { versionId: string; version: number } | null;
 }
 
@@ -109,6 +110,7 @@ test("an assistant draws a sheet, looks at it and paints a portrait from it", as
   const drawn = await draw({
     target: { kind: "ACTOR_SHEET", id: actorId },
     subject: "a tall woman in dented silver plate",
+    depictedAs: "WOMAN",
     prompt: "grey cloak, a scar over one eye",
   });
   const before = await assistant.callJson<Sheet>("actorReferenceSheet", {
@@ -120,6 +122,7 @@ test("an assistant draws a sheet, looks at it and paints a portrait from it", as
     actorId,
   });
   expect(sheet.subject).toBe("a tall woman in dented silver plate");
+  expect(sheet.depictedAs).toBe("WOMAN");
   expect(sheet.picture?.version).toBe(1);
 
   // No session, no cookie: the link is the credential, once.

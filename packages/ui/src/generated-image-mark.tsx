@@ -109,7 +109,7 @@ export function GeneratedImageMark({
             className="[overflow-wrap:anywhere]"
             data-testid={`${testId}-prompt`}
           >
-            {generation.prompt}
+            {generation.prompt || "—"}
           </dd>
           {generation.negativePrompt ? (
             <>
