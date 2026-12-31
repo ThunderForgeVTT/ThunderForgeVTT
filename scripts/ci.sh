@@ -130,8 +130,18 @@ if [ "$native" = 1 ]; then
   exit 0
 fi
 
+# Every checkout shares the cached target/, and cargo can take another
+# checkout's build for this one's. Each step that uses it first corrects the
+# file times (scripts/ci-file-times.mjs says how), and keeps other runs out of
+# target/ until it is done. That can't be a step of its own: Dagger may reuse
+# its result from an earlier run, and another run could come in between.
 paws_steps=()
-for step in "${steps[@]}"; do paws_steps+=(--step "$step"); done
+for step in "${steps[@]}"; do
+  if [ "$step" != 'pnpm install --frozen-lockfile' ]; then
+    step="flock --close target/.ci-lock sh -c $(printf '%q' "node scripts/ci-file-times.mjs && $step")"
+  fi
+  paws_steps+=(--step "$step")
+done
 
 # `paws run` leaves `.git` out of the upload. Several checks read
 # `git ls-files`, so the first step indexes what was sent: the tree filtered
@@ -139,6 +149,8 @@ for step in "${steps[@]}"; do paws_steps+=(--step "$step"); done
 # `--toolchain rust` next to `--image` keeps the image and turns on paws's
 # sccache when SCCACHE_BUCKET and the SCCACHE_AWS_* keys are set (CI sets
 # them; locally it stays off). RUSTC_WRAPPER is set inside the container only.
+# The `-2` caches are for runs that correct the file times. Rename them if that
+# ever changes: a run without it must not share a target/ with one that has it.
 exec paws run \
   --toolchain rust \
   --image "rust:${RUST_VERSION}-bookworm" \
@@ -150,10 +162,10 @@ exec paws run \
   --env CARGO_BUILD_JOBS \
   --env LAYOUT_WORKERS \
   --env CARGO_TERM_COLOR=always \
-  --cache tf-ci-target=target \
+  --cache tf-ci-target-2=target \
   --cache tf-ci-cargo-registry=/usr/local/cargo/registry \
   --cache tf-ci-pnpm-store=/root/.local/share/pnpm/store \
   --cache tf-ci-wasm-pack=/root/.cache \
-  --cache "tf-ci-dist-${WASM_PACK_VERSION}=/cache/dist" \
+  --cache "tf-ci-dist-2-${WASM_PACK_VERSION}=/cache/dist" \
   --step 'git init -q && git add -A' \
   "${paws_steps[@]}"
