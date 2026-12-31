@@ -4,9 +4,12 @@
 
 use axum::Router;
 use axum::http::header;
+use axum::response::IntoResponse as _;
 use axum::routing::get;
 use serde_json::{Value, json};
 use thunderforge_telemetry_policy::{PROJECT_TELEMETRY_ENDPOINT, Tier};
+
+use crate::restrictions::Restrictions;
 
 /// What browsers are told. Read from the environment by
 /// [`crate::browser_telemetry::read`].
@@ -79,7 +82,8 @@ impl BrowserTelemetry {
 /// The body is built once, at start (ADR-114), and chosen per request: while
 /// `is_open` says no, it is off, so the browser's next page loads no telemetry
 /// code. The game server passes its admin switch (spec 115, ADR-124); a server
-/// without one passes `|| true`.
+/// without one passes `|| true`. The demo's copy carries the demo's
+/// [`Restrictions`], as every address under `/demo` does.
 pub fn router<S>(
     telemetry: &BrowserTelemetry,
     is_open: impl Fn() -> bool + Clone + Send + Sync + 'static,
@@ -99,11 +103,20 @@ where
                 ],
                 body,
             )
+                .into_response()
+        }
+    };
+    let restrictions = Restrictions::demo(telemetry);
+    let serve_demo = {
+        let serve = serve.clone();
+        move || {
+            let answer = serve();
+            async move { restrictions.on(answer.await) }
         }
     };
     Router::new()
-        .route("/telemetry.json", get(serve.clone()))
-        .route("/demo/telemetry.json", get(serve))
+        .route("/telemetry.json", get(serve))
+        .route("/demo/telemetry.json", get(serve_demo))
 }
 
 /// `scheme://authority` of an http(s) URL, or nothing.

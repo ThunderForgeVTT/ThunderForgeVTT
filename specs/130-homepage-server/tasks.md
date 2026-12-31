@@ -90,7 +90,7 @@ Only what the move forces changes in them: imports, and the instance id's type.
 
 **Independent test**: a changed rule makes tests of both servers fail.
 
-- [ ] T032 [US4] Add the same request table for demo answers to `apps/landing-server/tests/demo_parity.rs` and `crates/thunderforge-server/src/static_files/tests.rs`, from one fixture in `crates/thunderforge-site/fixtures/demo-answers.json`: caching, type, headers and restrictions match on both.
+- [X] T032 [US4] Add the same request table for demo answers to `apps/landing-server/tests/demo_parity.rs` and `crates/thunderforge-server/src/static_files/tests.rs`, from one fixture in `crates/thunderforge-site/fixtures/demo-answers.json`: caching, type, headers and restrictions match on both.
 - [ ] T033 [US4] Search the repository for second definitions of the tier rule, config shape and demo rules; only `apps/landing/nginx.conf.template` may remain. Change each rule once, confirm tests of both servers fail, revert, and note the result in `specs/130-homepage-server/evidence/one-definition.md` (SC-009).
 
 ## Phase 7: User Story 5 - The switch can be undone (P3)
