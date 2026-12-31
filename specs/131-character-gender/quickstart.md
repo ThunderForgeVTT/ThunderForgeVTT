@@ -24,3 +24,19 @@
    describing the character once.
 
 Results are recorded here.
+
+- 2026-12-30, pictures painted through the app on the merged wording (random
+  seeds, each painted once), judged by the owner on a page without answers:
+  - **SC-001: 23 of 30. Not met (28 needed); accepted by the owner.** Both
+    women 10 of 10, the man 3 of 10. All seven misses were "can't tell" on
+    "a slender innkeeper with a long blond braid and a green apron"; no
+    picture was judged the opposite of its answer. The generator was told
+    "man" every time, but his sheet already looked androgynous and the later
+    pictures copied it. The guide now says to redraw such a sheet before
+    approving it. Stronger wording ("a masculine face") was not tried: it
+    would push every character towards a stereotype.
+  - SC-002: 10 of 10. Met.
+  - SC-004: 30 of 30. Met (characters only; places are not touched).
+  - Also seen: the innkeeper was painted twice in 2 of his 10 pictures, as
+    in spec 129's own test. Not covered by this spec.
+  - SC-003: still open.

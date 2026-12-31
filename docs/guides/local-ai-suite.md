@@ -201,7 +201,9 @@ instance's operator switches this on separately (Admin → Image generation →
    Leave places and scenes for later pictures, because whatever is on the
    sheet comes back in them.
 3. Look at the result, and approve it with **Approve as reference**. Nothing
-   is painted from it before that.
+   is painted from it before that. If it doesn't clearly look like the
+   answer you gave, draw it again before you approve it: later pictures copy
+   the sheet, so they will be just as unclear.
 
 Your answer is said in the sheet and in every later picture of that
 character, so you don't have to repeat it. You can change it later without
