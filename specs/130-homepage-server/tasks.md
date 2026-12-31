@@ -77,12 +77,12 @@ Only what the move forces changes in them: imports, and the instance id's type.
 
 **Independent test**: `make observability-check`, then the rehearsal in T031.
 
-- [ ] T026 [P] [US3] Write failing tests in `apps/landing-server/tests/log_and_metrics.rs` for `contracts/log-and-metrics.md`: the exact field set, a request full of identifying headers that leaves none in the log, a cut-off download, `/healthz` unlogged, `/metrics` absent from the public port, and fixed labels.
-- [ ] T027 [US3] Implement `apps/landing-server/src/access_log.rs`: a record built only from allowed values, written when the body ends.
-- [ ] T028 [US3] Implement `apps/landing-server/src/metrics.rs`: the metrics in the contract, a private listener, and a listener wrapper that counts connections and lowers the count however one ends.
-- [ ] T029 [P] [US3] Make `deploy/k8s/observability/prometheus-rules.yaml`, `loki-rules/thunderforge-landing.yaml`, `dashboards/landing.json` and `landing/podmonitor.yaml` read both images, from the contract's table. The down alert also fires when neither reports.
-- [ ] T030 [US3] Extend `scripts/check-observability.mjs` to know both images' metric names and both log formats (nginx's from the template, ours from the contract's field list, which a test in T026 ties to the code). `make observability-check` passes, and fails when either name is broken.
-- [ ] T031 [US3] Rehearse both alerts for both images against a local Prometheus and Loki with the rule files loaded, and check that every panel query returns data. Record it in `specs/130-homepage-server/evidence/alerts.md` (SC-005). Remove the containers afterwards.
+- [X] T026 [P] [US3] Write failing tests in `apps/landing-server/tests/log_and_metrics.rs` for `contracts/log-and-metrics.md`: the exact field set, a request full of identifying headers that leaves none in the log, a cut-off download, `/healthz` unlogged, `/metrics` absent from the public port, and fixed labels.
+- [X] T027 [US3] Implement `apps/landing-server/src/access_log.rs`: a record built only from allowed values, written when the body ends.
+- [X] T028 [US3] Implement `apps/landing-server/src/metrics.rs`: the metrics in the contract, a private listener, and a listener wrapper that counts connections and lowers the count however one ends.
+- [X] T029 [P] [US3] Make `deploy/k8s/observability/prometheus-rules.yaml`, `loki-rules/thunderforge-landing.yaml`, `dashboards/landing.json` and `landing/podmonitor.yaml` read both images, from the contract's table. The down alert also fires when neither reports.
+- [X] T030 [US3] Extend `scripts/check-observability.mjs` to know both images' metric names and both log formats (nginx's from the template, ours from the contract's field list, which a test in T026 ties to the code). `make observability-check` passes, and fails when either name is broken.
+- [X] T031 [US3] Rehearse both alerts for both images against a local Prometheus and Loki with the rule files loaded, and check that every panel query returns data. Record it in `specs/130-homepage-server/evidence/alerts.md` (SC-005). Remove the containers afterwards.
 
 ## Phase 6: User Story 4 - A rule is changed once (P2)
 
