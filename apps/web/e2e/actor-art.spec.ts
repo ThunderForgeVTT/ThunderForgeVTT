@@ -1,5 +1,6 @@
-import { expect, test, type Page } from "./fixtures/test";
+import { expect, test, type FileChooser, type Page } from "./fixtures/test";
 import { expectNoAxeViolations } from "./fixtures/axe";
+import { chooseActorAction } from "./fixtures/content";
 import { openDockTab, registerAndCreateWorld } from "./fixtures/helpers";
 import { closeTable, must, openTable, sitDown } from "../playtest/table";
 import {
@@ -96,7 +97,7 @@ test.describe("Setting an actor's art", () => {
     await expectNoAxeViolations(page, '[data-testid="actor-imagery-panel"]');
   });
 
-  test("an NPC's portrait is set from its compendium row, a refusal stays on that row, and the row does not move", async ({
+  test("an NPC's portrait is set from its card's menu, a refusal leaves it alone, and the card does not move", async ({
     page,
   }) => {
     const worldId = await registerAndCreateWorld(
@@ -106,47 +107,66 @@ test.describe("Setting an actor's art", () => {
     const boblin = await createActor(page, worldId, "Boblin", true);
     const other = await createActor(page, worldId, "Grimsby", true);
 
-    await page.goto(`/world/${worldId}/compendium?tab=npcs`);
-    const row = page.getByTestId(`npc-catalog-row-${boblin}`);
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    const before = await row.boundingBox();
+    await page.goto(`/world/${worldId}/actors`);
+    const card = page.getByTestId(`actor-${boblin}`);
+    const portrait = card.locator("img");
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    const before = await card.boundingBox();
 
-    await page.getByLabel("Set portrait for Boblin").setInputFiles(heroSvg());
-    await expectDrawn(page, `npc-catalog-portrait-${boblin}`);
+    /** Choose the menu's portrait action and answer the file window. */
+    const setPortrait = async (
+      actorId: string,
+      file: Parameters<FileChooser["setFiles"]>[0],
+    ) => {
+      const chooser = page.waitForEvent("filechooser");
+      await chooseActorAction(page, actorId, "portrait");
+      await (await chooser).setFiles(file);
+    };
 
+    await setPortrait(boblin, heroSvg());
+    await expect(portrait).toBeVisible({ timeout: 15_000 });
+    await expect
+      .poll(() =>
+        portrait.evaluate((img: HTMLImageElement) => img.naturalWidth),
+      )
+      .toBeGreaterThan(0);
+
+    // Only the portrait was set, so the card still says what is missing.
+    await expect(page.getByTestId(`actor-lacks-art-${boblin}`)).toHaveText(
+      "No token",
+    );
     // The list must not jump when an image lands.
-    const after = await row.boundingBox();
-    expect(after?.height).toBe(before?.height);
+    const after = await card.boundingBox();
+    expect(after?.width).toBe(before?.width);
 
-    // Setting it did not open the row's preview as a side effect.
-    await expect(row).toHaveAttribute("aria-selected", "false");
+    const src = await portrait.getAttribute("src");
 
-    const src = await page
-      .getByTestId(`npc-catalog-portrait-${boblin}`)
-      .getAttribute("src");
-
-    // A file the server cannot decode is refused, on this row only, and the
-    // portrait already there is left alone.
-    await page.getByLabel("Replace portrait for Boblin").setInputFiles({
+    // A file the server cannot decode is refused and said so, and the portrait
+    // already there is left alone.
+    await setPortrait(boblin, {
       name: "not-an-image.png",
       mimeType: "image/png",
       buffer: Buffer.from("this is not a png"),
     });
     await expect(
-      page.getByTestId(`npc-catalog-portrait-error-${boblin}`),
+      page.locator('[data-sonner-toast][data-type="error"]'),
     ).toBeVisible({ timeout: 15_000 });
-    await expect(
-      page.getByTestId(`npc-catalog-portrait-${boblin}`),
-    ).toHaveAttribute("src", src!);
-    await expect(
-      page.getByTestId(`npc-catalog-portrait-error-${other}`),
-    ).toHaveCount(0);
+    await expect(portrait).toHaveAttribute("src", src!);
+    await expect(page.getByTestId(`actor-${other}`).locator("img")).toHaveCount(
+      0,
+    );
 
-    // Keyboard: the avatar's control takes focus by Tab like any input.
-    await page.getByLabel("Set portrait for Grimsby").focus();
-    await expect(page.getByLabel("Set portrait for Grimsby")).toBeFocused();
+    // Keyboard: the menu opens and gives focus back.
+    // The menu used for the refused file must be gone, not still fading out.
+    await expect(page.getByTestId("actor-action-portrait")).toHaveCount(0);
+    const menu = page.getByTestId(`actor-menu-${other}`);
+    await menu.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("actor-action-portrait")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeFocused();
 
-    await expectNoAxeViolations(page, '[data-testid="npc-catalog-table"]');
+    await expectNoAxeViolations(page, '[data-testid="actors-gallery"]');
   });
 });
 

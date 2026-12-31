@@ -1,6 +1,6 @@
 import type { Browser } from "@playwright/test";
 import { openAdminPage, readSetting, writeSetting } from "./fixtures/admin";
-import { createNpcViaCompendium } from "./fixtures/content";
+import { createNpcViaCompendium, turnIntoCharacter } from "./fixtures/content";
 import { sql } from "./fixtures/library-deltas";
 import { expect, test, type Page } from "./fixtures/test";
 import {
@@ -51,15 +51,12 @@ async function openCharacter(
   label: string,
 ): Promise<string> {
   const actorId = await createNpcViaCompendium(gm, worldId, label);
-  await gm.goto(`/world/${worldId}/actor/${actorId}/edit`);
-  await gm.getByLabel(/this is a player character/i).check();
-  await gm.getByRole("button", { name: "Save" }).click();
-  await expect(gm.getByText(/^saved\.?$/i)).toBeVisible({ timeout: 10_000 });
+  await turnIntoCharacter(gm, worldId, actorId);
   await gm.goto(`/world/${worldId}/actor/${actorId}/view`);
   const available = gm
     .getByTestId("actor-claim-block")
     .locator('input[type="checkbox"]');
-  await available.click();
+  // Turning an NPC into a character offers it right away.
   await expect(available).toBeChecked({ timeout: 10_000 });
   return actorId;
 }

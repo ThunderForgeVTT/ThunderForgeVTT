@@ -80,13 +80,13 @@ test.describe("Spec 011 regression: staging no longer embeds the NPC catalog", (
   }) => {
     await registerAndCreateWorld(page, `E2E Staging No NPC ${uniqueSuffix()}`);
 
-    await expect(page.getByTestId("world-nav-npcs")).toBeVisible({
+    await expect(page.getByTestId("world-nav-actors")).toBeVisible({
       timeout: 10_000,
     });
     // The authoring entry point, not the old inline form: that form no
     // longer exists anywhere, so asserting its absence would pass vacuously
     // and stop testing that staging has no NPC authoring (spec 031 FR-035).
-    await expect(page.getByTestId("new-npc-link")).toHaveCount(0);
+    await expect(page.getByTestId("new-actor")).toHaveCount(0);
   });
 });
 

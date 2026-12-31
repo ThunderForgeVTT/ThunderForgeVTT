@@ -7,7 +7,7 @@ Design: "Party first", chosen by the owner on 2026-12-31.
 - Heading **Actors**. To Game Masters: "Everyone in this world: the players'
   characters and the people and creatures they meet." To players: "Your
   party, and the people you've met."
-- Actions for Game Masters: Bestiary (where the system has one), Quick NPC,
+- Actions for Game Masters: Bestiary (its drawings suit any game system), Quick NPC,
   New actor (character or NPC).
 - **Quick choices** with counts: Everyone, Unassigned characters (Game
   Masters), Player characters, NPCs.

@@ -319,8 +319,10 @@ test.describe("US2: correlate lore entries with each other and with actors", () 
 
     // Backlink appears on the actor's detail page too.
     await page.goto(`/world/${worldId}/compendium`);
-    await page.getByTestId("npc-catalog-table").getByText(npcName).click();
-    await page.getByTestId("actor-preview-panel-view").click();
+    await page
+      .getByTestId("actors-gallery")
+      .getByRole("link", { name: npcName })
+      .click();
     await expect(page.getByTestId("actor-lore-linked-from")).toContainText(
       entryATitle,
       {

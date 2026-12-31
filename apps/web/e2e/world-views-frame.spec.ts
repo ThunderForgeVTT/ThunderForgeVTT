@@ -98,7 +98,7 @@ for (const viewport of [
 
       await spaGo(page, `${base}/actor/${npcId}/view`);
       await expect(page.getByTestId("actor-view")).toBeVisible();
-      await expect.poll(() => marked(page)).toBe("world-nav-npcs");
+      await expect.poll(() => marked(page)).toBe("world-nav-actors");
 
       await spaGo(page, `${base}/item/${itemId}/view`);
       await expect.poll(() => marked(page)).toBe("world-nav-items");

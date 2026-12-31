@@ -11,15 +11,15 @@ Two parts, each with its own gate, pull request and merge.
 ## Phase 1: Setup
 
 - [X] T001 Commit the spec, plan and ADR in `specs/132-actors-gallery/` and `docs/adrs/20261231-132-actor_conversion.md`
-- [ ] T002 Add the `actors-gallery` slice to `scripts/e2e/slices.json` and its scripts to `package.json`
+- [X] T002 Add the `actors-gallery` slice to `scripts/e2e/slices.json` and its scripts to `package.json`
 
 ## Phase 2: Foundational (part 1)
 
 - [X] T003 [P] Manifest block `actor_summary` with tests in `crates/thunderforge-pack-system-spec/src/actor_summary.rs`, `actor_summary_tests.rs`, `lib.rs`
 - [X] T004 Declare it in `packs/systems/{dnd5e,cypher_system,genie,basic-game-system}/system.json`; declare Cypher's type, descriptor, focus and tier in its `data_types`
 - [X] T005 Read level, class, race and type from a sheet, with tests, in `crates/thunderforge-pack-system-spec/src/actor_summary.rs`
-- [ ] T006 `actorsGallery` with a fixed number of queries, visibility tests (hidden NPC, moderated actor, player's view) and a query-count or pool-of-one test, in `S/graphql/queries/actors_gallery.rs`
-- [ ] T007 Assistant exposure, id mapping, play-pause class, budget and SDL: `S/mcp/reach.rs`, `S/graphql/play_pause_surface_gated.rs`, `apps/thunderforge/schema.graphql`, `.sqlx/`
+- [X] T006 `actorsGallery` with a fixed number of queries, visibility tests (hidden NPC, moderated actor, player's view) and a query-count or pool-of-one test, in `S/graphql/queries/actors_gallery.rs`
+- [X] T007 Assistant exposure, id mapping, play-pause class, budget and SDL: `S/mcp/reach.rs`, `S/graphql/play_pause_surface_gated.rs`, `apps/thunderforge/schema.graphql`, `.sqlx/`
 - [X] T008 [P] The reusable `Gallery` (sections, groups, grid, table, portraits, selection, empty state) with fixtures and tests in `packages/ui/src/gallery/`
 
 ## Phase 3: User Story 2, convert (P1), server first
@@ -27,45 +27,49 @@ Two parts, each with its own gate, pull request and merge.
 **Goal**: conversion that can't cross a pick. **Independent test**: convert
 there and back; nothing else changed; 100 races leave no held NPC.
 
-- [ ] T009 [US2] Failing tests for every row of the contract's `convertActor` table, unchanged content, legacy claim, `updateActor`'s route, pool of one and 100 races against claim and assignment, in `S/graphql/mutations_actor_conversion_tests.rs`
-- [ ] T010 [US2] Lock the actor row in claim, assign and offer, and set `updated_at` there and on unclaim, in `S/graphql/mutations_actor_claims.rs`, `mutations_actor_claims_relation.rs`
-- [ ] T011 [US2] `convertActor` in `S/graphql/mutations_actor_conversion.rs`; `updateActor` uses it and sets `updated_at`, in `S/graphql/mutations_actors.rs`
-- [ ] T012 [US2] Expose `convertActor` to assistants, gate it while paused, refresh `.sqlx/` and the SDL
+- [X] T009 [US2] Failing tests for every row of the contract's `convertActor` table, unchanged content, legacy claim, `updateActor`'s route, pool of one and 100 races against claim and assignment, in `S/graphql/mutations_actor_conversion_tests.rs`
+- [X] T010 [US2] Lock the actor row in claim, assign and offer, and set `updated_at` there and on unclaim, in `S/graphql/mutations_actor_claims.rs`, `mutations_actor_claims_relation.rs`
+- [X] T011 [US2] `convertActor` in `S/graphql/mutations_actor_conversion.rs`; `updateActor` uses it and sets `updated_at`, in `S/graphql/mutations_actors.rs`
+- [X] T012 [US2] Expose `convertActor` to assistants, gate it while paused, refresh `.sqlx/` and the SDL
 
 ## Phase 4: User Story 1, find the unassigned character (P1)
 
 **Goal**: Actors replaces NPCs. **Independent test**: open Actors, one tap,
 open an unassigned character.
 
-- [ ] T013 [P] [US1] API client `W/api/actorsGallery.ts` with tests
-- [ ] T014 [P] [US1] Rename the area and redirect old addresses, with tests: `W/layouts/world-frame/worldAreas.ts`, `W/pages/world/destinations/oldCompendiumAddress.ts`, `W/routes/{AppRoutes,pageLoaders}.ts*`, `W/telemetry/routes.ts`, `W/pages/world/destinations/CompendiumPreviews.tsx`, settings and overview labels
-- [ ] T015 [US1] The page with sections, cards, table, quick choices, live refresh and states in `W/pages/world/actors/`
-- [ ] T016 [US1] Card menu and dialogs: convert, give to a player, offer, show or hide, preview, portrait, build look; bestiary, quick NPC and new actor in the header, in `W/pages/world/actors/`
-- [ ] T017 [US1] Link the party's characters in `W/pages/world/overview/PartyStrip.tsx`
-- [ ] T018 [US1] The actor's edit form uses the conversion dialog instead of its checkbox, in `W/pages/world/actor/ActorDetailPage.tsx`
-- [ ] T019 [US1] Remove what the gallery replaces: `W/pages/world/compendium/NpcCompendiumTab.tsx`, `W/pages/world/destinations/NpcsPage.tsx`, dead `NpcCatalog` and `NpcRoster`
+- [X] T013 [P] [US1] API client `W/api/actorsGallery.ts` with tests
+- [X] T014 [P] [US1] Rename the area and redirect old addresses, with tests: `W/layouts/world-frame/worldAreas.ts`, `W/pages/world/destinations/oldCompendiumAddress.ts`, `W/routes/{AppRoutes,pageLoaders}.ts*`, `W/telemetry/routes.ts`, `W/pages/world/destinations/CompendiumPreviews.tsx`, settings and overview labels
+- [X] T015 [US1] The page with sections, cards, table, quick choices, live refresh and states in `W/pages/world/actors/`
+- [X] T016 [US1] Card menu and dialogs: convert, give to a player, offer, show or hide, preview, portrait, build look; bestiary, quick NPC and new actor in the header, in `W/pages/world/actors/`
+- [X] T017 [US1] Link the party's characters in `W/pages/world/overview/PartyStrip.tsx`
+- [X] T018 [US1] The actor's edit form uses the conversion dialog instead of its checkbox, in `W/pages/world/actor/ActorDetailPage.tsx`
+- [X] T019 [US1] Remove what the gallery replaces: `W/pages/world/compendium/NpcCompendiumTab.tsx`, `W/pages/world/destinations/NpcsPage.tsx`, dead `NpcCatalog` and `NpcRoster`
 
 ## Phase 5: User Story 4, a player looks (P1)
 
 **Independent test**: as a player no hidden NPC shows by any route.
 
-- [ ] T020 [US4] Leak tests over gallery, count, address, events and assistant answers in `S/graphql/queries/actors_gallery_tests.rs`, `S/mcp/player_leak_tests.rs`
-- [ ] T021 [US4] The player's page: copy, no Game Master actions, in `W/pages/world/actors/`
+- [X] T020 [US4] Leak tests over gallery, count, address, events and assistant answers in `S/graphql/queries/actors_gallery_tests.rs`, `S/mcp/player_leak_tests.rs`
+- [X] T021 [US4] The player's page: copy, no Game Master actions, in `W/pages/world/actors/`
 
 ## Phase 6: User Story 3, narrow it down (P2)
 
 **Independent test**: combine, reload, same result.
 
-- [ ] T022 [P] [US3] Filter, sort, search, counts and address model with tests, including 200 actors in under 200 ms, in `W/pages/world/actors/actorsFilter.ts`
-- [ ] T023 [US3] Filter buttons, phone sheet, chips and the remembered view and portraits in `W/pages/world/actors/`
+- [X] T022 [P] [US3] Filter, sort, search, counts and address model with tests, including 200 actors in under 200 ms, in `W/pages/world/actors/actorsFilter.ts`
+- [X] T023 [US3] Filter buttons, phone sheet, chips and the remembered view and portraits in `W/pages/world/actors/`
 
 ## Phase 7: Part 1 gate
 
-- [ ] T024 [P] Demo backend for the new query and mutations in `apps/demo/src/backend/`, with `apps/demo/e2e/`
-- [ ] T025 [P] Guides: `docs/guides/{world-pages,characters-for-your-players,ai-assistants,objectives}.md`
-- [ ] T045 Telemetry: route name for Actors, and a test that no name, search text or filter value leaves, in `W/telemetry/` and `S/graphql/`
-- [ ] T026 E2E: `apps/web/e2e/actors-gallery.spec.ts`, with accessibility at desktop and phone; update the specs that used the NPCs page
-- [ ] T027 Run the slice, its neighbours and the demo's spec; record results here
+- [X] T024 [P] Demo backend for the new query and mutations in `apps/demo/src/backend/`, with `apps/demo/e2e/`
+- [X] T025 [P] Guides: `docs/guides/{world-pages,characters-for-your-players,ai-assistants,objectives}.md`
+- [X] T045 Telemetry: route name for Actors, and a test that no name, search text or filter value leaves, in `W/telemetry/` and `S/graphql/`
+- [X] T026 E2E: `apps/web/e2e/actors-gallery.spec.ts`, with accessibility at desktop and phone; update the specs that used the NPCs page
+- [X] T027 Run the slice, its neighbours and the demo's spec; record results here
+  - 2026-12-31: the slice, its neighbours and every other spec the change
+    touched (24 specs, 2 shards): 96 passed, 5 failed. All five were specs
+    still describing the old page or tool list; corrected and rerun: 14 passed,
+    then `actor-art` alone 3 passed. Demo: 69 passed.
 - [ ] T028 Finished screens, desktop and phone, to the owner's vote
 - [ ] T029 Up to date with main, `make ci` on the final commit, push, pull request, merge, each approved by the owner
 

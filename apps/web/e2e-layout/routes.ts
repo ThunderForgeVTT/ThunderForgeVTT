@@ -225,7 +225,7 @@ export const ROUTES: RouteEntry[] = [
   world("/world/:id/lore/:slug/edit", `${W}/lore/${LORE}/edit`),
   world("/world/:id/lore/:slug/history", `${W}/lore/${LORE}/history`),
   // Spec 105 US6: the compendium's kinds, each with its own page.
-  ...["npcs", "items", "abilities", "books"].map((kind) => ({
+  ...["actors", "items", "abilities", "books"].map((kind) => ({
     ...world(`/world/:id/${kind}`, `${W}/${kind}`, true),
     roles: ["gm", "player"] as CoveredRoute["roles"],
   })),

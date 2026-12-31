@@ -51,7 +51,7 @@ async function fromBestiary(
   name: string,
 ): Promise<string> {
   const page = table.gm;
-  await page.goto(`/world/${table.worldId}/compendium?tab=npcs`);
+  await page.goto(`/world/${table.worldId}/actors`);
   await page.getByTestId("bestiary").click();
   const dialog = page.getByTestId("bestiary-dialog");
   await expect(dialog).toBeVisible({ timeout: 15_000 });

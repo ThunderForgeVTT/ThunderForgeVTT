@@ -41,7 +41,11 @@ test("a section or redirect's parent page is covered", () => {
 test("every entry names a path the app still routes", () => {
   const routed = new Set(parsed.map((r) => r.path));
   const stale = ROUTES.filter((r) => !routed.has(r.path)).map((r) => r.path);
-  assert.deepEqual(stale, [], "remove these from apps/web/e2e-layout/routes.ts");
+  assert.deepEqual(
+    stale,
+    [],
+    "remove these from apps/web/e2e-layout/routes.ts",
+  );
 });
 
 test("an exclusion gives its reason", () => {

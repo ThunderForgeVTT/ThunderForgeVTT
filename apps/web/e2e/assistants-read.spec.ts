@@ -30,6 +30,7 @@ const READ_TOOLS = [
   "actorSheet",
   "actorStagedLinks",
   "actorSystemData",
+  "actorsGallery",
   "assistantWorlds",
   "compendium",
   "compendiumEntries",
@@ -56,6 +57,7 @@ const READ_TOOLS = [
   "myLoreNote",
   "objective",
   "objectiveTags",
+  "reportGeneratedPicture",
   "scene",
   "sceneImages",
   "scenes",
@@ -80,6 +82,7 @@ const READ_TOOLS = [
   "worldLorePins",
   "worldLoreRelationshipTypes",
   "worldObjectives",
+  "worldRulesCoverage",
   "worldSessionRecaps",
   "worldSystemConditions",
 ];
@@ -165,14 +168,14 @@ for (const system of ["dnd5e", "roll_for_shoes"] as const) {
         }
       });
 
-      await test.step("its characters are the NPC page's", async () => {
+      await test.step("its characters are the Actors page's", async () => {
         const worldActors = await assistant.callJson<{ id: string }[]>(
           "worldActors",
           { worldId },
         );
         expect(worldActors.map((a) => a.id)).toContain(npc);
-        await page.goto(`/world/${worldId}/npcs`);
-        await expect(page.getByTestId(`npc-catalog-row-${npc}`)).toBeVisible({
+        await page.goto(`/world/${worldId}/actors`);
+        await expect(page.getByTestId(`actor-${npc}`)).toBeVisible({
           timeout: 15_000,
         });
       });
