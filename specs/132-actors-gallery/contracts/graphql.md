@@ -91,6 +91,8 @@ extend type Query {
   "Actors the viewer may see whose home town or faction is this entry."
   actorsOfLoreEntry(loreEntryId: UUID!): [LoreEntryActor!]!
 }
+
+type LoreEntryActor { actorId: UUID!, label: String!, isNpc: Boolean!, kind: AffiliationKind! }
 ```
 
 All or nothing. Who may: those who run the world, for any actor; a player,

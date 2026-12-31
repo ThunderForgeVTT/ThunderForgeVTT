@@ -140,6 +140,18 @@ type ActiveEncounterSummary {
 	combatants: Int!
 }
 
+"""
+A home town or faction: a lore entry the viewer may read, or a text.
+"""
+type ActorAffiliation {
+	"""
+	The entry's title as it is now, or the text somebody typed.
+	"""
+	text: String!
+	loreEntryId: UUID
+	loreSlug: String
+}
+
 type ActorImportRecord {
 	id: UUID!
 	"""
@@ -381,6 +393,14 @@ enum Advantage {
 	NORMAL
 	ADVANTAGE
 	DISADVANTAGE
+}
+
+"""
+The two ways an actor belongs somewhere.
+"""
+enum AffiliationKind {
+	HOME
+	FACTION
 }
 
 """
@@ -1951,6 +1971,14 @@ type AppMutationRoot {
 	"""
 	convertActor(actorId: UUID!, isNpc: Boolean!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
 	"""
+	Set or clear the home town or faction of one or several actors: all
+	of them, or none if one is refused. Name a lore entry of the right
+	kind (a location, a faction) or give a text. The Game Master may do
+	it for any actor, a player for the character they play. No lore
+	entry is changed.
+	"""
+	setActorsAffiliation(input: SetActorsAffiliationInput!): [UUID!]! @mcp(scope: "characters:write", writes: "actor")
+	"""
 	Grant (`granted: true`) or revoke a single authoring tool for a single
 	member of a world. Owner/GM only. For `select` and `shapes`, which a
 	player holds by default, `granted: false` takes the tool away and
@@ -2764,6 +2792,10 @@ type AppQueryRoot {
 	type where the world's game system has them.
 	"""
 	actorsGallery(worldId: UUID!): ActorsGallery! @mcp(scope: "world:read")
+	"""
+	The actors you may see whose home town or faction is this lore entry.
+	"""
+	actorsOfLoreEntry(loreEntryId: UUID!): [LoreEntryActor!]! @mcp(scope: "world:read")
 	"""
 	FR-014: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer, which the client renders itself by combining this with the full `worldMembers` roster (contracts/actor-permissions.md).
 	"""
@@ -5123,6 +5155,14 @@ type GalleryActor {
 	classes: [String!]!
 	race: String
 	creatureType: String
+	"""
+	Null when none is set, and when it is a lore entry you may not read.
+	"""
+	homeTown: ActorAffiliation
+	"""
+	Null when none is set, and when it is a lore entry you may not read.
+	"""
+	faction: ActorAffiliation
 }
 
 """
@@ -8348,6 +8388,16 @@ type GraphQLWorldActor {
 	"""
 	aiAssisted: AiAssistedTag
 	"""
+	Spec 132: its home town. Null when none is set, and when it is a lore
+	entry the reader may not read.
+	"""
+	homeTown: ActorAffiliation
+	"""
+	Spec 132: its faction. Null when none is set, and when it is a lore
+	entry the reader may not read.
+	"""
+	faction: ActorAffiliation
+	"""
 	Spec 044 B6: whether the caller may change this actor's portrait and
 	token — the same answer `uploadActorImage` would give them. A client
 	shows "Build look" on this and on nothing else.
@@ -9169,6 +9219,19 @@ type LoreEditResult {
 	The `[[links]]` the change adds.
 	"""
 	addedLinks: [LoreEditLink!]!
+}
+
+"""
+An actor whose home town or faction is a lore entry.
+"""
+type LoreEntryActor {
+	actorId: UUID!
+	label: String!
+	isNpc: Boolean!
+	"""
+	How it belongs: it lives here, or it is a member.
+	"""
+	kind: AffiliationKind!
 }
 
 """
@@ -11497,6 +11560,25 @@ input SetActorPermissionInput {
 	actorId: UUID!
 	userId: UUID!
 	level: ActorPermissionLevel!
+}
+
+"""
+Give one of `loreEntryId` and `text`. Neither clears it.
+"""
+input SetActorsAffiliationInput {
+	"""
+	1 to 200 actors of one world.
+	"""
+	actorIds: [UUID!]!
+	kind: AffiliationKind!
+	"""
+	A location for a home town, a faction for a faction.
+	"""
+	loreEntryId: UUID
+	"""
+	Up to 120 characters. Everyone who sees the actor sees it.
+	"""
+	text: String
 }
 
 input SetItemPermissionInput {

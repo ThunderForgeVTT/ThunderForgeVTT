@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_affiliations (actor_id, kind, text)\n             VALUES ($1, 'home', 'The Low Road')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c25f73659e6139721584021d014bce990eeb50de5a6cb18ebfff2494cf503f7"
+}

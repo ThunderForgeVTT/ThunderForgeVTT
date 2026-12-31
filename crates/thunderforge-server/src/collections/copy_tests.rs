@@ -117,6 +117,8 @@ fn everything(s: &Source) -> Vec<(&'static str, Uuid)> {
     ]
 }
 
+#[path = "copy_belonging_tests.rs"]
+mod belonging;
 #[path = "copy_fidelity_tests.rs"]
 mod fidelity;
 

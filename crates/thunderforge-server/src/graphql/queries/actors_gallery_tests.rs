@@ -337,3 +337,34 @@ async fn a_full_world_is_read_on_one_connection() {
     t.state.pg = pool_of_one();
     assert_eq!(t.read(t.player).await.actors.len(), 60);
 }
+
+/// Spec 132: a home in lore a player may not read is as if none were set.
+#[tokio::test]
+async fn a_card_names_a_home_only_to_those_who_may_read_it() {
+    let t = a_table().await;
+    let actor = t.actor("npc", "The Reeve", true, false).await;
+    let entry = crate::test_support::pg::insert_test_lore_entry(&mut test_db(), t.world, t.gm);
+    sqlx::query!(
+        "UPDATE world_lore_entries SET kind = 'location', title = 'Harrowmere', hidden = true
+         WHERE id = $1",
+        entry
+    )
+    .execute(&t.state.pg)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "INSERT INTO world_actor_affiliations (actor_id, kind, lore_entry_id, text)
+         VALUES ($1, 'home', $2, NULL), ($1, 'faction', NULL, 'The Watch')",
+        actor,
+        entry
+    )
+    .execute(&t.state.pg)
+    .await
+    .unwrap();
+
+    let card = t.card(t.gm, actor).await.unwrap();
+    assert_eq!(card.home_town.unwrap().text, "Harrowmere");
+    let card = t.card(t.player, actor).await.unwrap();
+    assert_eq!(card.home_town, None);
+    assert_eq!(card.faction.unwrap().text, "The Watch");
+}

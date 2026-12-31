@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.actor_id, f.kind, f.text, e.id AS \"entry_id?\", e.title AS \"title?\",\n                  e.slug AS \"slug?\", e.hidden AS \"hidden?\"\n           FROM world_actor_affiliations f\n           JOIN world_actors a ON a.id = f.actor_id\n           LEFT JOIN world_lore_entries e\n                  ON e.id = f.lore_entry_id AND e.world_id = a.world_id\n           WHERE f.actor_id = ANY($1) AND a.world_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_affiliations",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_affiliations",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_affiliations",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "entry_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "title?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_lore_entries",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "slug?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_lore_entries",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "hidden?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_lore_entries",
+            "name": "hidden"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "499eb13d4563f7e02d51a6226d3db1f2b4587dbd42d5ddcf8dbc5d7a57937309"
+}

@@ -376,6 +376,36 @@ pub async fn filter_visible_on<T>(
     Ok(visible)
 }
 
+/// Which of these are taken down. Asks only about the ones that ever had a
+/// case, which is hardly ever any, so a long list costs one query.
+pub async fn taken_down_among_pg(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    ids: &[Uuid],
+) -> Result<std::collections::HashSet<Uuid>, sqlx::Error> {
+    let mut taken_down = std::collections::HashSet::new();
+    if ids.is_empty() {
+        return Ok(taken_down);
+    }
+    let with_a_case = sqlx::query_scalar!(
+        "SELECT DISTINCT entity_id FROM content_moderation_actions
+         WHERE entity_type = $1 AND entity_id = ANY($2)",
+        entity_type,
+        ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for id in with_a_case {
+        if effective_status_pg(&mut *conn, entity_type, id)
+            .await?
+            .is_some()
+        {
+            taken_down.insert(id);
+        }
+    }
+    Ok(taken_down)
+}
+
 #[cfg(test)]
 #[path = "scene_tests.rs"]
 mod scene_tests;

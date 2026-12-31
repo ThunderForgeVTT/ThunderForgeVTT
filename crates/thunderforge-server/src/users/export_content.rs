@@ -43,6 +43,10 @@ pub struct ExportedActor {
     pub visible_to_players: bool,
     /// Spec 046 FR-016: a named individual, whose tokens place linked.
     pub is_unique: bool,
+    /// Spec 132: its home town and faction in words, as far as the person
+    /// exporting may read them.
+    pub home_town: Option<String>,
+    pub faction: Option<String>,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
     /// The sheet, as the game system stores it — the part of a character that

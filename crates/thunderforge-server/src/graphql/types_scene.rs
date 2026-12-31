@@ -249,6 +249,23 @@ pub struct GraphQLWorldActor {
     pub art_locked: bool,
 }
 
+impl GraphQLWorldActor {
+    async fn belonging(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<crate::actor_affiliations::Belonging> {
+        let failed = |_: sqlx::Error| Error::new("Failed to load where this actor belongs");
+        let state = app_state(ctx)?;
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(failed)?;
+        let viewer = crate::auth::viewer::viewer_for_on(ctx, &mut conn, self.world_id).await?;
+        let mut found =
+            crate::actor_affiliations::belonging_pg(&mut conn, viewer, self.world_id, &[self.id])
+                .await
+                .map_err(failed)?;
+        Ok(found.remove(&self.id).unwrap_or_default())
+    }
+}
+
 #[async_graphql::ComplexObject]
 impl GraphQLWorldActor {
     /// Written through an AI assistant connection, if it was (spec 107).
@@ -257,6 +274,24 @@ impl GraphQLWorldActor {
         ctx: &async_graphql::Context<'_>,
     ) -> async_graphql::Result<Option<crate::mcp::ai_tag::AiAssistedTag>> {
         crate::mcp::ai_tag::ai_assisted(ctx, crate::mcp::provenance::Kind::Actor, self.id).await
+    }
+
+    /// Spec 132: its home town. Null when none is set, and when it is a lore
+    /// entry the reader may not read.
+    async fn home_town(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Option<crate::actor_affiliations::ActorAffiliation>> {
+        Ok(self.belonging(ctx).await?.home_town)
+    }
+
+    /// Spec 132: its faction. Null when none is set, and when it is a lore
+    /// entry the reader may not read.
+    async fn faction(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Option<crate::actor_affiliations::ActorAffiliation>> {
+        Ok(self.belonging(ctx).await?.faction)
     }
 
     /// Spec 044 B6: whether the caller may change this actor's portrait and

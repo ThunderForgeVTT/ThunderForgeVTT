@@ -404,6 +404,10 @@ pub const GATED_PLAY: &[(&str, &str)] = &[
         r#"mutation { convertActor(actorId: "{actor}", isNpc: true) { __typename } }"#,
     ),
     (
+        "setActorsAffiliation",
+        r#"mutation { setActorsAffiliation(input: { actorIds: ["{actor}"], kind: HOME, text: "x" }) }"#,
+    ),
+    (
         "setActorPermission",
         r#"mutation { setActorPermission(input: { actorId: "{actor}", userId: "{player}", level: VIEWER }) { __typename } }"#,
     ),

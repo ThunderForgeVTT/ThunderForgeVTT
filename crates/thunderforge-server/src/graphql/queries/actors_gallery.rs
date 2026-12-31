@@ -4,14 +4,13 @@
 //! The per-actor resolvers on `WorldActor` answer the same questions one
 //! actor at a time; a world with 200 actors would ask them 200 times.
 
-use std::collections::HashSet;
-
 use async_graphql::{Context, Enum, Object, SimpleObject};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
 use thunderforge_pack_system_spec::actor_summary::{SummaryFact, SystemActorSummary};
 use uuid::Uuid;
 
+use crate::actor_affiliations::{ActorAffiliation, Belonging, belonging_pg};
 use crate::auth::npc_visibility::{Visibility, retain_visible_sync_pg};
 use crate::auth::viewer::Viewer;
 use crate::graphql::types::ActorPermissionLevel;
@@ -66,6 +65,10 @@ pub struct GalleryActor {
     pub classes: Vec<String>,
     pub race: Option<String>,
     pub creature_type: Option<String>,
+    /// Null when none is set, and when it is a lore entry you may not read.
+    pub home_town: Option<ActorAffiliation>,
+    /// Null when none is set, and when it is a lore entry you may not read.
+    pub faction: Option<ActorAffiliation>,
 }
 
 /// A world's actors, and what they can be told apart by.
@@ -146,6 +149,7 @@ impl Row {
         viewer: Viewer,
         runs_world: bool,
         summary: &SystemActorSummary,
+        belonging: Belonging,
     ) -> GalleryActor {
         let level = self.level(runs_world);
         let first = |fact| self.texts(fact).into_iter().next();
@@ -159,6 +163,8 @@ impl Row {
             classes: self.texts(summary.class.as_ref()),
             race: first(summary.race.as_ref()),
             creature_type: first(summary.creature_type.as_ref()),
+            home_town: belonging.home_town,
+            faction: belonging.faction,
             changed_at: self
                 .sheet_updated_at
                 .map_or(self.updated_at, |sheet| sheet.max(self.updated_at))
@@ -251,6 +257,10 @@ pub async fn actors_gallery_impl(
     .map_err(failed)?;
     let rows = retain_unmoderated(&mut conn, rows).await?;
     let runs_world = viewer.runs_world_pg(&mut conn, world_id).await;
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let mut belonging = belonging_pg(&mut conn, viewer, world_id, &ids)
+        .await
+        .map_err(failed)?;
     drop(conn);
 
     let summary = system_id
@@ -261,40 +271,26 @@ pub async fn actors_gallery_impl(
         fields: fields_of(&summary),
         actors: rows
             .into_iter()
-            .map(|row| row.into_card(viewer, runs_world, &summary))
+            .map(|row| {
+                let belongs = belonging.remove(&row.id).unwrap_or_default();
+                row.into_card(viewer, runs_world, &summary, belongs)
+            })
             .collect(),
     })
 }
 
-/// [`crate::moderation::filter_visible`], asking only about actors that ever
-/// had a case, which is hardly ever any.
+/// Without the actors moderation has taken down.
 async fn retain_unmoderated(
     conn: &mut sqlx::PgConnection,
     rows: Vec<Row>,
 ) -> GraphQLResult<Vec<Row>> {
     let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let with_a_case: HashSet<Uuid> = sqlx::query_scalar!(
-        "SELECT DISTINCT entity_id FROM content_moderation_actions
-         WHERE entity_type = 'world_actor' AND entity_id = ANY($1)",
-        &ids,
-    )
-    .fetch_all(&mut *conn)
-    .await
-    .map_err(|_| Error::new("Failed to load moderation status"))?
-    .into_iter()
-    .collect();
-    if with_a_case.is_empty() {
-        return Ok(rows);
-    }
-    let asked = with_a_case.iter().copied().collect();
-    let allowed: HashSet<Uuid> =
-        crate::moderation::filter_visible_on(conn, "world_actor", asked, |id: &Uuid| *id)
-            .await?
-            .into_iter()
-            .collect();
+    let taken_down = crate::moderation::taken_down_among_pg(conn, "world_actor", &ids)
+        .await
+        .map_err(|_| Error::new("Failed to load moderation status"))?;
     Ok(rows
         .into_iter()
-        .filter(|row| !with_a_case.contains(&row.id) || allowed.contains(&row.id))
+        .filter(|row| !taken_down.contains(&row.id))
         .collect())
 }
 
