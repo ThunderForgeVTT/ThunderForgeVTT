@@ -241,7 +241,7 @@ four edges, and `lies_on_bounds` says whether a wall still sits on them.
 
 An edge wall is an ordinary wall with `metadata.perimeter = true`. A
 re-import, or a new background, deletes the marked walls that still lie on
-the *old* bounds and adds the new ones in the same transaction, so a scene
+the _old_ bounds and adds the new ones in the same transaction, so a scene
 never collects a second set. A marked wall the GM has moved off the edge
 fails `lies_on_bounds` and is kept. Nothing else reads the mark; walls are
 drawn, blocked and synced the same with or without it. The demo mirrors the
@@ -422,11 +422,15 @@ either; slices prove a change (above).
 **Where a local run and GitHub differ.** The steps come from the same script.
 What differs is around them:
 
-| | `make ci` on your machine | GitHub Actions |
-|---|---|---|
-| Tree | Your working directory: uncommitted and untracked files too, minus what `.gitignore` names | A fresh checkout: for a pull request, its merge with main; for a push, the pushed commit |
-| Layout tier (`pnpm e2e:layout`) | Runs when a UI path differs from your `origin/main`, so `git fetch` first | Pull request: always runs, because the shallow checkout has no `origin/main` to compare with. Push to main: never runs, because `origin/main` is the pushed commit itself |
-| Build cache | Cache volumes kept between runs, on whichever Dagger engine paws uses | Starts cold |
+|                                 | `make ci` on your machine                                                                  | GitHub Actions                                                                                                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tree                            | Your working directory: uncommitted and untracked files too, minus what `.gitignore` names | A fresh checkout: for a pull request, its merge with main; for a push, the pushed commit                                                                                  |
+| Layout tier (`pnpm e2e:layout`) | Runs when a UI path differs from your `origin/main`, so `git fetch` first                  | Pull request: always runs, because the shallow checkout has no `origin/main` to compare with. Push to main: never runs, because `origin/main` is the pushed commit itself |
+| Build cache                     | Cache volumes kept between runs, on whichever Dagger engine paws uses                      | Starts cold                                                                                                                                                               |
+
+Your checkouts share one build cache. A run rebuilds the crates that differ
+from the last run's, whichever checkout that was, and two runs at once take
+turns at it.
 
 `LAYOUT_CI=1 make ci` forces the layout tier. `LAYOUT_CI=0` skips it, and a
 run with it doesn't count as a pass for merging a UI change. Neither side
