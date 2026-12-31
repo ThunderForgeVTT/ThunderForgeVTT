@@ -10,6 +10,7 @@ use tokio::time::sleep;
 
 use super::app_login::{Problem, unix_now};
 use crate::config::{GithubLogin, Secret};
+use crate::metrics::Kind;
 
 /// A token is replaced this long before it expires.
 const EARLY: Duration = Duration::from_mins(5);
@@ -56,6 +57,16 @@ impl Credential {
                 .map(|held| held.token().to_string()),
             Held::Token(token) => Some(token.expose().to_string()),
             Held::None => None,
+        }
+    }
+
+    /// What [`Self::token`] would give now. An App whose token has expired, or
+    /// that never signed in, is `none`.
+    pub fn in_use(&self) -> Kind {
+        match &self.held {
+            Held::App(_) if self.token().is_some() => Kind::App,
+            Held::Token(_) => Kind::Token,
+            Held::App(_) | Held::None => Kind::None,
         }
     }
 
@@ -192,7 +203,9 @@ mod tests {
         let (times, token) = signing.after(HOUR - 3).await;
         assert_eq!(token, some("token-1"));
         assert_eq!(times, 6, "once a minute since the fifty-fifth");
+        assert_eq!(signing.credential.in_use(), Kind::App);
         assert_eq!(signing.after(3).await.1, None);
+        assert_eq!(signing.credential.in_use(), Kind::None);
 
         signing.fails.store(false, Ordering::SeqCst);
         assert!(signing.after(60).await.1.is_some());
