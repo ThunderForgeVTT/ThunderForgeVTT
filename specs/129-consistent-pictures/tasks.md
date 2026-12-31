@@ -183,7 +183,10 @@ sheet, make a portrait from it, and read back its references.
     first description is not in them). Not counted as met: the owner had to
     describe the character again for the portrait to match, and a token
     without that came out as a man. Spec 131 covers it and repeats the run.
-  - Still open: SC-003 (through spec 131) and SC-006.
+  - 2026-12-30, SC-003 again with spec 131, the owner by hand: 63 s,
+    described once, and the token and portrait both matched. Met; details in
+    `specs/131-character-gender/quickstart.md`.
+  - Still open: SC-006.
 
 ## Dependencies
 

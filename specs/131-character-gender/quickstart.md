@@ -39,4 +39,9 @@ Results are recorded here.
   - SC-004: 30 of 30. Met (characters only; places are not touched).
   - Also seen: the innkeeper was painted twice in 2 of his 10 pictures, as
     in spec 129's own test. Not covered by this spec.
-  - SC-003: still open.
+  - SC-003: 63 s from asking for the sheet to accepting the portrait. Met.
+    The owner by hand on a warmed-up suite (server times; typing the first
+    description is not in them). Described once; sheet, token and portrait
+    were each accepted at the first try, and the owner said it "worked
+    great". The character already had an old, unanswered sheet, which the new
+    one replaced; the steps are the same as from no sheet.
