@@ -20,7 +20,7 @@ Two parts, each with its own gate, pull request and merge.
 - [X] T005 Read level, class, race and type from a sheet, with tests, in `crates/thunderforge-pack-system-spec/src/actor_summary.rs`
 - [ ] T006 `actorsGallery` with a fixed number of queries, visibility tests (hidden NPC, moderated actor, player's view) and a query-count or pool-of-one test, in `S/graphql/queries/actors_gallery.rs`
 - [ ] T007 Assistant exposure, id mapping, play-pause class, budget and SDL: `S/mcp/reach.rs`, `S/graphql/play_pause_surface_gated.rs`, `apps/thunderforge/schema.graphql`, `.sqlx/`
-- [ ] T008 [P] The reusable `Gallery` (sections, groups, grid, table, portraits, selection, empty state) with fixtures and tests in `packages/ui/src/gallery/`
+- [X] T008 [P] The reusable `Gallery` (sections, groups, grid, table, portraits, selection, empty state) with fixtures and tests in `packages/ui/src/gallery/`
 
 ## Phase 3: User Story 2, convert (P1), server first
 
