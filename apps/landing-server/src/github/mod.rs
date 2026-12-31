@@ -17,6 +17,7 @@ mod upstream;
 mod window;
 
 use crate::config::GithubLogin;
+use crate::metrics::{Kind, Metrics, Outcome};
 use cache::Cache;
 use credential::Credential;
 use upstream::Upstream;
@@ -58,10 +59,21 @@ enum Failure {
     TimedOut,
 }
 
+impl Failure {
+    fn outcome(self) -> Outcome {
+        match self {
+            Self::Refused(_) => Outcome::Refused,
+            Self::Failed => Outcome::Failed,
+            Self::TimedOut => Outcome::Timeout,
+        }
+    }
+}
+
 /// The window, its cache and its sign-in. Clones share them.
 #[derive(Clone)]
 pub struct Github {
     cache: Cache,
+    credential: Arc<Credential>,
 }
 
 impl fmt::Debug for Github {
@@ -75,10 +87,12 @@ impl Github {
     /// runtime. A sign-in that fails is logged and retried, and is no reason
     /// not to start: the homepage is worth more than its stars.
     ///
+    /// `metrics` counts what the window asks GitHub.
+    ///
     /// # Errors
     ///
     /// When no HTTPS client can be made, as in an image without certificates.
-    pub fn start(api: &Url, login: GithubLogin) -> Result<Self, reqwest::Error> {
+    pub fn start(api: &Url, login: GithubLogin, metrics: &Metrics) -> Result<Self, reqwest::Error> {
         let http = upstream::client()?;
         let credential = Arc::new(Credential::new(&login));
         if let GithubLogin::App {
@@ -99,10 +113,27 @@ impl Github {
                     .await;
             });
         }
-        let upstream = Arc::new(Upstream::new(http, api, credential));
+        let upstream = Arc::new(Upstream::new(http, api, Arc::clone(&credential)));
+        let metrics = metrics.clone();
         Ok(Self {
-            cache: Cache::new(move |key| Arc::clone(&upstream).fetch(key)),
+            cache: Cache::new(move |key| {
+                let (upstream, metrics) = (Arc::clone(&upstream), metrics.clone());
+                async move {
+                    let answer = upstream.fetch(key).await;
+                    metrics.github_answered(match &answer {
+                        Ok(_) => Outcome::Ok,
+                        Err(failure) => failure.outcome(),
+                    });
+                    answer
+                }
+            }),
+            credential,
         })
+    }
+
+    /// What a request to GitHub would carry now.
+    pub(crate) fn credential_in_use(&self) -> Kind {
+        self.credential.in_use()
     }
 }
 

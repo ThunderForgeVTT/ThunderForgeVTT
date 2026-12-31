@@ -1,5 +1,6 @@
-# Spec 086 US4: Prometheus scrapes the landing's nginx exporter sidecar
-# (in fluxified's overlays/applications/thunderforge/landing.yaml) every 30 seconds.
+# Spec 086 US4: Prometheus scrapes the landing every 30 seconds, at the port
+# named `metrics` (in fluxified's overlays/applications/thunderforge/landing.yaml):
+# nginx's exporter sidecar, or our own server's private address (spec 130).
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:

@@ -52,11 +52,13 @@ pub fn check_site(folder: &Path) -> Result<(), NoHomepage> {
 ///
 /// # Errors
 ///
-/// What the system says when the address cannot be used.
+/// What the system says when the address cannot be used, and which one it is.
 pub async fn listen(
     address: SocketAddr,
 ) -> io::Result<impl Listener<Io = TcpStream, Addr = SocketAddr>> {
-    let listener = TcpListener::bind(address).await?;
+    let listener = TcpListener::bind(address)
+        .await
+        .map_err(|error| io::Error::new(error.kind(), format!("{address}: {error}")))?;
     Ok(listener.tap_io(|connection| {
         if let Err(error) = connection.set_nodelay(true) {
             tracing::debug!(%error, "a connection may be slower than it should be");
@@ -209,6 +211,17 @@ mod tests {
         let (_client, (connection, _)) =
             tokio::join!(TcpStream::connect(address), listener.accept());
         assert!(connection.nodelay().unwrap());
+    }
+
+    #[tokio::test]
+    async fn an_address_in_use_is_named() {
+        let taken = listen(([127, 0, 0, 1], 0).into()).await.unwrap();
+        let address = taken.local_addr().unwrap();
+        let Err(error) = listen(address).await else {
+            panic!("listened twice on {address}");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::AddrInUse);
+        assert!(error.to_string().contains(&address.to_string()), "{error}");
     }
 
     #[test]

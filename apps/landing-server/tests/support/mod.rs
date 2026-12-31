@@ -3,6 +3,7 @@
 #![allow(dead_code, reason = "each test file uses a part")]
 
 use std::collections::HashMap;
+use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,8 +15,10 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use tempfile::TempDir;
+use thunderforge_landing_server::access_log::AccessLog;
 use thunderforge_landing_server::config::{GithubLogin, Secret};
 use thunderforge_landing_server::github::Github;
+use thunderforge_landing_server::metrics::{self, Metrics};
 use thunderforge_landing_server::resilience::Limits;
 use thunderforge_landing_server::{AppState, app};
 use thunderforge_site::browser_telemetry;
@@ -194,24 +197,69 @@ impl Answer {
     }
 }
 
+/// Keeps what is written to it. Clones share it.
+#[derive(Clone, Default)]
+pub struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Log {
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
 /// The whole server, in front of a stand-in GitHub.
 pub struct Homepage {
-    app: Router,
-    _static: TempDir,
+    pub app: Router,
+    pub state: AppState,
+    /// The access log.
+    pub log: Log,
+    folder: TempDir,
 }
 
 impl Homepage {
     pub fn new(api: &url::Url, login: GithubLogin) -> Self {
         let folder = tempfile::tempdir().unwrap();
+        let log = Log::default();
+        let metrics = Metrics::new().unwrap();
+        let state = AppState {
+            static_dir: folder.path().to_path_buf(),
+            telemetry: browser_telemetry::read(|_| None, "production").0,
+            limits: Limits::default(),
+            github: Github::start(api, login, &metrics).unwrap(),
+            metrics,
+            access_log: AccessLog::new(log.clone()),
+        };
         Self {
-            app: app(&AppState {
-                static_dir: folder.path().to_path_buf(),
-                telemetry: browser_telemetry::read(|_| None, "production").0,
-                limits: Limits::default(),
-                github: Github::start(api, login).unwrap(),
-            }),
-            _static: folder,
+            app: app(&state),
+            state,
+            log,
+            folder,
         }
+    }
+
+    pub fn write(&self, path: &str, bytes: &[u8]) {
+        std::fs::write(self.folder.path().join(path), bytes).unwrap();
+    }
+
+    /// What the private address answers.
+    pub async fn metrics(&self) -> String {
+        let request = Request::get("/metrics").body(Body::empty()).unwrap();
+        let private = metrics::router(&self.state);
+        let response = private.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        String::from_utf8(body.to_vec()).unwrap()
     }
 
     pub async fn send(&self, request: Request<Body>) -> Answer {

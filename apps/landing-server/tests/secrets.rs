@@ -3,42 +3,19 @@
 //!
 //! One test, in a file of its own, because the log belongs to the process.
 
-use std::io;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use thunderforge_landing_server::config::{GithubLogin, Secret};
-use thunderforge_landing_server::github::Github;
 
 mod support;
 use support::{
-    APP_TOKEN, FakeGithub, Homepage, INSTALLATION, REFUSAL, Says, TOKENS, app_login,
+    APP_TOKEN, FakeGithub, Homepage, INSTALLATION, Log, REFUSAL, Says, TOKENS, app_login,
     app_login_with, pass, until,
 };
 
 const GIVEN: &str = "ghp_a-token-we-were-given";
-
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Log {
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-}
 
 /// Everything secret: tokens, each line of the key as text and as it is set,
 /// and every assertion GitHub received.
@@ -79,6 +56,8 @@ async fn nothing_we_say_holds_a_secret() {
         .init();
     let github = FakeGithub::start().await;
     let mut said = String::new();
+    // The access log and the metrics.
+    let mut measured = String::new();
 
     let GithubLogin::App {
         private_key_base64, ..
@@ -129,7 +108,9 @@ async fn nothing_we_say_holds_a_secret() {
                 // The stand-in's own words may be passed on with a 200 only.
                 said += &format!("{} {:?}\n{}\n", answer.status, answer.headers, answer.body);
             }
-            said += &format!("{:?}\n", Github::start(&github.api, login).unwrap());
+            said += &format!("{:?}\n", homepage.state);
+            measured += &homepage.log.text();
+            measured += &homepage.metrics().await;
         }
     }
 
@@ -142,6 +123,8 @@ async fn nothing_we_say_holds_a_secret() {
         said += &format!("{:?}\n{}\n", answer.headers, answer.body);
         pass(Duration::from_mins(1)).await;
     }
+    measured += &homepage.log.text();
+    measured += &homepage.metrics().await;
 
     until(async || log.text().contains("no new GitHub token")).await;
     let log = log.text();
@@ -150,10 +133,16 @@ async fn nothing_we_say_holds_a_secret() {
     assert!(log.contains("is not base64"));
     assert!(log.contains("is not an RSA key in PEM"));
     assert!(log.contains("\"TRACE\""));
+    assert!(measured.contains(r#""path":"/gh/repo""#));
+    assert!(measured.contains(r#"landing_github_requests_total{outcome="refused"} 2"#));
 
     let secrets = secrets(&github);
     assert!(secrets.iter().any(|s| s.starts_with("eyJ")), "no assertion");
-    for (what, text) in [("an answer", &said), ("the log", &log)] {
+    for (what, text) in [
+        ("an answer", &said),
+        ("the log", &log),
+        ("the access log or a metric", &measured),
+    ] {
         for secret in &secrets {
             if let Some(at) = text.find(secret.as_str()) {
                 let from = text[..at].rfind('\n').map_or(0, |n| n + 1);

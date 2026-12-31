@@ -6089,6 +6089,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mbr-metrics-text"
+version = "0.6.7"
+source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.6.7#a6ebb506473badd89f0d4e6bf2d10a55ec0d6aac"
+dependencies = [
+ "axum",
+ "http",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "mbr-seal"
 version = "0.6.6"
 source = "git+https://github.com/mbround18/mbround18-shared?tag=v0.6.6#defed52f1e1dbe50e3ac2e116922be568c11bf78"
@@ -9673,8 +9683,11 @@ dependencies = [
  "clap",
  "flate2",
  "futures-util",
+ "http-body",
  "jsonwebtoken",
+ "mbr-metrics-text",
  "reqwest",
+ "serde",
  "serde_json",
  "tempfile",
  "thunderforge-repo-host",
