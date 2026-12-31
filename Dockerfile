@@ -4,12 +4,13 @@
 #
 #   docker compose up -d --build
 #
-# is the entire install. The `build` stage below compiles everything the
-# repository contains — the Bevy engine and the PDF reader to WebAssembly, the
-# React client to a static bundle, and the Axum server to a release binary —
-# and the runtime stage packages only what runs: the binary (which carries
-# its migrations and applies them at start), the game-system and interface
-# packs it reads at boot, and the client bundle as a directory beside them.
+# is the entire install. The stages below compile everything the repository
+# contains — the Bevy engine and the PDF reader to WebAssembly (`wasm`), the
+# demo and the React client to static bundles (`demo-build`, `client-build`),
+# and the Axum server to a release binary (`server-build`) — and the runtime
+# stage packages only what runs: the binary (which carries its migrations and
+# applies them at start), the game-system and interface packs it reads at boot,
+# and the client bundle as a directory beside them.
 #
 # # The client is a directory, not part of the binary
 #
@@ -29,10 +30,17 @@
 # A cold build is long — tens of minutes on a laptop — because the workspace's
 # release profile is `lto = true, codegen-units = 1`, which does not scale
 # with cores. cargo-chef compiles every dependency before any source arrives
-# (the `cook` stage), and everything cargo writes lives in one BuildKit cache
-# mount that outlives the build, so a rebuild after a source change compiles
-# only the workspace crates that edit touched. The homepage image (`--target
-# landing`) never builds the server: its stages fork off before it.
+# (the `cook` stages), and everything cargo writes lives in BuildKit cache
+# mounts that outlive the build, so a rebuild after a source change compiles
+# only the workspace crates that edit touched. Two chains run side by side:
+#
+#   cook -> wasm -> web-deps -> demo-build, client-build, landing-build
+#   base-maps-cook -> base-maps -> server-build
+#
+# meeting only where the demo takes the imported maps. An edit to the web apps
+# never recompiles the server, one to the server crate never rebuilds the
+# client, and the homepage image (`--target landing`) never builds the server
+# binary.
 # BUILD_PROFILE=dev (what `make push` uses) skips LTO and wasm-opt altogether.
 
 ARG RUST_VERSION=1.100
@@ -160,20 +168,22 @@ CMD ["/home/runner/run.sh"]
 # `cook` compiles every dependency from that recipe alone, so a source edit
 # never recompiles a dependency.
 #
-# Everything cargo writes goes to one BuildKit cache mount, `target/`, shared
-# by every stage below. The mount outlives the build, so the second build of a
-# tree compiles only the crates whose sources changed: the workspace's own 39
-# crates, which a layer could never keep (the `COPY` that brings the sources
-# in makes a new layer, and a new layer starts from the cooked `target/`
-# alone). The mount is per machine and `make gc` can trim it; when it is cold
-# or gone cargo simply builds what is missing, the cook included, and the
-# result is the same.
+# Everything cargo writes goes to a BuildKit cache mount, `target/`, one per
+# chain of stages: two cargos writing one mount at once race on each other's
+# artifacts ("failed to remove file ... .rmeta"). A mount outlives the build,
+# so the second build of a tree compiles only the crates whose sources
+# changed: the workspace's own 39 crates, which a layer could never keep (the
+# `COPY` that brings the sources in makes a new layer, and a new layer starts
+# from the cooked `target/` alone). The mounts are per machine and `make gc`
+# can trim them; when one is cold or gone cargo simply builds what is missing,
+# the cook included, and the result is the same.
 #
 # Each cook below has to build its crate exactly as the build stage will —
 # same target, profile and features — or cargo sees different dependencies and
 # compiles them again. The engine follows BUILD_PROFILE (with `debug-names` on
 # dev, as `scripts/shared.mjs` builds it); dice, pdf and combat are always
-# release with `wasm`; the server follows BUILD_PROFILE with its defaults.
+# release with `wasm`. The server's dependencies are not here: the homepage
+# image comes through this stage and has no use for them.
 FROM toolchain AS planner
 WORKDIR /build
 COPY . .
@@ -195,7 +205,6 @@ COPY .cargo .cargo
 COPY --from=planner /build/recipe.json recipe.json
 RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
   if [ "$BUILD_PROFILE" = dev ]; then flag=""; engine="--features debug-names"; else flag=--release; engine=""; fi \
-  && cargo chef cook $flag --recipe-path recipe.json -p thunderforge \
   && cargo chef cook $flag --recipe-path recipe.json --target wasm32-unknown-unknown \
   -p thunderforge-engine $engine \
   && for crate in thunderforge-dice thunderforge-pdf thunderforge-combat thunderforge-system-dnd5e-sheet; do \
@@ -209,10 +218,9 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
 # sources to resolve, so all of them come in, with the files the server
 # crate `include_str!`s from outside its own tree (config, legal, the map
 # credit) — but nothing of the web apps, packages or docs. An edit to the
-# homepage or the demo leaves these layers, and the wasm and base-maps stages
-# built on them, untouched. The same list again in `base-maps`: a stage can
-# copy from another but not share a step with it.
-FROM cook AS rust-src
+# homepage or the demo leaves the stages built on these untouched. A stage of
+# files alone, so `wasm` and `base-maps` read one list.
+FROM scratch AS rust-src
 COPY Cargo.toml Cargo.lock ./
 COPY .sqlx .sqlx
 COPY crates crates
@@ -224,6 +232,12 @@ COPY apps/thunderforge apps/thunderforge
 COPY apps/thunderforge-crucible-server apps/thunderforge-crucible-server
 COPY apps/thunderforge-mapforge-server apps/thunderforge-mapforge-server
 COPY apps/telemetry-gateway apps/telemetry-gateway
+# Built elsewhere, but cargo-chef leaves their manifests at version 0.0.1, and
+# cargo then rewrites `Cargo.lock` to match. The checksums in `dist/` cover the
+# lockfile, so the web stages would find every package out of date.
+COPY apps/landing-server/Cargo.toml apps/landing-server/
+COPY apps/thunderforge-discord/Cargo.toml apps/thunderforge-discord/
+COPY apps/thunderforge-local-ai/Cargo.toml apps/thunderforge-local-ai/
 
 # --- the wasm ------------------------------------------------------------------
 #
@@ -243,8 +257,9 @@ COPY apps/telemetry-gateway apps/telemetry-gateway
 # back out only after it succeeds, so a failed run never leaves a half-written
 # package behind a valid sum. The toolchain is not in the sum, so the mount is
 # keyed on the wasm-pack version: a bump starts from nothing.
-FROM rust-src AS wasm
+FROM cook AS wasm
 ARG WASM_PACK_VERSION
+COPY --from=rust-src / ./
 COPY scripts/build.mjs scripts/shared.mjs scripts/
 RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
   --mount=type=cache,target=/root/.cache,id=thunderforge-wasm-pack-cache \
@@ -259,10 +274,7 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
 # what the demo's scenes are made of. The importer is a second binary of the
 # server crate, built here in the dev profile — a map import does not need an
 # optimised binary, and the release server with fat LTO is the longest step of
-# the whole build. This stage shares nothing with it, so BuildKit runs the two
-# side by side, and a landing build never waits on the server at all. It has
-# its own target cache for the same reason: two cooks writing one cache at
-# once race on each other's artifacts ("failed to remove file ... .rmeta").
+# the whole build.
 FROM toolchain AS base-maps-cook
 WORKDIR /build
 ENV CARGO_TERM_COLOR=never \
@@ -273,60 +285,87 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target-base-maps \
   cargo chef cook --recipe-path recipe.json -p thunderforge
 
 FROM base-maps-cook AS base-maps
-COPY Cargo.toml Cargo.lock ./
-COPY .sqlx .sqlx
-COPY crates crates
-COPY packs packs
-COPY config config
-COPY legal legal
-COPY examples/maps examples/maps
-COPY apps/thunderforge apps/thunderforge
-COPY apps/thunderforge-crucible-server apps/thunderforge-crucible-server
-COPY apps/thunderforge-mapforge-server apps/thunderforge-mapforge-server
-COPY apps/telemetry-gateway apps/telemetry-gateway
+COPY --from=rust-src / ./
 RUN --mount=type=cache,target=/build/target,id=thunderforge-target-base-maps \
   cargo run -q -p thunderforge --bin thunderforge-demo-maps \
   --features demo-maps -- examples/maps /out/base-maps \
   && test -f /out/base-maps/NOTICE.txt
 
-# --- the site: the demo, and whatever is built beside it ----------------------
+# --- the server binary --------------------------------------------------------
 #
-# The whole tree now, for the pnpm workspace: `--frozen-lockfile` resolves
-# every package the lockfile knows. The steps from here are seconds, so a
-# layer that any edit invalidates costs nothing.
-FROM wasm AS site
-COPY . .
+# After the importer, in its target cache, rather than beside it. A dev image
+# then compiles the server crate once: the importer has just built the same
+# library with the same features, and only the binary is left to link. And in
+# either profile there is never more than one rustc on that crate, which takes
+# over 6 GB. In BUILD_PROFILE, stripped: a debug binary carries about 1.4GB of
+# symbols and nothing in a container needs them. A release build finds its
+# dependencies in the mount, or compiles them here.
+FROM base-maps AS server-build
+ARG BUILD_PROFILE
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-base-maps \
+  if [ "$BUILD_PROFILE" = dev ]; then flag=""; dir=debug; else flag=--release; dir=release; fi \
+  && cargo build $flag -p thunderforge \
+  && install -D -m 755 target/$dir/thunderforge /out/thunderforge \
+  && strip /out/thunderforge
+
+# --- the web workspace --------------------------------------------------------
+#
+# What the demo and the client are built from, and nothing else: an edit
+# outside this list rebuilds neither. It starts from the toolchain and takes
+# only `dist/` from `wasm`, so a server edit that leaves the wasm as it was
+# leaves these layers too. A file missing here fails the build by name.
+FROM toolchain AS web-deps
+WORKDIR /build
+ENV CI=true
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
+# `install-hooks.mjs` is the root package's `prepare`.
+COPY scripts/shared.mjs scripts/install-hooks.mjs scripts/
+# The demo's build checks that the dice and combat packages are current, by a
+# checksum over these; if they are not it stops here, with no workspace to
+# build them in.
+COPY .cargo .cargo
+COPY Cargo.toml Cargo.lock ./
+COPY crates/thunderforge-canvas-core crates/thunderforge-canvas-core
+COPY crates/thunderforge-combat crates/thunderforge-combat
+COPY crates/thunderforge-dice crates/thunderforge-dice
+COPY crates/thunderforge-rules crates/thunderforge-rules
+COPY assets assets
+COPY config config
+COPY legal legal
+COPY packs packs
+COPY packages packages
+COPY examples/maps/credit.json examples/maps/
+COPY apps/thunderforge/schema.graphql apps/thunderforge/
+# The lockfile names every workspace package, so each manifest is here even
+# where its sources are not.
+COPY apps/engine-sandbox/package.json apps/engine-sandbox/
+COPY apps/hero-builder/package.json apps/hero-builder/
+COPY apps/demo/package.json apps/demo/
+COPY apps/landing/package.json apps/landing/
+COPY apps/web apps/web
+COPY --from=wasm /build/dist dist
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store,id=thunderforge-pnpm-store \
   pnpm install --frozen-lockfile
 
-# The demo (spec 074), written to data/demo: static files and nothing else.
-# Its scenes are the example maps the base-maps stage imported.
-COPY --from=base-maps /out/base-maps apps/demo/public/maps
-RUN pnpm -F @thunderforge/demo run build
-
-# --- the build ----------------------------------------------------------------
-FROM site AS build
-ARG BUILD_PROFILE
-
-# The client bundle, written to data/client.
+# The client bundle, written to data/client, beside the demo and not after it.
+FROM web-deps AS client-build
 RUN pnpm -F @thunderforge/web run build
 
-# The server in BUILD_PROFILE, stripped: a debug binary carries about 1.4GB
-# of symbols and nothing in a container needs them.
-RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
-  if [ "$BUILD_PROFILE" = dev ]; then flag=""; dir=debug; else flag=--release; dir=release; fi \
-  && cargo build $flag -p thunderforge \
-  && mkdir -p /out \
-  && install -m 755 target/$dir/thunderforge /out/thunderforge \
-  && strip /out/thunderforge
+# The demo (spec 074), written to data/demo: static files and nothing else.
+# Its scenes are the example maps the base-maps stage imported.
+FROM web-deps AS demo-build
+COPY apps/demo apps/demo
+COPY --from=base-maps /out/base-maps apps/demo/public/maps
+RUN pnpm -F @thunderforge/demo run build
 
 # --- the homepage ------------------------------------------------------------
 #
 # thunderforge.dev: apps/landing at / and the demo at /demo/, served by nginx.
 # Build it with `--target landing`; the server stays the default (last) stage.
-# It starts from `site`, not `build`: the homepage needs the demo and the wasm,
-# never the server binary or the client bundle.
-FROM site AS landing-build
+# The homepage needs the demo and the wasm, never the server binary or the
+# client bundle.
+FROM demo-build AS landing-build
+COPY apps/landing apps/landing
 # Then a .br beside every asset of both, and the engine's sizes in the demo's
 # engine.json (spec 090 US4): nginx has no brotli module, so it sends these.
 RUN pnpm -F @thunderforge/landing run build \
@@ -462,7 +501,7 @@ RUN apt-get update \
   git \
   && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /out/thunderforge /usr/local/bin/thunderforge
+COPY --from=server-build /out/thunderforge /usr/local/bin/thunderforge
 # No migrations directory: they are embedded in the binary, which applies them
 # (baselining a database Diesel migrated) before it serves (spec 109).
 
@@ -475,11 +514,11 @@ COPY packs /srv/thunderforge/data/packs
 
 # The built client. See the note at the top of this file on why it is here
 # and not under the data directory.
-COPY --from=build /build/data/client /srv/thunderforge/client
+COPY --from=client-build /build/data/client /srv/thunderforge/client
 
 # The built demo (spec 074 FR-016). Served at `/demo` only while the instance
 # setting `feature.demo` is on; off by default.
-COPY --from=build /build/data/demo /srv/thunderforge/demo
+COPY --from=demo-build /build/data/demo /srv/thunderforge/demo
 
 # The maps a new world can open on (spec 088): the same import the demo's
 # scenes come from, with its credit and NOTICE.txt. Not under the data
