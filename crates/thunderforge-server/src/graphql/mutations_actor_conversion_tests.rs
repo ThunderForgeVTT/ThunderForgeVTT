@@ -450,7 +450,6 @@ async fn a_conversion_finishes_on_a_pool_of_one_connection() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_claim_and_a_conversion_never_both_happen() {
     let t = a_table().await;
-    let (mut converted, mut taken) = (0, 0);
     for round in 0..100 {
         let actor = t.actor("character", true).await;
         let (state, gm, world, player, member) =
@@ -479,15 +478,12 @@ async fn a_claim_and_a_conversion_never_both_happen() {
         assert!(!(held && is_npc), "round {round}: an NPC somebody plays");
         assert_eq!((take, convert), (held, is_npc), "round {round}");
         assert!(take ^ convert, "round {round}: exactly one happens");
-        converted += u32::from(convert);
-        taken += u32::from(take);
         if held {
             unclaim_actor_impl(&t.state, t.gm, false, actor, None)
                 .await
                 .unwrap();
         }
     }
-    println!("{converted} converted, {taken} taken");
 }
 
 /// Two players swapping characters lock the same two rows. In one order,
