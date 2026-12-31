@@ -248,7 +248,7 @@ const WORKS: { route: string; heading: string | RegExp }[] = [
   { route: `${W}/paused`, heading: "Play has resumed" },
   { route: `${W}/actor-select`, heading: "Choose your character" },
   { route: `${W}/collections`, heading: "Collections" },
-  { route: `${W}/npcs`, heading: "NPCs" },
+  { route: `${W}/actors`, heading: "Actors" },
   { route: `${W}/items`, heading: "Items" },
   { route: `${W}/books`, heading: "Books" },
   { route: `${W}/abilities`, heading: "Abilities" },

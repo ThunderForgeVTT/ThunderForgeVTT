@@ -269,8 +269,7 @@ async function rollAs(input: Row): Promise<{ id: string; errors?: string }> {
 async function entryOf(rollId: string) {
   const worldId = demoState().world.id;
   return (await ask(ROLL_ONE, { worldId, rollId })).data?.worldRoll as
-    | (Row & { resolution?: Row })
-    | null;
+    (Row & { resolution?: Row }) | null;
 }
 
 async function feed(variables: Row = {}) {
@@ -817,8 +816,7 @@ describe("clearWorldRolls", () => {
   async function clear() {
     const worldId = demoState().world.id;
     return (await ask(CLEAR, { worldId })).data?.clearWorldRolls as
-      | { clearedAt: string }
-      | undefined;
+      { clearedAt: string } | undefined;
   }
 
   it("is the GM's alone", async () => {

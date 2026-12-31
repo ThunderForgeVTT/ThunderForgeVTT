@@ -2,6 +2,7 @@
  * The handlers that live in their own files, one file per area, gathered for
  * `../handlers.ts` to add to the declared list (spec 074 FR-009).
  */
+import { actorsGalleryMutations, actorsGalleryQueries } from "./actorsGallery";
 import { assistantQueries } from "./assistants";
 import type { Handler } from "./common";
 import { assetMutations, assetQueries } from "./assets";
@@ -16,6 +17,7 @@ import { shapeMutations, shapeQueries } from "./shapes";
 import { tokenSheetQueries } from "./tokenSheets";
 
 export const areaQueries: Record<string, Handler> = {
+  ...actorsGalleryQueries,
   ...diceQueries,
   ...lightingQueries,
   ...levelQueries,
@@ -30,6 +32,7 @@ export const areaQueries: Record<string, Handler> = {
 };
 
 export const areaMutations: Record<string, Handler> = {
+  ...actorsGalleryMutations,
   ...diceMutations,
   ...lightingMutations,
   ...levelMutations,
