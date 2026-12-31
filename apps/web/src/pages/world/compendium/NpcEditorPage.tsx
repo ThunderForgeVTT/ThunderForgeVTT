@@ -160,10 +160,10 @@ export default function NpcEditorPage({ mode }: NpcEditorPageProps) {
           size="sm"
           icon="arrow-left"
           className="justify-self-start"
-          onClick={() => navigate(`/world/${worldId}/compendium`)}
+          onClick={() => navigate(`/world/${worldId}/actors`)}
           data-testid="npc-editor-back"
         >
-          Back to Compendium
+          Back to Actors
         </Button>
 
         <Card className="grid gap-4 p-5" data-testid="npc-editor-page">

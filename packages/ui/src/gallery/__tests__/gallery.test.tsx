@@ -96,6 +96,26 @@ describe("Gallery", () => {
     expect(out).toMatch(/<th scope="row"/);
   });
 
+  it("leaves a column out of a section where nothing has it", () => {
+    const columns = [
+      {
+        key: "x",
+        label: "Class",
+        cell: (it: Thing) => it.name,
+        empty: (it: Thing) => it.id === "osk",
+      },
+    ];
+    const groups = (...items: Thing[]) => [{ key: "all", items }];
+    const table = (items: Thing[]) =>
+      html({
+        view: "table",
+        columns,
+        sections: [section({ groups: groups(...items) })],
+      });
+    expect(table([osk])).not.toContain("Class");
+    expect(table([osk, bram])).toContain("Class");
+  });
+
   it.each(["grid", "table"] as const)(
     "offers a named tick box only while selecting (%s)",
     (view) => {

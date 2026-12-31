@@ -28,7 +28,7 @@ const loaders = {
   loreTimeline: () => import("@/pages/world/lore/LoreTimelinePage"),
   loreGraph: () => import("@/pages/world/lore/LoreGraphPage"),
   loreRecaps: () => import("@/pages/world/lore/LoreRecapsPage"),
-  npcsDestination: () => import("@/pages/world/destinations/NpcsPage"),
+  actorsDestination: () => import("@/pages/world/actors/ActorsPage"),
   itemsDestination: () => import("@/pages/world/destinations/ItemsPage"),
   abilitiesDestination: () =>
     import("@/pages/world/destinations/AbilitiesPage"),

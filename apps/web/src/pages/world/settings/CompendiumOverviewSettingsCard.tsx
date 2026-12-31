@@ -136,8 +136,8 @@ export function CompendiumOverviewSettingsCard({
       <div>
         <h4 className="text-lg font-semibold">Compendium overview</h4>
         <p className="text-sm text-muted-foreground">
-          Shown at the top of the Compendium (NPCs/Lore/Items/Abilities). Write
-          whatever sets the scene — Markdown supported.
+          Shown at the top of the Compendium (Actors/Lore/Items/Abilities).
+          Write whatever sets the scene — Markdown supported.
         </p>
       </div>
 

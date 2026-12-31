@@ -54,6 +54,8 @@ export interface GalleryColumn<T> {
   key: string;
   label: string;
   cell: (item: T) => ReactNode;
+  /** A section where this holds for every item goes without the column. */
+  empty?: (item: T) => boolean;
 }
 
 export interface GallerySelection {
@@ -325,11 +327,16 @@ function GalleryTable<T>({
   selection,
   "data-testid": testId,
 }: GalleryProps<T>) {
-  const headings = [nameLabel, ...columns.map((c) => c.label), "Actions"];
   return (
     <div className="grid grid-cols-1 gap-8" data-testid={testId}>
       {sections.map((section) => {
         const headingId = `gallery-${section.key}`;
+        const shown = columns.filter(
+          ({ empty }) =>
+            !empty ||
+            !section.groups.every((group) => group.items.every(empty)),
+        );
+        const headings = [nameLabel, ...shown.map((c) => c.label), "Actions"];
         return (
           <section
             key={section.key}
@@ -378,7 +385,7 @@ function GalleryTable<T>({
                             <NameLink entry={it} />
                           </div>
                         </th>
-                        {columns.map((column) => (
+                        {shown.map((column) => (
                           <td key={column.key} className="px-3 py-2">
                             {column.cell(item)}
                           </td>

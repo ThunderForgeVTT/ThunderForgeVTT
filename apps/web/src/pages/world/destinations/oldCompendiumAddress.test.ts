@@ -3,7 +3,7 @@ import { compendiumDestination } from "./oldCompendiumAddress";
 
 describe("compendiumDestination (spec 105 US6)", () => {
   it("sends a moved kind's old address to its page", () => {
-    for (const tab of ["npcs", "items", "abilities", "books"]) {
+    for (const tab of ["actors", "items", "abilities", "books"]) {
       expect(compendiumDestination("/world/w1/compendium", `?tab=${tab}`)).toBe(
         `/world/w1/${tab}`,
       );
@@ -13,10 +13,18 @@ describe("compendiumDestination (spec 105 US6)", () => {
     );
   });
 
-  it("opens the NPCs' page for the bare compendium address", () => {
-    expect(compendiumDestination("/world/w1/compendium", "")).toBe(
-      "/world/w1/npcs",
-    );
+  it("opens Actors on the NPCs for the NPCs' old address and the bare one", () => {
+    for (const search of ["", "?tab=npcs"]) {
+      expect(compendiumDestination("/world/w1/compendium", search)).toBe(
+        "/world/w1/actors?show=npcs",
+      );
+    }
+  });
+
+  it("leaves a word that is no kind alone", () => {
+    expect(
+      compendiumDestination("/world/w1/compendium", "?tab=constructor"),
+    ).toBeNull();
   });
 
   it("leaves the tabs still on the home, and other addresses, alone", () => {

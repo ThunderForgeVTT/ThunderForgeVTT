@@ -16,10 +16,13 @@ import type { WorldAreaId } from "@/layouts/world-frame/worldAreas";
 export function CompendiumDestination({
   area,
   path,
+  actions,
   children,
 }: {
   area: WorldAreaId;
   path: string;
+  /** Beside the heading: what a Game Master makes here. */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const { world, areas } = useWorldFrame();
@@ -34,13 +37,16 @@ export function CompendiumDestination({
         canonicalPath={`/world/${world.id}/${path}`}
         noindex
       />
-      <header className="grid gap-1">
-        <h2 className="text-2xl font-semibold">{label}</h2>
-        {meta?.description ? (
-          <p className="max-w-[70ch] text-sm text-muted-foreground">
-            {meta.description}
-          </p>
-        ) : null}
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="grid gap-1">
+          <h2 className="text-2xl font-semibold">{label}</h2>
+          {meta?.description ? (
+            <p className="max-w-[70ch] text-sm text-muted-foreground">
+              {meta.description}
+            </p>
+          ) : null}
+        </div>
+        {actions}
       </header>
       {children}
     </div>

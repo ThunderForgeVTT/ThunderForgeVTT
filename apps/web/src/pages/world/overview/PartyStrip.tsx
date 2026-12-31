@@ -58,11 +58,19 @@ interface Party {
   images: Record<string, ActorImageRecord[]>;
 }
 
-function SeatCard({ seat, image }: { seat: Seat; image: string | null }) {
+function SeatCard({
+  worldId,
+  seat,
+  image,
+}: {
+  worldId: string;
+  seat: Seat;
+  image: string | null;
+}) {
   const initial = (seat.character ?? seat.player ?? "?").charAt(0);
   return (
     <li
-      className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background/60 p-3"
+      className="relative flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background/60 p-3 has-[a:hover]:border-ring"
       data-testid="party-seat"
       data-open={seat.player === null ? "true" : undefined}
     >
@@ -82,9 +90,19 @@ function SeatCard({ seat, image }: { seat: Seat; image: string | null }) {
         </span>
       )}
       <span className="grid min-w-0">
-        <span className="truncate font-medium">
-          {seat.character ?? "No character yet"}
-        </span>
+        {seat.actorId && seat.character ? (
+          <Link
+            to={`/world/${worldId}/actor/${seat.actorId}/view`}
+            className="truncate rounded-sm font-medium underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-lg hover:underline focus-visible:after:ring-2 focus-visible:after:ring-ring"
+            data-testid="party-seat-link"
+          >
+            {seat.character}
+          </Link>
+        ) : (
+          <span className="truncate font-medium">
+            {seat.character ?? "No character yet"}
+          </span>
+        )}
         <span className="truncate text-sm text-muted-foreground">
           {seat.player ?? "Open seat"}
         </span>
@@ -177,6 +195,7 @@ export function PartyStrip({
             <ul className="grid auto-grid gap-3">
               {current.seats.map((seat) => (
                 <SeatCard
+                  worldId={worldId}
                   key={seat.key}
                   seat={seat}
                   image={

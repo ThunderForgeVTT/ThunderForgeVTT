@@ -10,15 +10,12 @@ import {
 import { BroughtByPlayers } from "@/components/world/staged/BroughtByPlayers";
 import { AbilityCompendiumTab } from "@/pages/world/compendium/AbilityCompendiumTab";
 import { AbilityPreviewPanel } from "@/pages/world/compendium/AbilityPreviewPanel";
-import { ActorPreviewPanel } from "@/pages/world/compendium/ActorPreviewPanel";
 import { BookListTab } from "@/pages/world/compendium/BookListTab";
 import { ItemCompendiumTab } from "@/pages/world/compendium/ItemCompendiumTab";
 import { ItemPreviewPanel } from "@/pages/world/compendium/ItemPreviewPanel";
 import { LorePreview } from "@/pages/world/lore/LorePreview";
-import { NpcCompendiumTab } from "@/pages/world/compendium/NpcCompendiumTab";
 import { LoreMarkdownRenderer } from "@/pages/world/lore/LoreMarkdownRenderer";
 import type { WorldAbilityRecord } from "@/types/ability";
-import type { WorldActorRecord } from "@/types/actor";
 import { useAssistantWrites } from "@/pages/world/useAssistantWrites";
 
 /**
@@ -38,7 +35,6 @@ interface SectionProps {
 }
 
 /** A list beside the preview of what is selected in it, from `lg` up. */
-const ACTOR_KINDS = ["actor"] as const;
 const ITEM_KINDS = ["item"] as const;
 const ABILITY_KINDS = ["ability"] as const;
 
@@ -49,7 +45,7 @@ const LIST_AND_PREVIEW = "grid gap-4 lg:grid-cols-[2fr_1fr]";
  * (a reserved lore entry, edited from System settings). Shown above NPCs, at
  * the top of the compendium; nothing at all until a Game Master writes it.
  */
-function CompendiumIntroduction({ worldId }: { worldId: string }) {
+export function CompendiumIntroduction({ worldId }: { worldId: string }) {
   const [html, setHtml] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -71,42 +67,6 @@ function CompendiumIntroduction({ worldId }: { worldId: string }) {
       className="max-w-[75ch] text-sm text-muted-foreground"
     />
   ) : null;
-}
-
-export function NpcsSection({
-  worldId,
-  isGm,
-  gameSystemId,
-}: SectionProps & { gameSystemId: string | null | undefined }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [roster, setRoster] = useState<WorldActorRecord[]>([]);
-  // Spec 107: an assistant's new character arrives without a reload.
-  const written = useAssistantWrites(worldId, ACTOR_KINDS);
-  const selected = useMemo(
-    () => roster.find((actor) => actor.id === selectedId) ?? null,
-    [roster, selectedId],
-  );
-  return (
-    <div className="grid gap-4" data-testid="world-compendium-page">
-      <CompendiumIntroduction worldId={worldId} />
-      <div className={LIST_AND_PREVIEW}>
-        <NpcCompendiumTab
-          worldId={worldId}
-          gameSystemId={gameSystemId ?? undefined}
-          onSelect={setSelectedId}
-          selectedActorId={selectedId}
-          isGm={isGm}
-          onRosterLoaded={setRoster}
-          refreshKey={written}
-        />
-        <ActorPreviewPanel
-          worldId={worldId}
-          actor={selected}
-          onClose={() => setSelectedId(null)}
-        />
-      </div>
-    </div>
-  );
 }
 
 /** Spec 105 (FR-010): a preview; the lore has its own page now. */

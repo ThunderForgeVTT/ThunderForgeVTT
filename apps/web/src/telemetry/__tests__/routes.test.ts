@@ -27,6 +27,19 @@ describe("routeTemplate", () => {
     );
   });
 
+  it("reports the Actors page without what was searched or filtered", () => {
+    const address = new URL(
+      "https://table.example/world/w1/actors?q=Strahd&player=u1&class=Rogue",
+    );
+    expect(routeTemplate(address.pathname)).toBe("/world/:id/actors");
+    const source = readFileSync(path.resolve(here, "../routes.ts"), "utf8");
+    const index = readFileSync(path.resolve(here, "../index.ts"), "utf8");
+    // Only the path is ever read from the address; its query holds names.
+    for (const text of [source, index]) {
+      expect(text).not.toMatch(/location\.(search|href|hash)/);
+    }
+  });
+
   it("names the root and the unknown", () => {
     expect(routeTemplate("/")).toBe("/");
     expect(routeTemplate("/no/such/page/anywhere")).toBe(UNKNOWN_ROUTE);
