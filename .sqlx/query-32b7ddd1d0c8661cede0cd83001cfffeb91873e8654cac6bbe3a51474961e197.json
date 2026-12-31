@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_system_data\n             (actor_id, game_system_id, ability_data, trait_data, created_by, updated_by)\n         VALUES ($1, 'generic', '{\"str\": 12}', '{\"class\": \"Wizard\"}', $2, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "32b7ddd1d0c8661cede0cd83001cfffeb91873e8654cac6bbe3a51474961e197"
+}

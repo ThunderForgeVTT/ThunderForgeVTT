@@ -60,9 +60,10 @@ pub mod queries;
 pub mod scene_time;
 pub mod world_system_settings;
 pub use queries::{
-    AbilityQuery, AbilityVocabularyQuery, ActorQuery, AdminQuery, HealthcheckQuery, InventoryQuery,
-    InviteQuery, ItemQuery, LoreQuery, LoreSyncQuery, ModerationQuery, RollQuery, SceneQuery,
-    UserQuery, WorldContentQuery, WorldEventsSinceQuery, WorldSyncPlanQuery,
+    AbilityQuery, AbilityVocabularyQuery, ActorQuery, ActorsGalleryQuery, AdminQuery,
+    HealthcheckQuery, InventoryQuery, InviteQuery, ItemQuery, LoreQuery, LoreSyncQuery,
+    ModerationQuery, RollQuery, SceneQuery, UserQuery, WorldContentQuery, WorldEventsSinceQuery,
+    WorldSyncPlanQuery,
 };
 
 // Phase 4.10.B: Invite & Membership mutations for multiplayer campaigns
@@ -297,7 +298,9 @@ pub mod rules;
 // Spec 017: actor "available for claiming" flag, atomic claiming,
 // player-created characters, and GM un-claim.
 pub mod mutations_actor_claims;
+pub mod mutations_actor_conversion;
 pub use mutations_actor_claims::{ActorClaimMutation, ActorClaimQuery};
+pub use mutations_actor_conversion::ActorConversionMutation;
 
 // Admin types are now in admin_types.rs module (Phase 4.9.Z Step 2)
 
@@ -495,6 +498,7 @@ pub struct QueryRoot(
     crate::discord::role_limits::DiscordRoleQuery,
     sheet_import_link::SheetImportLinkQuery,
     ActorQuery,
+    ActorsGalleryQuery,
     ActorPermissionQuery,
     ActorShareQuery,
     mutations_instance_access::InstanceAccessQuery,
@@ -761,6 +765,7 @@ pub struct MutationRoot(
     RollCheckMutation,
     RerollMutation,
     ActorClaimMutation,
+    ActorConversionMutation,
     // Spec 031 (FR-046): per-player authoring tool grants.
     AuthoringToolMutation,
     ChatMutation,

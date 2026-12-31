@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE world_actors SET available_for_claim = $2 WHERE id = $1\n           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,\n                     owned_by, is_public, is_npc, created_at, updated_at, description,\n                     available_for_claim, is_unique, visible_to_players, art_locked,\n                     origin AS \"origin: ContentOrigin\"",
+  "query": "SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,\n                  owned_by, is_public, is_npc, created_at, updated_at, description,\n                  available_for_claim, is_unique, visible_to_players, art_locked,\n                  origin AS \"origin: ContentOrigin\"\n           FROM world_actors WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -214,8 +214,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Bool"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -239,5 +238,5 @@
       false
     ]
   },
-  "hash": "d6534eb76820195ca29a5b3229b36e43704019bce46a09e099add3f2cfb93b5b"
+  "hash": "30d8b61eaf338aee1f7f6eb4389bd5fec1d8b4434d2a116a63ef68ddc876e103"
 }

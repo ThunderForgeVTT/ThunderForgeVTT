@@ -142,6 +142,10 @@ fn ungranted_ids(conn: &mut TestDb, user: Uuid, world: Uuid) -> BTreeMap<IdKind,
         // an id leading nowhere is refused the same way, and its `actorId`
         // is the other world's actor.
         (IdKind::ActorImport, Uuid::new_v4()),
+        // Spec 129: a picture reference and a place's view; one
+        // leading nowhere is refused the same way.
+        (IdKind::PictureReference, Uuid::new_v4()),
+        (IdKind::PlaceView, Uuid::new_v4()),
         // Spec 125: a real share with the other world, and a real request
         // through it awaiting the person's own decision, so it is theirs
         // and only the grant stands in the way.

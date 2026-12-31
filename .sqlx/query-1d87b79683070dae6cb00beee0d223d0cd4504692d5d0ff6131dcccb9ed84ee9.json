@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_moderation_actions\n             (case_id, action_type, entity_type, entity_id, world_id,\n              claimant_name, claimant_contact, copyrighted_work_description,\n              infringing_material_location, good_faith_statement, accuracy_statement,\n              signature, validity_result)\n         VALUES ($1, 'content_disabled', 'world_actor', $2, $3, 'Acme Corp',\n                 'legal@acme.example', 'Acme Sourcebook', 'here', true, true, 'Jane', 'valid')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d87b79683070dae6cb00beee0d223d0cd4504692d5d0ff6131dcccb9ed84ee9"
+}

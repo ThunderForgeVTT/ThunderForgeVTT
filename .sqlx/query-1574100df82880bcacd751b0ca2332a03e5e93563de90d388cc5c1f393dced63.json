@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_play_pauses\n           (id, world_id, world_name, paused_by, paused_by_name, grounds, created_by, updated_by)\n         VALUES ($1, $2, 'A World', $3, 'operator', 'Spec 132 test pause', $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1574100df82880bcacd751b0ca2332a03e5e93563de90d388cc5c1f393dced63"
+}
