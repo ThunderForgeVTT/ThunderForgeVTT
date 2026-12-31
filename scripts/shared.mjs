@@ -1,4 +1,4 @@
-import { spawn } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import {
@@ -17,40 +17,10 @@ const __dirname = dirname(__filename);
 
 export const ROOT_DIR = join(__dirname, "..");
 const ENGINE_DIR = join(ROOT_DIR, "crates/thunderforge-engine");
-const ENGINE_SRC_DIR = join(ENGINE_DIR, "src");
-const ENGINE_CARGO_TOML = join(ENGINE_DIR, "Cargo.toml");
 const ENGINE_PKG_DIR = join(ROOT_DIR, "dist/engine");
 const PDF_DIR = join(ROOT_DIR, "crates/thunderforge-pdf");
-/**
- * The crates the PDF reader is built out of besides its own.
- *
- * `thunderforge-content` holds the readers that turn a book's text into a
- * system's content, and `thunderforge-canvas-core` the types they speak. Both
- * are compiled into the wasm, so both belong in the hash below — a bundle that
- * is present but stale does not fail, it succeeds for the wrong reason, which
- * is the whole point of hashing inputs rather than checking the package
- * exists.
- */
-const PDF_SOURCE_DIRS = [
-  PDF_DIR,
-  join(ROOT_DIR, "crates/thunderforge-content"),
-  join(ROOT_DIR, "crates/thunderforge-canvas-core"),
-];
 const PDF_PKG_DIR = join(ROOT_DIR, "dist/pdf");
 const COMBAT_DIR = join(ROOT_DIR, "crates/thunderforge-combat");
-/**
- * The crates the fight rules are built out of (spec 079, ADR-113): the rules
- * themselves, the dice they roll, and the geometry reach is measured with.
- * Hashed for the PDF reader's reason: present but stale succeeds wrongly.
- */
-const COMBAT_SOURCE_DIRS = [
-  COMBAT_DIR,
-  // Spec 126: what conditions, saves and criticals do, which the fight rules
-  // call; compiled into the same wasm package.
-  join(ROOT_DIR, "crates/thunderforge-rules"),
-  join(ROOT_DIR, "crates/thunderforge-dice"),
-  join(ROOT_DIR, "crates/thunderforge-canvas-core"),
-];
 const COMBAT_PKG_DIR = join(ROOT_DIR, "dist/combat");
 const ENGINE_PKG_SUM = join(ENGINE_PKG_DIR, "pkg.sum");
 const ENGINE_PKG_PACKAGE_JSON = join(ENGINE_PKG_DIR, "package.json");
@@ -177,25 +147,59 @@ function hashDirectoryRecursive(hash, dirPath) {
 }
 
 /**
- * The workspace crates the engine is built from, read out of its own
- * `Cargo.toml` rather than listed here.
+ * A crate's directory and those of every workspace crate it is built from,
+ * however deep, read out of the manifests' own `path` dependencies.
  *
- * Derived on purpose: a hardcoded list is a list that goes stale the day
- * someone adds a `path` dependency, and the symptom of it being stale is a
- * silently skipped rebuild — the worst failure available here, because it
- * looks like it worked. Whatever the engine says it depends on is what gets
- * hashed.
+ * Derived on purpose: a hardcoded list goes stale the day someone adds a
+ * dependency, and the symptom is a silently skipped rebuild, the worst
+ * failure available here because it looks like it worked. (The PDF reader's
+ * list once missed `thunderforge-rules`, which `thunderforge-content` uses.)
+ * Dev-dependencies are followed too: hashing too much only costs a rebuild.
  */
-function engineLocalCrateDirs() {
-  if (!existsSync(ENGINE_CARGO_TOML)) {
-    return [];
+export function crateClosure(crateDir) {
+  const seen = new Set();
+  const visit = (dir) => {
+    const manifestPath = join(dir, "Cargo.toml");
+    if (seen.has(dir) || !existsSync(manifestPath)) return;
+    seen.add(dir);
+    const manifest = readFileSync(manifestPath, "utf-8");
+    for (const match of manifest.matchAll(/\bpath\s*=\s*"([^"]+)"/g)) {
+      visit(join(dir, match[1]));
+    }
+  };
+  visit(crateDir);
+  return [...seen].sort();
+}
+
+let rustcVersion;
+
+/**
+ * Everything a wasm package is built from: the crate and the workspace crates
+ * in it, the workspace manifest (profiles) and lockfile, cargo's config and
+ * the compiler. Hashed rather than checking that the package exists, because
+ * a bundle that is present but stale does not fail, it succeeds for the wrong
+ * reason. The lockfile alone does not cover it: a path dependency's contents
+ * are not in there.
+ */
+function hashCrateInputs(crateDir) {
+  const hash = createHash("sha256");
+  for (const file of [
+    WORKSPACE_CARGO_TOML,
+    WORKSPACE_CARGO_LOCK,
+    join(ROOT_DIR, ".cargo/config.toml"),
+  ]) {
+    if (existsSync(file)) hashFile(hash, file);
   }
-  const manifest = readFileSync(ENGINE_CARGO_TOML, "utf-8");
-  const dirs = new Set();
-  for (const match of manifest.matchAll(/path\s*=\s*"([^"]+)"/g)) {
-    dirs.add(join(ENGINE_DIR, match[1]));
+  for (const dir of crateClosure(crateDir)) {
+    hashFile(hash, join(dir, "Cargo.toml"));
+    const src = join(dir, "src");
+    if (existsSync(src)) hashDirectoryRecursive(hash, src);
   }
-  return [...dirs].sort();
+  rustcVersion ??=
+    spawnSync("rustc", ["-V"], { cwd: ROOT_DIR, encoding: "utf-8" }).stdout ??
+    "";
+  hash.update(rustcVersion);
+  return hash;
 }
 
 /**
@@ -218,38 +222,7 @@ export function getEngineInputsHash(
   profile = engineProfile(),
   { buildEnv = engineBuildEnv(profile) } = {},
 ) {
-  const hash = createHash("sha256");
-
-  if (existsSync(WORKSPACE_CARGO_TOML)) {
-    hashFile(hash, WORKSPACE_CARGO_TOML);
-  }
-
-  if (existsSync(WORKSPACE_CARGO_LOCK)) {
-    hashFile(hash, WORKSPACE_CARGO_LOCK);
-  }
-
-  hashFile(hash, ENGINE_CARGO_TOML);
-  hashDirectoryRecursive(hash, ENGINE_SRC_DIR);
-
-  // The engine is not only `crates/thunderforge-engine`. It compiles `crates/thunderforge-*`
-  // in, and editing one of those used to leave this hash unchanged: the dev
-  // loop would report "Engine is up to date, skipping build" and serve the
-  // previous wasm. Every cache change lives in those crates, so the whole of
-  // spec 028 was invisible to the dev loop — and a test run against a stale
-  // bundle does not fail, it passes for the wrong reason.
-  //
-  // `Cargo.lock` does not cover this either: a path dependency's *contents*
-  // are not in it, only the fact of it.
-  for (const crateDir of engineLocalCrateDirs()) {
-    const crateManifest = join(crateDir, "Cargo.toml");
-    if (existsSync(crateManifest)) {
-      hashFile(hash, crateManifest);
-    }
-    const crateSrc = join(crateDir, "src");
-    if (existsSync(crateSrc)) {
-      hashDirectoryRecursive(hash, crateSrc);
-    }
-  }
+  const hash = hashCrateInputs(ENGINE_DIR);
   // The profile is part of the cache key. Without it, switching between dev
   // and release leaves pkg.sum matching and the rebuild is silently skipped —
   // you would get whichever bundle happened to be on disk, which is the worst
@@ -293,13 +266,11 @@ export function engineProfile(defaultProfile = "release") {
 /**
  * Whether to skip `wasm-opt` on a release build.
  *
- * Measured on this repo: `cargo build --release` takes about 35 seconds and
- * `wasm-opt` takes the rest of a multi-minute build. Neither gets much from
- * more cores — `[profile.release]` sets `codegen-units = 1` on purpose, and
- * `wasm-opt` (binaryen 117, 2026-10-14) already runs its function passes on
- * every core, with whole-module passes serial between them — so a bigger
- * machine does not help. Skipping the optimiser is the only lever that moves
- * the number; keeping the output (`pkg.sum`) is what avoids paying it again.
+ * Measured on this repo (2026-12-29, 32 threads): the release compile takes
+ * about three minutes and `wasm-opt` 15 seconds, with the binaryen 130 that
+ * wasm-pack 0.15.1 and later fetch. Binaryen 117, from older ones, took six
+ * minutes over the same module for the same size, so an older wasm-pack on a
+ * laptop is worth updating before reaching for this.
  *
  * The cost is real: an unoptimised module is larger for the browser to fetch
  * and compile, and slower to run. That is why this is opt-in per run rather
@@ -390,24 +361,8 @@ export async function buildPdf() {
   log("pdf", "Build complete and pkg.sum updated.");
 }
 
-/**
- * What the PDF reader is built from.
- *
- * Hashed rather than merely checking the package exists, for the reason the
- * engine's own note above records the hard way: a bundle that is present but
- * stale does not fail, it succeeds for the wrong reason. Editing the crate and
- * being served the previous wasm is exactly the kind of wrong nobody notices.
- */
 function getPdfInputsHash() {
-  const hash = createHash("sha256");
-  if (existsSync(WORKSPACE_CARGO_LOCK)) {
-    hashFile(hash, WORKSPACE_CARGO_LOCK);
-  }
-  for (const dir of PDF_SOURCE_DIRS) {
-    hashFile(hash, join(dir, "Cargo.toml"));
-    hashDirectoryRecursive(hash, join(dir, "src"));
-  }
-  return hash.digest("hex");
+  return hashCrateInputs(PDF_DIR).digest("hex");
 }
 
 export async function ensurePdfBuild({ force = false } = {}) {
@@ -447,40 +402,23 @@ function sheetReaderCrates() {
     });
 }
 
-/** What a sheet reader is built from: its own crate, the core, the PDF reader. */
-function getSheetReaderInputsHash(dir) {
-  const hash = createHash("sha256");
-  if (existsSync(WORKSPACE_CARGO_LOCK)) {
-    hashFile(hash, WORKSPACE_CARGO_LOCK);
-  }
-  for (const source of [
-    dir,
-    join(ROOT_DIR, "crates/thunderforge-sheet-import"),
-    ...PDF_SOURCE_DIRS,
-  ]) {
-    hashFile(hash, join(source, "Cargo.toml"));
-    hashDirectoryRecursive(hash, join(source, "src"));
-  }
-  return hash.digest("hex");
-}
-
 /**
  * Build every pack's sheet reader for the browser, into
  * `dist/sheet-<system>` as `@thunderforge/sheet-<system>`. Release only, for
  * the PDF reader's reason.
  */
 export async function buildSheetReaders({ force = false } = {}) {
-  for (const { system, dir } of sheetReaderCrates()) {
+  const build = async ({ system, dir }) => {
     const outDir = join(ROOT_DIR, "dist", `sheet-${system}`);
     const sumPath = join(outDir, "pkg.sum");
-    const inputs = getSheetReaderInputsHash(dir);
+    const inputs = hashCrateInputs(dir).digest("hex");
     if (
       !force &&
       existsSync(sumPath) &&
       readFileSync(sumPath, "utf-8").trim() === inputs
     ) {
       log("sheet", `The ${system} sheet reader is up to date, skipping build...`);
-      continue;
+      return;
     }
     log("sheet", `Building the ${system} sheet reader...`);
     const child = spawnManaged(
@@ -499,7 +437,8 @@ export async function buildSheetReaders({ force = false } = {}) {
     writeFileSync(manifest, JSON.stringify(pkg, null, 2), "utf-8");
     writeFileSync(sumPath, inputs, "utf-8");
     log("sheet", `The ${system} sheet reader is built and pkg.sum updated.`);
-  }
+  };
+  await Promise.all(sheetReaderCrates().map(build));
 }
 
 const DICE_DIR = join(ROOT_DIR, "crates/thunderforge-dice");
@@ -530,15 +469,8 @@ export async function buildDice() {
   log("dice", "Build complete and pkg.sum updated.");
 }
 
-/** What the dice are built from; hashed for the PDF reader's reason. */
 function getDiceInputsHash() {
-  const hash = createHash("sha256");
-  if (existsSync(WORKSPACE_CARGO_LOCK)) {
-    hashFile(hash, WORKSPACE_CARGO_LOCK);
-  }
-  hashFile(hash, join(DICE_DIR, "Cargo.toml"));
-  hashDirectoryRecursive(hash, join(DICE_DIR, "src"));
-  return hash.digest("hex");
+  return hashCrateInputs(DICE_DIR).digest("hex");
 }
 
 export async function ensureDiceBuild({ force = false } = {}) {
@@ -583,15 +515,7 @@ export async function buildCombat() {
 }
 
 function getCombatInputsHash() {
-  const hash = createHash("sha256");
-  if (existsSync(WORKSPACE_CARGO_LOCK)) {
-    hashFile(hash, WORKSPACE_CARGO_LOCK);
-  }
-  for (const dir of COMBAT_SOURCE_DIRS) {
-    hashFile(hash, join(dir, "Cargo.toml"));
-    hashDirectoryRecursive(hash, join(dir, "src"));
-  }
-  return hash.digest("hex");
+  return hashCrateInputs(COMBAT_DIR).digest("hex");
 }
 
 export async function ensureCombatBuild({ force = false } = {}) {

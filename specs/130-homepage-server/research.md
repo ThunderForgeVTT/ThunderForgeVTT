@@ -58,6 +58,18 @@ bundle, which follows the same caching rule.
 | A GitHub answer that is neither good nor listed in nginx's stale rule (401, 404) no longer replaces the last good one | FR-011 wants the last good answer kept |
 | A failed GitHub request without a last good answer gives a short fixed JSON body, with no text from GitHub | FR-015; the page reads only whether it succeeded |
 | The last good answer expires a week after it was fetched, not a week after it was last asked for | what FR-011 says |
+| The security headers are on every answer; nginx leaves some off hashed files, served configs, `engine.json` and the redirect | the serving contract asks for them everywhere; found by T016 |
+| A folder's address (`/room/`) is 404, not 403 | the contract's "anything else"; nothing links to one; found by T016 |
+| `/telemetry.json`, `/demo` and `/healthz` refuse methods other than GET and HEAD with 405; nginx answers them | the contract is GET and HEAD only; found by T016 |
+| GitHub's `ETag`, request id and own `Cache-Control` are not passed on; nginx hides only the headers it was told to | the window contract; found by T024 |
+| The visitor's `Referer`, `X-Forwarded-For` and other headers are not sent to GitHub; nginx replaces only the ones it was told to | the window contract, and better for the visitor; found by T024 |
+| A redirect or a 500 from GitHub is answered with 502; nginx passes it on | the window contract; found by T024 |
+| The 400 for a bad page number is `no-store`; nginx lets it be kept for five minutes | the window contract; found by T024 |
+| A GitHub that does not answer gives 504 after 10 seconds; nginx waits 60 | the window contract; found by T024 |
+
+T024 also found that nginx passed `POST`, `PUT`, `PATCH` and `DELETE` on
+`/gh/*` to GitHub with our token. That is not accepted: the template now
+answers them with 405, as our server does.
 
 The serving checks hold this list. Any other difference fails them.
 

@@ -420,6 +420,8 @@ function entryFor(record: Row, state: DemoState): Row | null {
           : facetRows([record.rerollSpent as string])[0],
       rerollOffers: facetRows(offersFor(record, state)),
       rerollUntil: until === null ? null : new Date(until).toISOString(),
+      // No assistant and no Discord reaches the demo: every roll is the app's.
+      source: "APP",
     };
   }
   if (visibility === "gm_eyes") {

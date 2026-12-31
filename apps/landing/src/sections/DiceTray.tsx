@@ -27,9 +27,13 @@ const PRESETS = [
   { label: "Fate", formula: "4dF" },
 ];
 
+const DISC = "M20 3A17 17 0 1 1 19.9 3Z";
+
 function shape(sides: Sides): string {
   // Outline per die, in a 40 x 40 box.
   if (sides === "Fate" || sides === "Coin") return "M6 6H34V34H6Z";
+  // A die of listed faces is a disc whatever it lists, as on the table.
+  if ("Faces" in sides) return DISC;
   switch (sides.Numeric) {
     case 4:
       return "M20 4L36 34H4Z";
@@ -45,7 +49,7 @@ function shape(sides: Sides): string {
     case 20:
       return "M20 2L36 11V29L20 38L4 29V11Z";
     default:
-      return "M20 3A17 17 0 1 1 19.9 3Z";
+      return DISC;
   }
 }
 

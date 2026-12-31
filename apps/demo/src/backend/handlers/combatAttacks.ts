@@ -342,6 +342,9 @@ function offerRow(state: DemoState, offer: Row): Row {
     sceneId: offer.sceneId,
     attackId: offer.attackId,
     kind: offer.kind,
+    // Every offer here is a hit's damage, whole: no saves, no typed parts.
+    offerKind: offer.kind,
+    parts: [],
     amount: offer.amount,
     target: party(state, offer.targetTokenId, label),
     status: offer.status,
@@ -386,6 +389,7 @@ function attackRow(state: DemoState, attack: Row): Row {
     flags: (attack.flags as string[])
       .map(enumOf)
       .filter((f) => gm || f !== "NO_REACH_DECLARED"),
+    reasons: attack.reasons ?? [],
     actionCost: attack.actionCost,
     offer: offer ? offerRow(state, offer) : null,
     multiattackOf: attack.multiattackOf,
@@ -561,6 +565,7 @@ async function makeAttack({ input }: Args): Promise<Row[]> {
     outcome: enumOf(part.outcome),
     distance: measured.distance,
     flags,
+    reasons: [...toHit.facets, ...(part.damage ? damage.facets : [])],
     actionCost: cost,
     attackerKind: attacker.lair ? "LAIR" : "CREATURE",
     createdAt: at,
@@ -698,6 +703,11 @@ export async function rerollAttack(
     toHit: resolutionRow(resolution, total),
     damage: damage ? resolutionRow(damage.resolution, damage.value) : null,
     outcome,
+    reasons: [
+      ...((state.rolls?.find((roll) => roll.id === newRollId)?.facets as
+        string[] | undefined) ?? []),
+      ...(damage ? shaped.facets : []),
+    ],
     rerollOf: first.id,
     createdAt: at,
   };

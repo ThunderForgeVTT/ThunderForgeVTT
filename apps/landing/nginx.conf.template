@@ -212,7 +212,9 @@ server {
 
   # GitHub, read-only and cached. Each path maps to exactly one GitHub URL
   # (the query string a visitor sends is never forwarded), so nobody can spend
-  # the token on anything else or fill the cache with variants.
+  # the token on anything else or fill the cache with variants. nginx would
+  # pass any method on, token and body included, so each refuses all but GET
+  # and HEAD itself: an `if` out here does not reach the inner locations.
   location /gh/ {
     proxy_http_version 1.1;
     proxy_set_header Connection "";
@@ -249,16 +251,25 @@ server {
     add_header X-Content-Type-Options nosniff always;
 
     location = /gh/repo {
+      if ($request_method !~ "^(GET|HEAD)$") {
+        return 405;
+      }
       set $gh "/repos/ThunderForgeVTT/ThunderForgeVTT";
       proxy_cache_key "repo";
       proxy_pass https://github_api$gh;
     }
     location = /gh/contributors {
+      if ($request_method !~ "^(GET|HEAD)$") {
+        return 405;
+      }
       set $gh "/repos/ThunderForgeVTT/ThunderForgeVTT/contributors?per_page=100";
       proxy_cache_key "contributors";
       proxy_pass https://github_api$gh;
     }
     location = /gh/stargazers {
+      if ($request_method !~ "^(GET|HEAD)$") {
+        return 405;
+      }
       if ($arg_page !~ "^[1-9][0-9]?$") {
         return 400;
       }

@@ -90,6 +90,8 @@ function combatantRow(r: Rules, state: DemoState, combatant: Row): Row {
       movement: b.movement,
       legendary: b.legendary,
       unit: b.unit,
+      // The demo keeps no conditions, and only a condition changes a speed.
+      movementReasons: [],
     };
   }
   // `load_combat`: a player is not told the name of a creature whose name

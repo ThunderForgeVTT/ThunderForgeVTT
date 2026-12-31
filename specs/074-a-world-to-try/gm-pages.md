@@ -60,7 +60,7 @@ also walked in `demo-pages.spec.ts` and `demo-board.spec.ts`.
 | `/` | works: lands on the demo world's dashboard | "the root lands on the demo world, and play opens the board" |
 | `/welcome` | works | "every other page opens with nothing refused" |
 | `/worlds` | works: one world listed | same |
-| `/worlds/create` | notice: the starting maps are not read ("That feature"); **Create world** is refused as "Creating another world" | "pages that reach for a server say which part …"; "creating another world is refused by name, from the page that offers it" |
+| `/worlds/create` | works: opens with no starting map to pick; **Create world** is refused as "Creating another world" | "every other page opens with nothing refused"; "creating another world is refused by name, from the page that offers it" |
 | `/library` | works: empty | "every other page opens with nothing refused" |
 | `/library/:compendiumId` | notice: "The compendium library" | "pages that reach for a server say which part …" |
 
@@ -73,7 +73,9 @@ also walked in `demo-pages.spec.ts` and `demo-board.spec.ts`.
 | `/world/:id/staging` | works | same; `demo-pages.spec.ts` (sidebar walk) |
 | `/world/:id/actor-select` | works | "every other page opens with nothing refused" |
 | `/world/:id/collections` | works | same |
-| `/world/:id/compendium` (NPCs, Lore, Items, Books, Abilities tabs) | works; the Books tab says the world holds no books; **Import a book** is refused as "Importing a book" | same; `demo-pages.spec.ts` (Books tab); `demo-limits.spec.ts` |
+| `/world/:id/npcs`, `/items`, `/books`, `/abilities` | works; the Books page says the world holds no books; **Import a book** is refused as "Importing a book" | same; `demo-pages.spec.ts` (Books page); `demo-limits.spec.ts` |
+| `/world/:id/compendium` | works: sends the Game Master on to the page of its `?tab=`, NPCs without one; "Brought by players" stays here | same |
+| `/world/:id/rules` | works: the coverage is counted from the system the demo ships | same; `demo-pages.spec.ts` (sidebar walk) |
 | `/world/:id/compendium/npc/new` | works | "every other page opens with nothing refused" |
 | `/world/:id/compendium/npc/:actorId/edit` | works | "the pages of the seeded fighter and the first scene open with nothing refused" |
 | `/world/:id/compendium/item/new` | works | "every other page opens with nothing refused" |
@@ -82,7 +84,7 @@ also walked in `demo-pages.spec.ts` and `demo-board.spec.ts`.
 | `/world/:id/scenes/:sceneId` | works, each credited | "the pages of the seeded fighter …"; `demo-pages.spec.ts` (maps) |
 | `/world/:id/players` | works: no Generate Join Link | "every other page opens with nothing refused"; `demo-pages.spec.ts` (controls) |
 | `/world/:id/actor/:actorId/view`, `/edit`, `/import` | works | "the pages of the seeded fighter …" |
-| `/world/:id/lore/:slug/view`, `/edit`, `/history` | works; uploading an image to lore is refused as "Uploading images to lore" (`refusalNames.ts`) | "every other page opens with nothing refused"; `demo-pages.spec.ts` (lore) |
+| `/world/:id/lore/:slug/view`, `/edit`, `/history` | works, at the entry's id (an old slug is sent on to it); uploading an image to lore is refused as "Uploading images to lore" (`refusalNames.ts`) | "every other page opens with nothing refused"; `demo-pages.spec.ts` (lore) |
 | `/world/:id/ability/:abilityId/view`, `/edit` | notice: the world ships no abilities ("That feature"; "Ability not found") | "pages that reach for a server say which part …" |
 | `/world/:id/item/:itemId/view`, `/edit` | notice: as above ("Item not found") | same |
 | `/world/:id/settings/system` | works; no Invite players card, no GIF from another site; the lore repository card says in its own words "Repository sync is not part of the demo." (`instanceRepositoryIntegration` is answered, not refused) | "every other page opens with nothing refused"; `demo-pages.spec.ts` (sidebar walk) |
@@ -96,9 +98,9 @@ setup routes each as their own row):
 
 - **absent**: 24 (3 setup, 3 sign-in, 16 admin, the provider return, the
   instance invitation)
-- **not part of the demo** (notice): 16 routes, plus 2 actions on pages
+- **not part of the demo** (notice): 15 routes, plus 2 actions on pages
   that otherwise work (Create world, Share)
-- **works**: 31 routes
+- **works**: 37 routes
 - **fixed** in T023: 1. A share link, and the sharing terms the dialog reads
   first, were refused as "Characters", "The compendium library" or "That
   feature"; `refusalNames.ts` now names them "Share links" (FR-013 lists

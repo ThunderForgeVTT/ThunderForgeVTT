@@ -39,14 +39,15 @@
  * to a widely-included header.
  *
  * So `.hooks/pre-commit` runs the flat-cost seven by id and `.hooks/pre-push`
- * runs all twenty-one. The point of the split is not that the compiled checks
+ * runs them all. The point of the split is not that the compiled checks
  * matter less; it is that a hook with an unbounded worst case teaches people
  * to pass `--no-verify`, and a gate that is routinely bypassed gates nothing.
  */
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -96,6 +97,7 @@ const steps = [
   },
   {
     id: "rust-lint",
+    compiles: true,
     name: "rust lint",
     cwd: ".",
     // `--all-targets` includes tests and benches, which is where lint debt
@@ -120,6 +122,7 @@ const steps = [
     // can lint it here. `--lib` rather than `--all-targets` because the unit
     // tests are host tests and are covered by the workspace run above.
     id: "engine-lint",
+    compiles: true,
     name: "engine lint (wasm)",
     cwd: ".",
     command: [
@@ -187,6 +190,8 @@ const steps = [
           "--ext",
           ".ts,.tsx",
           "--max-warnings=0",
+          // Some 1,500 files, split over four workers: 54 s down to 16 s.
+          "--concurrency=4",
         ],
   },
   {
@@ -224,6 +229,7 @@ const steps = [
     // this runs from the pre-push hook, often beside a live e2e run, and a
     // write there makes Vite full-reload every page under test.
     id: "sdk",
+    compiles: true,
     name: "sdk bindings",
     cwd: ".",
     command: fix
@@ -297,6 +303,7 @@ const steps = [
     // Compiled, so it belongs with clippy on push, not on commit. `--fix`
     // rewrites the file — it is generated, like the sdk bindings.
     id: "graphql-schema",
+    compiles: true,
     name: "graphql schema",
     cwd: ".",
     command: fix
@@ -445,7 +452,7 @@ const selected = steps.filter(
 
 /**
  * A full run remembers the tree it passed, and the next full run on the same
- * tree says so instead of repeating 21 checks (~4.5 minutes, most of it
+ * tree says so instead of repeating every check (~4.5 minutes, most of it
  * compiling). The usual case is verifying by hand and then pushing: the
  * pre-push hook ran everything a second time on identical files.
  *
@@ -510,18 +517,67 @@ if (full && !force && key && existsSync(stampPath)) {
   }
 }
 
-const results = [];
-for (const step of selected) {
-  process.stdout.write(`\n── ${step.name}${fix ? " (fixing)" : ""}\n`);
+/** Whether to keep colours, which the tools drop when writing to a pipe. */
+const color = process.stdout.isTTY
+  ? { FORCE_COLOR: "1", CARGO_TERM_COLOR: "always" }
+  : {};
+
+/** Runs one step and prints its output in one piece when it ends. */
+function runStep(step) {
   const [command, ...args] = step.command;
-  const run = spawnSync(command, args, {
-    cwd: path.join(repoRoot, step.cwd),
-    stdio: "inherit",
+  const started = Date.now();
+  process.stdout.write(`   started: ${step.name}\n`);
+  return new Promise((resolve) => {
+    const output = [];
+    const child = spawn(command, args, {
+      cwd: path.join(repoRoot, step.cwd),
+      env: { ...color, ...process.env },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let done = false;
+    // Both `error` and `close` fire for a tool that is not there.
+    const finish = (ok, detail) => {
+      if (done) return;
+      done = true;
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      process.stdout.write(
+        `\n── ${step.name}${fix ? " (fixing)" : ""} (${seconds}s)\n`,
+      );
+      process.stdout.write(Buffer.concat(output));
+      resolve({ name: step.name, ok, detail });
+    };
+    child.stdout.on("data", (chunk) => output.push(chunk));
+    child.stderr.on("data", (chunk) => output.push(chunk));
+    // A step that could not be started at all is a failure, not a pass — a
+    // missing toolchain must never read as "nothing to report".
+    child.on("error", (error) => finish(false, error.message));
+    child.on("close", (status, signal) =>
+      finish(status === 0, signal ? `killed by ${signal}` : undefined),
+    );
   });
-  // A step that could not be started at all is a failure, not a pass — a
-  // missing toolchain must never read as "nothing to report".
-  const ok = run.error === undefined && run.status === 0;
-  results.push({ name: step.name, ok, detail: run.error?.message });
+}
+
+/**
+ * The checks that compile share cargo's lock on `target/`, so they run one
+ * after another in a lane of their own; the rest only read files and run
+ * beside them. `--fix` keeps to one at a time: its steps rewrite the tree the
+ * others would be reading.
+ */
+const results = new Array(selected.length);
+async function lane(queue) {
+  for (let step = queue.shift(); step; step = queue.shift()) {
+    results[selected.indexOf(step)] = await runStep(step);
+  }
+}
+if (fix) {
+  await lane([...selected]);
+} else {
+  const reading = selected.filter((step) => !step.compiles);
+  const width = Math.min(4, availableParallelism());
+  await Promise.all([
+    lane(selected.filter((step) => step.compiles)),
+    ...Array.from({ length: width }, () => lane(reading)),
+  ]);
 }
 
 process.stdout.write("\n── summary\n");

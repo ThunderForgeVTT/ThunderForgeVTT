@@ -1,30 +1,58 @@
-//! `thunderforge-landing-server`: the log, the listener and `axum::serve`.
-//! Everything else is in the library.
+//! `thunderforge-landing-server`: the settings, the log, the listener and the
+//! signals. Everything else is in the library.
 
-use thunderforge_landing_server::app;
+use std::error::Error;
+use std::process::ExitCode;
+
+use axum::serve::Listener as _;
+use clap::Parser as _;
+use thunderforge_landing_server::config::{Config, Flags};
+use thunderforge_landing_server::github::Github;
+use thunderforge_landing_server::resilience::{Limits, install_panic_hook};
+use thunderforge_landing_server::{AppState, app, lifecycle};
 use tracing_subscriber::EnvFilter;
 
-/// The address in `contracts/settings.md`. It becomes a setting with T010.
-const LISTEN: &str = "0.0.0.0:8080";
-
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> ExitCode {
+    let flags = Flags::parse();
+    // Standard output is the access log's (contracts/log-and-metrics.md).
     tracing_subscriber::fmt()
         .json()
+        .with_writer(std::io::stderr)
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
+    install_panic_hook();
 
-    let listener = tokio::net::TcpListener::bind(LISTEN).await?;
-    tracing::info!(listen = LISTEN, "listening");
-    axum::serve(listener, app())
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    match run(flags).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(%error, "stopped");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(flags: Flags) -> Result<(), Box<dyn Error>> {
+    let (config, warnings) = Config::read(flags, |name| std::env::var(name).ok())?;
+    for warning in warnings {
+        tracing::warn!("{warning}");
+    }
+    lifecycle::check_site(&config.static_dir)?;
+
+    let app = app(&AppState {
+        static_dir: config.static_dir,
+        telemetry: config.telemetry,
+        limits: Limits::default(),
+        github: Github::start(&config.github_api, config.github_login)?,
+    });
+    let listener = lifecycle::listen(config.listen).await?;
+    tracing::info!(listen = %listener.local_addr()?, "listening");
+    lifecycle::serve(listener, app, asked_to_stop(), lifecycle::FINISH_WITHIN).await?;
     Ok(())
 }
 
 /// Kubernetes stops a pod with SIGTERM; a terminal stops it with Ctrl-C.
-/// Either one lets the requests in flight finish.
-async fn shutdown_signal() {
+async fn asked_to_stop() {
     let interrupt = async {
         let _ = tokio::signal::ctrl_c().await;
     };

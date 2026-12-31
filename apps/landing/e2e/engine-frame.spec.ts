@@ -123,10 +123,10 @@ test.describe("the engine", () => {
     expectClean(opened);
   });
 
-  test("seeded throws land on the crate's faces, Fate and d100 included", async ({ page }) => {
+  test("seeded throws land on the crate's faces, Fate, d100 and listed faces included", async ({ page }) => {
     const opened = await openLanding(page);
     await boot(page);
-    for (const [i, formula] of ["1d20+5", "4dF", "1d100", "4d6kh3", "8d6"].entries()) {
+    for (const [i, formula] of ["1d20+5", "4dF", "1d100", "4d6kh3", "8d6", "5d{10,20,30}kh3"].entries()) {
       const { detail, json } = seeded(formula, i + 3, `seeded-${i}`);
       await engine(page, "apply_world_command", json);
       const thrown = await landedOf(page, `seeded-${i}`);

@@ -27,16 +27,23 @@ listed() {
   return 1
 }
 
-failed=0
+files=()
 while IFS= read -r -d '' file; do
-  listed "$file" "${EXEMPT[@]}" && continue
-  [[ -f "$file" ]] || continue  # tracked but deleted-in-worktree (not yet staged)
-  lines=$(wc -l < "$file")
-  if [[ "$lines" -gt "$MAX_LINES" ]]; then
+  # Tracked but deleted in the worktree (not yet staged): nothing to measure.
+  [[ -f "$file" ]] && files+=("$file")
+done < <(git ls-files -z -- '*.rs' '*.ts' '*.tsx' '*.mts' '*.cts')
+
+failed=0
+# One `wc` for the lot: one per file took 22 s in the CI container. xargs may
+# split the list, and `wc` totals each part, so a line named "total" is skipped
+# (every real path here has an extension).
+while read -r lines file; do
+  [[ "$file" == total ]] && continue
+  if [[ "$lines" -gt "$MAX_LINES" ]] && ! listed "$file" "${EXEMPT[@]}"; then
     echo "FAIL: $file has $lines lines (max $MAX_LINES) — split it by responsibility (Rust: a module directory, see auth/ and map_import/; TypeScript: sibling modules or hooks, see pages/world/)"
     failed=1
   fi
-done < <(git ls-files -z -- '*.rs' '*.ts' '*.tsx' '*.mts' '*.cts')
+done < <(printf '%s\0' "${files[@]}" | xargs -0 wc -l)
 
 if [[ "$failed" -eq 0 ]]; then
   echo "OK: no tracked .rs/.ts/.tsx file exceeds $MAX_LINES lines (outside the exempt list)."

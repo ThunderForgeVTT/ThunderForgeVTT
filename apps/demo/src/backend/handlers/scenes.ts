@@ -225,6 +225,9 @@ function bringPartyToScene(input: Row): Row {
 }
 
 export const sceneQueries: Record<string, Handler> = {
+  // The demo ships no map to start a scene on, as an instance may not.
+  baseMaps: () => [],
+  defaultBaseMapId: () => null,
   scenes: () => {
     const state = demoState();
     return state.scenes.filter((s) => sees(state, s));
