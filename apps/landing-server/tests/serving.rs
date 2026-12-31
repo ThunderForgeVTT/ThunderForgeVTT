@@ -9,8 +9,10 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use tempfile::TempDir;
+use thunderforge_landing_server::access_log::AccessLog;
 use thunderforge_landing_server::config::GithubLogin;
 use thunderforge_landing_server::github::Github;
+use thunderforge_landing_server::metrics::Metrics;
 use thunderforge_landing_server::resilience::Limits;
 use thunderforge_landing_server::{AppState, app};
 use thunderforge_site::browser_telemetry;
@@ -53,7 +55,12 @@ fn write(root: &Path, path: &str, text: &str) {
 
 /// Nothing here asks GitHub, and nothing listens there.
 fn no_github() -> Github {
-    Github::start(&"http://127.0.0.1:1".parse().unwrap(), GithubLogin::None).unwrap()
+    Github::start(
+        &"http://127.0.0.1:1".parse().unwrap(),
+        GithubLogin::None,
+        &Metrics::new().unwrap(),
+    )
+    .unwrap()
 }
 
 fn site_with(settings: &[(&str, &str)]) -> Site {
@@ -92,6 +99,8 @@ fn site_with(settings: &[(&str, &str)]) -> Site {
             telemetry,
             limits: Limits::default(),
             github: no_github(),
+            metrics: Metrics::new().unwrap(),
+            access_log: AccessLog::new(std::io::sink()),
         }),
         _root: root,
     }
@@ -228,6 +237,8 @@ async fn the_health_check_answers_while_everything_else_is_refused() {
                 ..Limits::default()
             },
             github: no_github(),
+            metrics: Metrics::new().unwrap(),
+            access_log: AccessLog::new(std::io::sink()),
         }),
         _root: root,
     };

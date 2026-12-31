@@ -6,8 +6,10 @@ use std::process::ExitCode;
 
 use axum::serve::Listener as _;
 use clap::Parser as _;
+use thunderforge_landing_server::access_log::AccessLog;
 use thunderforge_landing_server::config::{Config, Flags};
 use thunderforge_landing_server::github::Github;
+use thunderforge_landing_server::metrics::{self, Counted, Metrics};
 use thunderforge_landing_server::resilience::{Limits, install_panic_hook};
 use thunderforge_landing_server::{AppState, app, lifecycle};
 use tracing_subscriber::EnvFilter;
@@ -39,15 +41,32 @@ async fn run(flags: Flags) -> Result<(), Box<dyn Error>> {
     }
     lifecycle::check_site(&config.static_dir)?;
 
-    let app = app(&AppState {
+    let metrics = Metrics::new()?;
+    let state = AppState {
         static_dir: config.static_dir,
         telemetry: config.telemetry,
         limits: Limits::default(),
-        github: Github::start(&config.github_api, config.github_login)?,
-    });
-    let listener = lifecycle::listen(config.listen).await?;
-    tracing::info!(listen = %listener.local_addr()?, "listening");
-    lifecycle::serve(listener, app, asked_to_stop(), lifecycle::FINISH_WITHIN).await?;
+        github: Github::start(&config.github_api, config.github_login, &metrics)?,
+        metrics,
+        access_log: AccessLog::stdout(),
+    };
+    // Both addresses first: a server nobody can watch must not start either.
+    let listener = Counted::new(lifecycle::listen(config.listen).await?, &state.metrics);
+    let private = lifecycle::listen(config.metrics_listen).await?;
+    tracing::info!(
+        listen = %listener.local_addr()?,
+        metrics = %private.local_addr()?,
+        "listening"
+    );
+    // Answers while the last requests finish, and ends with the process.
+    tokio::spawn(axum::serve(private, metrics::router(&state)).into_future());
+    lifecycle::serve(
+        listener,
+        app(&state),
+        asked_to_stop(),
+        lifecycle::FINISH_WITHIN,
+    )
+    .await?;
     Ok(())
 }
 
