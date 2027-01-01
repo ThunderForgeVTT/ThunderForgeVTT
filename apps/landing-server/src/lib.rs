@@ -17,6 +17,7 @@ pub mod config;
 pub mod github;
 mod headers;
 pub mod lifecycle;
+mod memory;
 pub mod metrics;
 pub mod resilience;
 mod site;

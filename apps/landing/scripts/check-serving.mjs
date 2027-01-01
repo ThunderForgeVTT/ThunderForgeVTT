@@ -126,6 +126,7 @@ const expect = (what, actual, wanted, other) => {
 const HEADERS = "R4: nginx leaves some of the security headers off some answers";
 const PAGE = "R3: nginx says nothing about caching the demo's page";
 const FOLDER = "R4: nginx refuses a folder's address with 403";
+const COPIES = "R4: nginx sends brotli copies of hashed files only";
 const METHOD = "R4: nginx answers a served config, a redirect and a health check to any method";
 
 const homepagePolicy = (origin) =>
@@ -212,7 +213,7 @@ const checkEncodings = async (get, engine, landingJs) => {
     }
   }
   const page = await get("/", { "accept-encoding": "gzip, br" });
-  expect("the page, gzip or br: Content-Encoding", page.headers["content-encoding"], "gzip");
+  expect("the page, gzip or br: Content-Encoding", page.headers["content-encoding"], "br", nginx("gzip", COPIES));
   const picky = await get("/", { "accept-encoding": "identity;q=0" });
   expect("the page, every encoding refused: status", picky.status, 200);
 };

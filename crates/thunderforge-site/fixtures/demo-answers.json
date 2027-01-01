@@ -1,0 +1,154 @@
+{
+  "about": "What a server that offers the demo answers (spec 130, US4). The homepage server's tests (apps/landing-server/tests/demo_parity.rs) and the game server's (crates/thunderforge-server/src/static_files/tests.rs) both read this. Every request is asked in every state. null means the header is absent. A state's config is the whole served config, without the environment and instanceId a server fills in for itself.",
+  "files": {
+    "index.html": "<!doctype html><title>the demo</title>",
+    "engine.json": "{\"entry\":\"assets/engine-D9SKK7e3.js\"}",
+    "maps/NOTICE.txt": "whose maps these are",
+    "assets/engine-D9SKK7e3.js": "export const engine = 'a script';",
+    "assets/engine_bg-D9SKK7e3.wasm": "an engine",
+    "assets/engine_bg-D9SKK7e3.wasm.br": "a small engine"
+  },
+  "states": [
+    {
+      "name": "nothing set",
+      "settings": {},
+      "restrictions": "connect-src 'self' data: blob: https://telemetry.thunderforge.dev",
+      "config": {
+        "enabled": true,
+        "endpoint": "https://telemetry.thunderforge.dev",
+        "sampleRate": 1.0,
+        "tier": "anonymous"
+      }
+    },
+    {
+      "name": "off",
+      "settings": { "TELEMETRY": "false" },
+      "restrictions": "connect-src 'self' data: blob:",
+      "config": { "enabled": false }
+    },
+    {
+      "name": "redirected",
+      "settings": {
+        "THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT": "https://otel.example.org/otlp",
+        "THUNDERFORGE_BROWSER_TELEMETRY_SAMPLE_RATE": "0.25",
+        "THUNDERFORGE_BROWSER_TELEMETRY_ENVIRONMENT": "game-night"
+      },
+      "restrictions": "connect-src 'self' data: blob: https://otel.example.org",
+      "config": {
+        "enabled": true,
+        "endpoint": "https://otel.example.org/otlp",
+        "sampleRate": 0.25,
+        "environment": "game-night",
+        "tier": "operator"
+      }
+    },
+    {
+      "name": "an endpoint browsers cannot send to",
+      "settings": {
+        "THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT": "collector:4317"
+      },
+      "restrictions": "connect-src 'self' data: blob:",
+      "config": {
+        "enabled": true,
+        "endpoint": "collector:4317",
+        "sampleRate": 1.0,
+        "tier": "anonymous"
+      }
+    }
+  ],
+  "every_answer": {
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin"
+  },
+  "requests": [
+    {
+      "path": "/demo/",
+      "status": 200,
+      "headers": { "content-type": "text/html", "cache-control": "no-cache" },
+      "body_of": "index.html"
+    },
+    {
+      "path": "/demo/worlds/crypt",
+      "status": 200,
+      "headers": { "content-type": "text/html", "cache-control": "no-cache" },
+      "body_of": "index.html"
+    },
+    {
+      "path": "/demo/maps",
+      "status": 200,
+      "headers": { "content-type": "text/html", "cache-control": "no-cache" },
+      "body_of": "index.html"
+    },
+    {
+      "path": "/demo/",
+      "ask": { "if-modified-since": "Thu, 31 Dec 2099 00:00:00 GMT" },
+      "status": 304,
+      "headers": { "cache-control": "no-cache" }
+    },
+    {
+      "path": "/demo/engine.json",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-cache"
+      },
+      "body_of": "engine.json"
+    },
+    {
+      "path": "/demo/maps/NOTICE.txt",
+      "status": 200,
+      "headers": { "content-type": "text/plain", "cache-control": "no-cache" },
+      "body_of": "maps/NOTICE.txt"
+    },
+    {
+      "path": "/demo/assets/engine-D9SKK7e3.js",
+      "status": 200,
+      "headers": {
+        "content-type": "text/javascript",
+        "cache-control": "public, max-age=31536000, immutable",
+        "content-encoding": null
+      },
+      "body_of": "assets/engine-D9SKK7e3.js"
+    },
+    {
+      "path": "/demo/assets/engine_bg-D9SKK7e3.wasm",
+      "status": 200,
+      "headers": {
+        "content-type": "application/wasm",
+        "cache-control": "public, max-age=31536000, immutable",
+        "content-encoding": null
+      },
+      "body_of": "assets/engine_bg-D9SKK7e3.wasm"
+    },
+    {
+      "path": "/demo/assets/engine_bg-D9SKK7e3.wasm",
+      "ask": { "accept-encoding": "br" },
+      "status": 200,
+      "headers": {
+        "content-type": "application/wasm",
+        "cache-control": "public, max-age=31536000, immutable",
+        "content-encoding": "br"
+      },
+      "body_of": "assets/engine_bg-D9SKK7e3.wasm.br"
+    },
+    {
+      "path": "/demo/assets/engine_bg-D9SKK7e3.wasm",
+      "ask": { "if-modified-since": "Thu, 31 Dec 2099 00:00:00 GMT" },
+      "status": 304,
+      "headers": { "cache-control": "public, max-age=31536000, immutable" }
+    },
+    {
+      "path": "/demo/assets/engine_bg-older.wasm",
+      "status": 404,
+      "headers": { "cache-control": null }
+    },
+    {
+      "path": "/demo/telemetry.json",
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "cache-control": "no-store"
+      }
+    }
+  ]
+}

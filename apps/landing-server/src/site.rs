@@ -6,7 +6,7 @@ use std::path::Path;
 use axum::Router;
 use axum::extract::Request;
 use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, Version, header};
-use axum::middleware::{Next, from_fn, map_response};
+use axum::middleware::{Next, from_fn, from_fn_with_state, map_response};
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::get_service;
 use thunderforge_site::caching::{asked_every_time, kept_forever};
@@ -16,6 +16,8 @@ use tower_http::CompressionLevel;
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{Predicate as _, SizeAbove};
 use tower_http::services::{ServeDir, ServeFile};
+
+use crate::memory::{Memory, from_memory};
 
 /// The page at `/`, in the site's folder.
 pub const HOMEPAGE: &str = "index.html";
@@ -36,7 +38,7 @@ pub fn router(folder: &Path, telemetry: &BrowserTelemetry) -> Router {
     let files = Router::new()
         .route_service(
             "/",
-            get_service(ServeFile::new(folder.join(HOMEPAGE)))
+            get_service(ServeFile::new(folder.join(HOMEPAGE)).precompressed_br())
                 .layer(map_response(asked_every_time)),
         )
         .nest_service(
@@ -51,12 +53,16 @@ pub fn router(folder: &Path, telemetry: &BrowserTelemetry) -> Router {
         .merge(demo::router(Some(&folder.join("demo")), telemetry))
         .merge(served_config::router(telemetry, || true))
         .fallback_service(
-            get_service(ServeDir::new(folder).append_index_html_on_directories(false))
-                .layer(map_response(asked_every_time)),
+            get_service(
+                ServeDir::new(folder)
+                    .append_index_html_on_directories(false)
+                    .precompressed_br(),
+            )
+            .layer(map_response(asked_every_time)),
         )
         .layer(from_fn(honest_ranges))
         .layer(from_fn(no_impossible_names));
-    compressed(files)
+    compressed(files).layer(from_fn_with_state(Memory::of(folder), from_memory))
 }
 
 /// `routes`, gzipped for a browser that accepts it.

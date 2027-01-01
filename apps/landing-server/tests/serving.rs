@@ -68,6 +68,9 @@ fn site_with(settings: &[(&str, &str)]) -> Site {
     let r = root.path();
     write(r, "secret.txt", SECRET);
     write(r, "site/index.html", HOME);
+    write(r, "site/index.html.br", "small home");
+    write(r, "site/maps/forge.json", SCRIPT);
+    write(r, "site/maps/forge.json.br", "small map");
     write(r, "site/brand-mark.svg", &format!("<svg>{SCRIPT}</svg>"));
     write(r, "site/social-card.png", &"png".repeat(50));
     write(r, "site/room/lamp.webp", "a lamp");
@@ -75,6 +78,9 @@ fn site_with(settings: &[(&str, &str)]) -> Site {
     write(r, "site/assets/index-abc.js.br", "small script");
     write(r, "site/assets/plain-abc.js", SCRIPT);
     write(r, "site/demo/index.html", DEMO);
+    write(r, "site/demo/index.html.br", "small demo");
+    write(r, "site/demo/maps/maps.json", SCRIPT);
+    write(r, "site/demo/maps/maps.json.br", "small maps");
     write(
         r,
         "site/demo/engine.json",
@@ -371,6 +377,38 @@ async fn a_hashed_file_goes_out_as_its_brotli_copy_typed_as_itself() {
 }
 
 #[tokio::test]
+async fn a_page_and_its_data_go_out_as_their_brotli_copies_and_are_asked_again() {
+    let site = site();
+    let brotli = ("accept-encoding", "gzip, deflate, br, zstd");
+    for (path, body, kind) in [
+        ("/", "small home", "text/html"),
+        ("/maps/forge.json", "small map", "application/json"),
+        ("/demo/", "small demo", "text/html"),
+        ("/demo/world/demo/play", "small demo", "text/html"),
+        ("/demo/maps/maps.json", "small maps", "application/json"),
+    ] {
+        let answer = site.ask("GET", path, &[brotli]).await;
+        assert_eq!(answer.text(), body, "{path}");
+        assert_eq!(answer.header("content-encoding"), Some("br"), "{path}");
+        assert_eq!(answer.header("content-type"), Some(kind), "{path}");
+        assert_eq!(answer.header("cache-control"), Some("no-cache"), "{path}");
+        assert_eq!(
+            answer
+                .header("vary")
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("accept-encoding"),
+            "{path}"
+        );
+        let tag = answer.header("etag").unwrap().to_owned();
+        let again = site
+            .ask("GET", path, &[brotli, ("if-none-match", &tag)])
+            .await;
+        assert_eq!(again.status, StatusCode::NOT_MODIFIED, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn other_text_is_gzipped_with_a_weak_tag() {
     let site = site();
     let gzip = [("accept-encoding", "gzip")];
@@ -528,6 +566,57 @@ async fn a_current_copy_is_not_sent_again() {
                 );
                 assert_eq!(again.header("cache-control"), Some(caching), "{path}");
                 assert!(again.body.is_empty());
+            }
+        }
+    }
+}
+
+/// The first answer comes from the folder and the next from memory.
+#[tokio::test]
+async fn memory_answers_as_the_folder_does() {
+    for path in ["/", "/assets/index-abc.js", "/demo/"] {
+        for encoding in ["", "gzip", "gzip, br"] {
+            let accept = ("accept-encoding", encoding);
+            let site = site();
+            let plain = site.ask("HEAD", path, &[]).await;
+            let tag = plain.header("etag").unwrap();
+            let weak = format!("W/{tag}");
+            let asked = [
+                vec![accept],
+                vec![accept, ("if-none-match", "\"old\"")],
+                vec![
+                    accept,
+                    ("if-none-match", "\"old\""),
+                    ("if-modified-since", plain.header("last-modified").unwrap()),
+                ],
+            ];
+            for headers in &asked {
+                let cold = self::site();
+                let folder = cold.ask("GET", path, headers).await;
+                site.ask("GET", path, &[accept]).await;
+                let memory = site.ask("GET", path, headers).await;
+                assert_eq!(memory.status, StatusCode::OK, "{path} {headers:?}");
+                assert_eq!(memory.status, folder.status, "{path} {headers:?}");
+                assert_eq!(memory.body, folder.body, "{path} {headers:?}");
+            }
+            let full = site.ask("GET", path, &[accept]).await;
+            let current = full.header("etag").unwrap();
+            for tag in [current, current.trim_start_matches("W/")]
+                .into_iter()
+                .chain((encoding.is_empty()).then_some(&*weak))
+            {
+                let again = site
+                    .ask("GET", path, &[accept, ("if-none-match", tag)])
+                    .await;
+                assert_eq!(again.status, StatusCode::NOT_MODIFIED, "{path} {tag}");
+                assert!(again.body.is_empty());
+                assert_eq!(again.header("etag"), Some(current));
+                for name in ["cache-control", "last-modified", "content-security-policy"] {
+                    assert_eq!(again.header(name), full.header(name), "{path} {name}");
+                }
+                for name in ["content-type", "content-encoding", "content-length"] {
+                    assert_eq!(again.header(name), None, "{path} {name}");
+                }
             }
         }
     }

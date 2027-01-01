@@ -40,8 +40,10 @@ off or the endpoint cannot be read.
 
 ## Compression
 
-- Hashed `js`, `css`, `wasm`, `svg` and `json` files with a `.br` copy are
-  sent as brotli to browsers that accept it, typed as the original.
+- Any file with a `.br` copy is sent as brotli to browsers that accept it,
+  typed as the original. The build writes one beside every page, script,
+  stylesheet, wasm, SVG, JSON, text file and source map, except the tiny
+  `engine.json`. nginx does so only for hashed files, and not source maps.
 - Other compressible answers (HTML, CSS, JavaScript, JSON, SVG, wasm) are
   gzipped at level 6 for browsers that accept it.
 - Both send `Vary: Accept-Encoding`. An answer compressed on the way out has a

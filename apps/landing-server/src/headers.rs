@@ -5,14 +5,15 @@ use std::sync::Arc;
 
 use axum::body::{Body, HttpBody as _};
 use axum::extract::{Request, State};
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
+use thunderforge_site::restrictions::Restrictions;
 use thunderforge_site::served_config::BrowserTelemetry;
 
-/// The two `Content-Security-Policy` values, built once.
+/// The homepage's restrictions and the demo's, built once.
 #[derive(Clone)]
-pub struct Policies(Arc<[HeaderValue; 2]>);
+pub struct Policies(Arc<[Restrictions; 2]>);
 
 impl Policies {
     pub fn new(telemetry: &BrowserTelemetry) -> Self {
@@ -27,19 +28,13 @@ impl Policies {
              font-src 'self'; connect-src 'self'{origin}; frame-ancestors 'none'; \
              base-uri 'self'; form-action 'none'"
         );
-        // An origin is ASCII, so neither value can fail. If one ever did, the
-        // strictest policy is the safe answer.
-        let value = |policy: &str| {
-            HeaderValue::from_str(policy)
-                .unwrap_or_else(|_| HeaderValue::from_static("default-src 'self'"))
-        };
         Self(Arc::new([
-            value(&homepage),
-            value(&telemetry.connect_src()),
+            Restrictions::new(&homepage),
+            Restrictions::demo(telemetry),
         ]))
     }
 
-    fn for_path(&self, path: &str) -> HeaderValue {
+    fn for_path(&self, path: &str) -> Restrictions {
         let demo = path == "/demo" || path.starts_with("/demo/");
         self.0[usize::from(demo)].clone()
     }
@@ -55,8 +50,8 @@ pub async fn every_answer(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let policy = policies.for_path(request.uri().path());
-    let mut response = match *request.method() {
+    let restrictions = policies.for_path(request.uri().path());
+    let response = match *request.method() {
         Method::GET => next.run(request).await,
         Method::HEAD => {
             *request.method_mut() = Method::GET;
@@ -68,21 +63,7 @@ pub async fn every_answer(
         )
             .into_response(),
     };
-    for (name, value) in [
-        (header::CONTENT_SECURITY_POLICY, policy),
-        (
-            header::X_CONTENT_TYPE_OPTIONS,
-            HeaderValue::from_static("nosniff"),
-        ),
-        (
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("strict-origin-when-cross-origin"),
-        ),
-    ] as [(HeaderName, HeaderValue); 3]
-    {
-        response.headers_mut().insert(name, value);
-    }
-    response
+    restrictions.on(response)
 }
 
 fn without_body(mut response: Response) -> Response {

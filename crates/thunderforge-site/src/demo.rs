@@ -6,22 +6,20 @@
 use std::path::Path;
 
 use axum::Router;
-use axum::http::{HeaderValue, header};
 use axum::middleware::map_response;
+use axum::response::Response;
 use axum::routing::get_service;
 use tower_http::services::{ServeDir, ServeFile};
-use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::caching::{asked_every_time, kept_forever};
+use crate::restrictions::Restrictions;
 use crate::served_config::BrowserTelemetry;
 
 /// The demo's routes, from the folder it was built into. No folder, or one
 /// with nothing built in it, mounts nothing, and `/demo` falls to whatever
 /// answers every other unknown path.
 ///
-/// Every answer carries the telemetry `connect-src` (spec 086,
-/// contracts/served-config-and-csp.md), built once, here, and the two headers
-/// that keep a browser from guessing a type or passing a full address on.
+/// Every answer carries the demo's [`Restrictions`], built once, here.
 ///
 /// Whether an instance offers the demo is not decided here; the game server
 /// layers its feature flag on top.
@@ -36,6 +34,7 @@ where
     if !index.is_file() {
         return Router::new();
     }
+    let restrictions = Restrictions::demo(telemetry);
     Router::new()
         .nest_service(
             "/demo/assets",
@@ -53,23 +52,15 @@ where
                 // `/maps/`, outside the demo.
                 ServeDir::new(demo)
                     .append_index_html_on_directories(false)
-                    .fallback(ServeFile::new(index)),
+                    .precompressed_br()
+                    .fallback(ServeFile::new(index).precompressed_br()),
             )
             .layer(map_response(asked_every_time)),
         )
-        .layer(SetResponseHeaderLayer::overriding(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_str(&telemetry.connect_src())
-                .unwrap_or_else(|_| HeaderValue::from_static("connect-src 'self' data: blob:")),
-        ))
-        .layer(SetResponseHeaderLayer::overriding(
-            header::X_CONTENT_TYPE_OPTIONS,
-            HeaderValue::from_static("nosniff"),
-        ))
-        .layer(SetResponseHeaderLayer::overriding(
-            header::REFERRER_POLICY,
-            HeaderValue::from_static("strict-origin-when-cross-origin"),
-        ))
+        .layer(map_response(move |response: Response| {
+            let answer = restrictions.on(response);
+            async move { answer }
+        }))
 }
 
 #[cfg(test)]

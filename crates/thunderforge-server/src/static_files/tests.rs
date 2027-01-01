@@ -4,10 +4,11 @@ use crate::telemetry::gate;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
-use thunderforge_site::demo;
 use thunderforge_site::served_config::{self, BrowserTelemetry};
+use thunderforge_site::{browser_telemetry, demo};
 use thunderforge_telemetry_policy::Tier;
 use tower::ServiceExt;
 
@@ -455,6 +456,91 @@ async fn link_pages_are_not_indexed_and_send_no_referrer() {
                 path.is_empty() || !("/join/".starts_with(path) || "/invite/".starts_with(path)),
                 "robots.txt must not disallow the link pages: {line}"
             );
+        }
+    }
+}
+
+const DEMO_ANSWERS: &str = include_str!("../../../thunderforge-site/fixtures/demo-answers.json");
+
+/// The homepage server's half is `apps/landing-server/tests/demo_parity.rs`;
+/// both read one table.
+#[tokio::test]
+async fn the_demo_answers_as_the_shared_table_says() {
+    matches_the_shared_table(|root, setting| {
+        let directories =
+            directories(root).with_demo_files(root.join("demo").to_str().unwrap().to_owned());
+        let (mut config, _) = browser_telemetry::read(setting, "self-hosted");
+        config.instance_id = Some("4f6c1c2e-8a53-4d8e-9a3b-0e2b9e7c6d11".to_owned());
+        served_config::router(&config, gate::is_open)
+            .merge(demo_router(&directories, &config))
+            .merge(router(&directories))
+    })
+    .await;
+}
+
+/// Asks one server everything in the shared table (spec 130, US4). `app` builds
+/// the server over a demo folder, with a state's settings.
+async fn matches_the_shared_table(app: impl Fn(&Path, &dyn Fn(&str) -> Option<String>) -> Router) {
+    let table: Value = serde_json::from_str(DEMO_ANSWERS).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let demo = root.path().join("demo");
+    for (path, text) in table["files"].as_object().unwrap() {
+        let path = demo.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text.as_str().unwrap()).unwrap();
+    }
+    for state in table["states"].as_array().unwrap() {
+        let app = app(root.path(), &|name| {
+            state["settings"][name].as_str().map(str::to_owned)
+        });
+        for asked in table["requests"].as_array().unwrap() {
+            let path = asked["path"].as_str().unwrap();
+            let what = format!("{path} {} ({})", asked["ask"], state["name"]);
+            let mut request = Request::get(path);
+            for (name, value) in asked["ask"].as_object().into_iter().flatten() {
+                request = request.header(name, value.as_str().unwrap());
+            }
+            let answer = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                u64::from(answer.status().as_u16()),
+                asked["status"],
+                "{what}"
+            );
+            let header = |name: &str| answer.headers().get(name).map(|v| v.to_str().unwrap());
+            assert_eq!(
+                header("content-security-policy"),
+                state["restrictions"].as_str(),
+                "{what}"
+            );
+            for (name, value) in table["every_answer"]
+                .as_object()
+                .into_iter()
+                .chain(asked["headers"].as_object())
+                .flatten()
+            {
+                // Whether a type names its charset is up to the file server.
+                let got = header(name).map(|v| v.split(';').next().unwrap());
+                assert_eq!(got, value.as_str(), "{what}: {name}");
+            }
+            let body = axum::body::to_bytes(answer.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            if let Some(file) = asked["body_of"].as_str() {
+                assert_eq!(body, table["files"][file].as_str().unwrap(), "{what}");
+            }
+            if path.ends_with("/telemetry.json") {
+                let mut served: Value = serde_json::from_slice(&body).unwrap();
+                let served = served.as_object_mut().unwrap();
+                served.remove("instanceId");
+                if state["settings"]["THUNDERFORGE_BROWSER_TELEMETRY_ENVIRONMENT"].is_null() {
+                    served.remove("environment");
+                }
+                assert_eq!(Some(&*served), state["config"].as_object(), "{what}");
+            }
         }
     }
 }

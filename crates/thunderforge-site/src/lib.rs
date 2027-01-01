@@ -11,4 +11,5 @@
 pub mod browser_telemetry;
 pub mod caching;
 pub mod demo;
+pub mod restrictions;
 pub mod served_config;

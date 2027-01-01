@@ -90,8 +90,8 @@ Only what the move forces changes in them: imports, and the instance id's type.
 
 **Independent test**: a changed rule makes tests of both servers fail.
 
-- [ ] T032 [US4] Add the same request table for demo answers to `apps/landing-server/tests/demo_parity.rs` and `crates/thunderforge-server/src/static_files/tests.rs`, from one fixture in `crates/thunderforge-site/fixtures/demo-answers.json`: caching, type, headers and restrictions match on both.
-- [ ] T033 [US4] Search the repository for second definitions of the tier rule, config shape and demo rules; only `apps/landing/nginx.conf.template` may remain. Change each rule once, confirm tests of both servers fail, revert, and note the result in `specs/130-homepage-server/evidence/one-definition.md` (SC-009).
+- [X] T032 [US4] Add the same request table for demo answers to `apps/landing-server/tests/demo_parity.rs` and `crates/thunderforge-server/src/static_files/tests.rs`, from one fixture in `crates/thunderforge-site/fixtures/demo-answers.json`: caching, type, headers and restrictions match on both.
+- [X] T033 [US4] Search the repository for second definitions of the tier rule, config shape and demo rules; only `apps/landing/nginx.conf.template` may remain. Change each rule once, confirm tests of both servers fail, revert, and note the result in `specs/130-homepage-server/evidence/one-definition.md` (SC-009).
 
 ## Phase 7: User Story 5 - The switch can be undone (P3)
 
@@ -99,15 +99,15 @@ Only what the move forces changes in them: imports, and the instance id's type.
 
 **Independent test**: new image, old image, new image, with the same settings.
 
-- [ ] T034 [US5] Compare speed, memory and size as in `quickstart.md` step 4, and record the numbers and the method in `specs/130-homepage-server/evidence/load.md` (SC-007, SC-008). A miss blocks the switch.
-- [ ] T035 [US5] Run nginx, the new image and nginx again locally with one unchanged set of settings (telemetry redirected, a stand-in token). Both checks pass each time (SC-010).
-- [ ] T036 [P] [US5] Update `docs/guides/telemetry.md` and add the switch and the way back to `docs/CONTRIBUTING.md`. Add `push-homepage` to `Makefile`, following `push-landing`.
+- [X] T034 [US5] Compare speed, memory and size as in `quickstart.md` step 4, and record the numbers and the method in `specs/130-homepage-server/evidence/load.md` (SC-007, SC-008). A miss blocks the switch. *One row missed by 0.04 ms; the owner accepted it on 2026-12-31, so it no longer blocks T037.*
+- [X] T035 [US5] Run nginx, the new image and nginx again locally with one unchanged set of settings (telemetry redirected, a stand-in token). Both checks pass each time (SC-010).
+- [X] T036 [P] [US5] Update `docs/guides/telemetry.md` and add the switch and the way back to `docs/CONTRIBUTING.md`. Add `push-homepage` to `Makefile`, following `push-landing`.
 - [ ] T037 [US5] **OWNER** Prepare the change in the infrastructure repository (`landing.yaml`: image, container `landing`, port `metrics` 9113, no exporter sidecar, same settings and secrets; network policy lets monitoring reach 9113 and nothing public) and show it before committing.
 - [ ] T038 [US5] **OWNER** Push the image and deploy. Check `/`, `/demo/`, the stars, the dashboard and the log as in `quickstart.md` step 6, and search a full day's log (SC-006).
 
 ## Phase 8: Polish and removing nginx
 
-- [ ] T039 Run the batch gate once on the finished branch: `make ci`, the three slices, both images' checks. Do this before T037.
+- [X] T039 Run the batch gate once on the finished branch: `make ci`, the three slices, both images' checks. Do this before T037.
 - [ ] T040 **OWNER**, only after the owner accepts the new image in production: remove `apps/landing/nginx.conf.template`, `apps/landing/github-auth.sh`, `scripts/check-landing-nginx.sh`, the `landing` stage and its Make targets, the nginx halves of the checks, queries and alerts, and their paths in `scripts/e2e/slices.json`. Correct comments that name nginx in `apps/landing` (FR-025).
 - [ ] T041 When mbround18-shared ships scoped tokens, replace the exchange in `apps/landing-server/src/github/credential.rs`. Not needed to finish this spec.
 

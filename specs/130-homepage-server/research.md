@@ -54,6 +54,7 @@ bundle, which follows the same caching rule.
 | Difference | Why it is accepted |
 |---|---|
 | JavaScript is typed `text/javascript`, not `application/javascript` | same meaning; the current standard name |
+| The pages, and JSON and SVG outside `assets/`, go out as brotli; nginx gzips them | smaller, and made at build time; source maps, which nginx sends uncompressed, too |
 | `ETag` values have another form | browsers treat them as opaque; each file is fetched once more |
 | A GitHub answer that is neither good nor listed in nginx's stale rule (401, 404) no longer replaces the last good one | FR-011 wants the last good answer kept |
 | A failed GitHub request without a last good answer gives a short fixed JSON body, with no text from GitHub | FR-015; the page reads only whether it succeeded |
@@ -75,8 +76,8 @@ The serving checks hold this list. Any other difference fails them.
 
 ## R5. Files, compression and revalidation
 
-**Decision**: tower-http's `ServeDir` with `precompressed_br` for the hashed
-folders, and `CompressionLayer` (gzip, level 6) for other compressible
+**Decision**: tower-http's `ServeDir` with `precompressed_br`, for the hashed
+folders at first and for the whole site since 2026-12-31, and `CompressionLayer` (gzip, level 6) for other compressible
 answers. A small layer weakens the `ETag` of any answer compressed on the way
 out.
 
@@ -89,6 +90,20 @@ two different bodies would share a strong tag.
 `no-cache`, and an index page where we need 404); gzip copies at build time
 (a larger image to speed up the few browsers without brotli; revisit only if
 **measure** shows a need).
+
+**Added after measuring** (T034, `evidence/load.md`): a memory in front of
+both (`src/memory.rs`). Reading each file through the blocking pool and
+compressing the homepage anew for every visitor made ours two to three times
+slower than nginx. It keeps whole answers, compressed as sent, up to 20 MiB
+in all and 8 MiB each, drops the one asked for longest ago, and answers a
+returning visitor's tag. Only addresses that are files at start are kept, so
+made-up addresses take no room; the folder in an image never changes.
+Ranges, dates and weighted encodings still go to `ServeDir`.
+
+**zstd, measured 2026-12-31 and not added**: every browser that accepts zstd
+also accepts brotli, and at its highest level zstd came out 4 to 12 % larger
+than our brotli copies on each of the demo's ten largest files (the engine:
+5.55 MB against 5.23 MB).
 
 ## R6. The GitHub cache
 
