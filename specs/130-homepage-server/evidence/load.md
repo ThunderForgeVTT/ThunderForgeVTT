@@ -5,6 +5,9 @@
 required row, the memory and the size are within the limit. By T034's rule a
 miss blocks the switch until the owner decides.
 
+**Accepted by the owner on 2026-12-31**: anything under a second is fine. The
+switch is not blocked.
+
 Measured 2026-12-31 with `scripts/check-homepage-load.mjs`, both images built
 from the same commit. The machine was not quiet: load average 9 to 15 from
 other work. Rounds alternate between the two servers so that it falls on both.

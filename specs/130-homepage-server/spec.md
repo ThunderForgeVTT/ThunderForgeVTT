@@ -317,7 +317,10 @@ the old one, and confirm the site and its monitoring work after each step.
 - **SC-006**: A search of a day's logs finds no visitor address, user agent
   or query string, and no credential.
 - **SC-007**: Pages and files reach visitors no more slowly than today, at
-  the median and for the slowest 5 %, under the same load.
+  the median and for the slowest 5 %, under the same load. *Accepted miss,
+  decided by the owner on 2026-12-31: the uncompressed script's median is
+  0.27 ms against nginx's 0.23 ms. Anything under a second is fine there, and
+  every current browser gets the compressed copy, which passes.*
 - **SC-008**: The image is no larger than today's, and the running server
   uses no more than 64 MB of memory under that load.
 - **SC-009**: Changing the telemetry tier rule or a demo serving rule takes

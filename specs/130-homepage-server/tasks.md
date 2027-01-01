@@ -99,7 +99,7 @@ Only what the move forces changes in them: imports, and the instance id's type.
 
 **Independent test**: new image, old image, new image, with the same settings.
 
-- [X] T034 [US5] Compare speed, memory and size as in `quickstart.md` step 4, and record the numbers and the method in `specs/130-homepage-server/evidence/load.md` (SC-007, SC-008). A miss blocks the switch. *One row missed: the owner decides before T037.*
+- [X] T034 [US5] Compare speed, memory and size as in `quickstart.md` step 4, and record the numbers and the method in `specs/130-homepage-server/evidence/load.md` (SC-007, SC-008). A miss blocks the switch. *One row missed by 0.04 ms; the owner accepted it on 2026-12-31, so it no longer blocks T037.*
 - [X] T035 [US5] Run nginx, the new image and nginx again locally with one unchanged set of settings (telemetry redirected, a stand-in token). Both checks pass each time (SC-010).
 - [X] T036 [P] [US5] Update `docs/guides/telemetry.md` and add the switch and the way back to `docs/CONTRIBUTING.md`. Add `push-homepage` to `Makefile`, following `push-landing`.
 - [ ] T037 [US5] **OWNER** Prepare the change in the infrastructure repository (`landing.yaml`: image, container `landing`, port `metrics` 9113, no exporter sidecar, same settings and secrets; network policy lets monitoring reach 9113 and nothing public) and show it before committing.
