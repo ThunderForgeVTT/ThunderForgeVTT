@@ -68,6 +68,9 @@ fn site_with(settings: &[(&str, &str)]) -> Site {
     let r = root.path();
     write(r, "secret.txt", SECRET);
     write(r, "site/index.html", HOME);
+    write(r, "site/index.html.br", "small home");
+    write(r, "site/maps/forge.json", SCRIPT);
+    write(r, "site/maps/forge.json.br", "small map");
     write(r, "site/brand-mark.svg", &format!("<svg>{SCRIPT}</svg>"));
     write(r, "site/social-card.png", &"png".repeat(50));
     write(r, "site/room/lamp.webp", "a lamp");
@@ -75,6 +78,9 @@ fn site_with(settings: &[(&str, &str)]) -> Site {
     write(r, "site/assets/index-abc.js.br", "small script");
     write(r, "site/assets/plain-abc.js", SCRIPT);
     write(r, "site/demo/index.html", DEMO);
+    write(r, "site/demo/index.html.br", "small demo");
+    write(r, "site/demo/maps/maps.json", SCRIPT);
+    write(r, "site/demo/maps/maps.json.br", "small maps");
     write(
         r,
         "site/demo/engine.json",
@@ -367,6 +373,38 @@ async fn a_hashed_file_goes_out_as_its_brotli_copy_typed_as_itself() {
             "{path}"
         );
         assert!(answer.header("etag").unwrap().starts_with('"'), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_page_and_its_data_go_out_as_their_brotli_copies_and_are_asked_again() {
+    let site = site();
+    let brotli = ("accept-encoding", "gzip, deflate, br, zstd");
+    for (path, body, kind) in [
+        ("/", "small home", "text/html"),
+        ("/maps/forge.json", "small map", "application/json"),
+        ("/demo/", "small demo", "text/html"),
+        ("/demo/world/demo/play", "small demo", "text/html"),
+        ("/demo/maps/maps.json", "small maps", "application/json"),
+    ] {
+        let answer = site.ask("GET", path, &[brotli]).await;
+        assert_eq!(answer.text(), body, "{path}");
+        assert_eq!(answer.header("content-encoding"), Some("br"), "{path}");
+        assert_eq!(answer.header("content-type"), Some(kind), "{path}");
+        assert_eq!(answer.header("cache-control"), Some("no-cache"), "{path}");
+        assert_eq!(
+            answer
+                .header("vary")
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("accept-encoding"),
+            "{path}"
+        );
+        let tag = answer.header("etag").unwrap().to_owned();
+        let again = site
+            .ask("GET", path, &[brotli, ("if-none-match", &tag)])
+            .await;
+        assert_eq!(again.status, StatusCode::NOT_MODIFIED, "{path}");
     }
 }
 

@@ -3,8 +3,9 @@
 //
 // Run after both builds (the landing's and the demo's). It writes:
 //   - `<file>.br` (quality 11) beside every compressible file in the landing's
-//     `dist/assets` and the demo's `data/demo/assets`, which nginx sends when
-//     the browser accepts br (nginx.conf.template);
+//     `dist` and the demo's `data/demo`, sent when the browser accepts br. Our
+//     server (apps/landing-server) sends them all; nginx only those in
+//     `assets` (nginx.conf.template);
 //   - `bytes.br` and `bytes.gz` into `data/demo/engine.json`, measured from
 //     the engine wasm the demo build named there;
 //   - with `--marketing`, `marketing/landing-engine.json`: the same numbers,
@@ -23,10 +24,11 @@ const gz = promisify(gzip);
 
 const HERE = new URL(".", import.meta.url).pathname;
 const ROOT = resolve(HERE, "../../..");
-const DIRS = [resolve(HERE, "../dist/assets"), join(ROOT, "data/demo/assets")];
+const DIRS = [resolve(HERE, "../dist"), join(ROOT, "data/demo")];
+// Rewritten below, so a copy made before that would be out of date. It is tiny.
 const MANIFEST = join(ROOT, "data/demo/engine.json");
 const MARKETING = join(ROOT, "marketing/landing-engine.json");
-const COMPRESSIBLE = /\.(js|mjs|css|wasm|svg|json|html|txt)$/;
+const COMPRESSIBLE = /\.(js|mjs|css|wasm|svg|json|html|txt|map)$/;
 const QUALITY = Number(process.env.BROTLI_QUALITY ?? 11);
 // nginx's gzip_comp_level in nginx.conf.template; bytes.gz is what it sends.
 const GZIP_LEVEL = 6;
@@ -47,10 +49,10 @@ async function compressDir(dir) {
   let written = 0;
   let kept = 0;
   await Promise.all(
-    readdirSync(dir)
-      .filter((f) => COMPRESSIBLE.test(f))
-      .map(async (f) => {
-        const src = join(dir, f);
+    readdirSync(dir, { recursive: true })
+      .map((f) => join(dir, f))
+      .filter((src) => COMPRESSIBLE.test(src) && src !== MANIFEST)
+      .map(async (src) => {
         const out = `${src}.br`;
         if (existsSync(out) && statSync(out).mtimeMs >= statSync(src).mtimeMs) {
           kept++;

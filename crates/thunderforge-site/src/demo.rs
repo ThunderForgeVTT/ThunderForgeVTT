@@ -52,7 +52,8 @@ where
                 // `/maps/`, outside the demo.
                 ServeDir::new(demo)
                     .append_index_html_on_directories(false)
-                    .fallback(ServeFile::new(index)),
+                    .precompressed_br()
+                    .fallback(ServeFile::new(index).precompressed_br()),
             )
             .layer(map_response(asked_every_time)),
         )

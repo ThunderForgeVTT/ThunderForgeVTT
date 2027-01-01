@@ -38,7 +38,7 @@ pub fn router(folder: &Path, telemetry: &BrowserTelemetry) -> Router {
     let files = Router::new()
         .route_service(
             "/",
-            get_service(ServeFile::new(folder.join(HOMEPAGE)))
+            get_service(ServeFile::new(folder.join(HOMEPAGE)).precompressed_br())
                 .layer(map_response(asked_every_time)),
         )
         .nest_service(
@@ -53,8 +53,12 @@ pub fn router(folder: &Path, telemetry: &BrowserTelemetry) -> Router {
         .merge(demo::router(Some(&folder.join("demo")), telemetry))
         .merge(served_config::router(telemetry, || true))
         .fallback_service(
-            get_service(ServeDir::new(folder).append_index_html_on_directories(false))
-                .layer(map_response(asked_every_time)),
+            get_service(
+                ServeDir::new(folder)
+                    .append_index_html_on_directories(false)
+                    .precompressed_br(),
+            )
+            .layer(map_response(asked_every_time)),
         )
         .layer(from_fn(honest_ranges))
         .layer(from_fn(no_impossible_names));
