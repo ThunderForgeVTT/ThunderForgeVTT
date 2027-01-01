@@ -120,9 +120,15 @@ test.describe("the room on the engine", () => {
       const total = Number(/You rolled (\d+)/.exec((await saidLog(page)).at(-1)!)![1]);
       let last: Landed | undefined;
       await expect
-        .poll(async () => (last = (await landed(page)).at(-1)) && (await landed(page)).length, {
-          timeout: 30_000,
-        })
+        .poll(
+          async () => {
+            // One read: a throw may land between two.
+            const all = await landed(page);
+            last = all.at(-1);
+            return all.length;
+          },
+          { timeout: 30_000 },
+        )
         .toBe(throws);
       const kept = last!.dice.filter((d) => d.kept).reduce((n, d) => n + d.face, 0);
       expect(kept + 2, `throw ${throws}`).toBe(total);
