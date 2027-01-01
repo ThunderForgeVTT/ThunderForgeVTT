@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id, a.owned_by, a.label, a.is_npc, a.visible_to_players, f.kind\n         FROM world_actor_affiliations f\n         JOIN world_actors a ON a.id = f.actor_id\n         WHERE f.lore_entry_id = $1 AND a.world_id = $2\n         ORDER BY lower(a.label), a.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "owned_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "owned_by"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_npc",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "is_npc"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "visible_to_players"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_affiliations",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e0fac6f030b9aaaf693feb24670da3703114c66a08d07392458fb50bd0262219"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT DISTINCT entity_id FROM content_moderation_actions\n         WHERE entity_type = 'world_actor' AND entity_id = ANY($1)",
+  "query": "SELECT DISTINCT entity_id FROM content_moderation_actions\n         WHERE entity_type = $1 AND entity_id = ANY($2)",
   "describe": {
     "columns": [
       {
@@ -17,6 +17,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "UuidArray"
       ]
     },
@@ -24,5 +25,5 @@
       false
     ]
   },
-  "hash": "68e8859d0b9b8c551374c6acde3166ef1dc514e865a0b6572159719aff609b6e"
+  "hash": "47a64359017bdb85302fe12e649a08f79ea6046b8dd82bffcd16b1055e700946"
 }

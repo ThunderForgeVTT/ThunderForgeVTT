@@ -31,6 +31,7 @@ const READ_TOOLS = [
   "actorStagedLinks",
   "actorSystemData",
   "actorsGallery",
+  "actorsOfLoreEntry",
   "assistantWorlds",
   "compendium",
   "compendiumEntries",

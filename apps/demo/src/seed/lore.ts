@@ -19,6 +19,8 @@ interface SeedEntry {
   title: string;
   slug: string;
   tags: string[];
+  /** Spec 132: a place or a faction somebody can belong to. */
+  kind?: "location" | "faction";
   content: string;
   /** Spec 108 (US5): when it happened, so the timeline has a history. */
   dateStart?: SeedDate;
@@ -29,6 +31,7 @@ const ENTRIES: SeedEntry[] = [
   {
     title: "The Grassy Path",
     slug: "the-grassy-path",
+    kind: "location",
     tags: ["places"],
     dateStart: { year: 1012, month: null, day: null },
     dateEnd: { year: 1015, month: null, day: null },
@@ -78,6 +81,16 @@ const ENTRIES: SeedEntry[] = [
       "[[Elowen Vire]] laughs at the pebbles, and has never once asked him to stop.",
     ].join("\n"),
   },
+  {
+    title: "The Brushwood Band",
+    slug: "the-brushwood-band",
+    tags: ["characters"],
+    kind: "faction",
+    content: [
+      "Whoever lies in wait above [[The Grassy Path]] answers to the band, and the",
+      "band answers to whoever shouts loudest.",
+    ].join("\n"),
+  },
 ];
 
 /**
@@ -104,6 +117,7 @@ export function seedLore(
       createdAt: at,
       updatedAt: at,
       parentId: null,
+      kind: entry.kind ?? null,
       dateStart: entry.dateStart ?? null,
       dateEnd: entry.dateEnd ?? null,
       tags: [...entry.tags].sort(),

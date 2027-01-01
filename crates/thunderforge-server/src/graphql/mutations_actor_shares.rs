@@ -472,6 +472,10 @@ async fn copy_in_transaction(
     .await
     .map_err(|e| format!("Failed to copy the actor's reference sheet: {e}"))?;
 
+    crate::actor_affiliations::copy_pg(&mut tx, user_id, source.id, created.id)
+        .await
+        .map_err(|e| format!("Failed to copy the actor's home town and faction: {e}"))?;
+
     // ADR-079: so a takedown of the source reaches this copy.
     crate::moderation::reach::record_adoption(
         &mut tx,

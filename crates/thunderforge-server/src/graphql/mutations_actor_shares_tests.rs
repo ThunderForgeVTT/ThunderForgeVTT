@@ -544,6 +544,14 @@ async fn a_shared_actor_copy_keeps_whether_the_npc_is_unique() {
         .execute(&state.pg)
         .await
         .expect("set uniqueness");
+        sqlx::query!(
+            "INSERT INTO world_actor_affiliations (actor_id, kind, text)
+             VALUES ($1, 'home', 'The Low Road')",
+            source_actor.id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("a home town");
 
         let link = create_actor_share_link_impl(
             &state,
@@ -570,5 +578,14 @@ async fn a_shared_actor_copy_keeps_whether_the_npc_is_unique() {
             copy.is_unique, unique,
             "a copy is exactly as unique as what it was copied from"
         );
+        // Spec 132: and it says where it is from.
+        let home = sqlx::query_scalar!(
+            "SELECT text FROM world_actor_affiliations WHERE actor_id = $1 AND kind = 'home'",
+            copy.id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("the copy's home town");
+        assert_eq!(home.as_deref(), Some("The Low Road"));
     }
 }

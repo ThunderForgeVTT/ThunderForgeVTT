@@ -17,7 +17,7 @@ use async_graphql::{Request, ServerResult, Value, Variables};
 use thunderforge_mcp::directive::DIRECTIVE_NAME;
 
 use super::grant::McpCall;
-use super::provenance::{Kind, content_id, record_human_edit_pg};
+use super::provenance::{Kind, content_ids, record_human_edit_pg};
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
 
@@ -96,12 +96,15 @@ impl Extension for HumanEditsExtension {
         let data = serde_json::json!({
             &name: result.clone().and_then(|v| v.into_json().ok()),
         });
-        if let Some(content) = content_id(kind, &name, &data, &arguments) {
+        let written = content_ids(kind, &name, &data, &arguments);
+        if !written.is_empty() {
             let editor = user.user_id;
             if let Ok(mut conn) = crate::db::acquire(&state.pg).await {
-                let recorded = record_human_edit_pg(&mut conn, kind, content, editor).await;
-                if recorded.is_err() {
-                    tracing::warn!(field = %name, "a person's edit to assisted content was not recorded");
+                for content in written {
+                    let recorded = record_human_edit_pg(&mut conn, kind, content, editor).await;
+                    if recorded.is_err() {
+                        tracing::warn!(field = %name, "a person's edit to assisted content was not recorded");
+                    }
                 }
             }
         }

@@ -98,7 +98,7 @@ export function loreView(state: DemoState, entry: Row): Row {
     dropCap: Boolean(entry.dropCap),
     // Spec 108 (US2).
     aliases: [...((entry.aliases as Row[] | undefined) ?? [])],
-    // Spec 108 (US3): the demo's entries have no kind.
+    // Spec 108 (US3), 132: only a seeded place or faction has a kind.
     kind: entry.kind ?? null,
     infobox: null,
     // Spec 108 (US5): dated as seeded; off the map.
@@ -532,6 +532,16 @@ export const loreMutations: Record<string, Handler> = {
       if (child.parentId === entry.id) child.parentId = entry.parentId ?? null;
     }
     state.lore.splice(state.lore.indexOf(entry), 1);
+    // Spec 132: nobody lives in, or belongs to, what is no longer there.
+    for (const actor of state.actors) {
+      const belongs = actor.belongs as Record<string, Row> | undefined;
+      if (!belongs) continue;
+      actor.belongs = Object.fromEntries(
+        Object.entries(belongs).filter(
+          ([, kept]) => kept?.loreEntryId !== entry.id,
+        ),
+      );
+    }
     markChanged();
     return true;
   },

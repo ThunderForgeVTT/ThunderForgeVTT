@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.actor_id FROM world_actor_claims c\n         JOIN world_members m ON m.id = c.world_member_id\n         JOIN world_actors a ON a.id = c.actor_id\n         WHERE m.user_id = $1 AND m.world_id = $2 AND NOT a.is_npc",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_claims",
+            "name": "actor_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "673b7141579a5eab8b9938fc5a12beb55990d6db3759e1711fb55aa5613f43c6"
+}

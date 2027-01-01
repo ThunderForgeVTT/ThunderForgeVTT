@@ -50,6 +50,12 @@ Its sheet, inventory, pictures and tokens stay as they are both ways. A
 character somebody plays can't be turned into an NPC until you free it from
 its player.
 
+## Where your character is from
+
+The player of a character can say where it comes from and whom it belongs to:
+open the character for editing and fill in **Home town** and **Faction**. See
+[Home towns and factions](./world-pages.md#home-towns-and-factions).
+
 ## Bringing one in from a sheet
 
 A player who already has the character on D&D Beyond, or on a Roll for Shoes

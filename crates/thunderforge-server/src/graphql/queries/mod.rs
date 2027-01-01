@@ -11,6 +11,8 @@ pub mod attacks;
 pub mod actor;
 // Spec 132: `actorsGallery(worldId)`.
 pub mod actors_gallery;
+// Spec 132: `actorsOfLoreEntry(loreEntryId)`.
+pub mod actors_of_lore_entry;
 pub mod admin;
 pub mod authoring_tools;
 /// Spec 049 / 050: `myLibrary`, `compendium`, `compendiumEntries` — one
@@ -64,6 +66,7 @@ pub use ability::AbilityQuery;
 pub use ability_vocabulary::AbilityVocabularyQuery;
 pub use actor::ActorQuery;
 pub use actors_gallery::ActorsGalleryQuery;
+pub use actors_of_lore_entry::ActorsOfLoreEntryQuery;
 pub use admin::AdminQuery;
 pub use authoring_tools::AuthoringToolsQuery;
 pub use compendium::CompendiumQuery;

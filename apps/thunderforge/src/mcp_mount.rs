@@ -212,10 +212,16 @@ mod tests {
             assert!(tools.iter().any(|t| t == likeness), "{likeness} is a tool");
         }
         // Spec 132: the Actors gallery read under `world:read` (1) and a
-        // character turned into an NPC or back under `characters:write` (1).
-        for actors in ["actorsGallery", "convertActor"] {
+        // character turned into an NPC or back under `characters:write` (1);
+        // home towns and factions set, and who belongs to a lore entry (2).
+        for actors in [
+            "actorsGallery",
+            "convertActor",
+            "setActorsAffiliation",
+            "actorsOfLoreEntry",
+        ] {
             assert!(tools.iter().any(|t| t == actors), "{actors} is a tool");
         }
-        assert_eq!(tools.len(), 212, "{tools:?}");
+        assert_eq!(tools.len(), 214, "{tools:?}");
     }
 }

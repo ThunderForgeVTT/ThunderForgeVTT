@@ -60,8 +60,8 @@ pub mod queries;
 pub mod scene_time;
 pub mod world_system_settings;
 pub use queries::{
-    AbilityQuery, AbilityVocabularyQuery, ActorQuery, ActorsGalleryQuery, AdminQuery,
-    HealthcheckQuery, InventoryQuery, InviteQuery, ItemQuery, LoreQuery, LoreSyncQuery,
+    AbilityQuery, AbilityVocabularyQuery, ActorQuery, ActorsGalleryQuery, ActorsOfLoreEntryQuery,
+    AdminQuery, HealthcheckQuery, InventoryQuery, InviteQuery, ItemQuery, LoreQuery, LoreSyncQuery,
     ModerationQuery, RollQuery, SceneQuery, UserQuery, WorldContentQuery, WorldEventsSinceQuery,
     WorldSyncPlanQuery,
 };
@@ -298,7 +298,10 @@ pub mod rules;
 // Spec 017: actor "available for claiming" flag, atomic claiming,
 // player-created characters, and GM un-claim.
 pub mod mutations_actor_claims;
+// Spec 132: home towns and factions.
+pub mod mutations_actor_affiliations;
 pub mod mutations_actor_conversion;
+pub use mutations_actor_affiliations::ActorAffiliationsMutation;
 pub use mutations_actor_claims::{ActorClaimMutation, ActorClaimQuery};
 pub use mutations_actor_conversion::ActorConversionMutation;
 
@@ -499,6 +502,7 @@ pub struct QueryRoot(
     sheet_import_link::SheetImportLinkQuery,
     ActorQuery,
     ActorsGalleryQuery,
+    ActorsOfLoreEntryQuery,
     ActorPermissionQuery,
     ActorShareQuery,
     mutations_instance_access::InstanceAccessQuery,
@@ -766,6 +770,7 @@ pub struct MutationRoot(
     RerollMutation,
     ActorClaimMutation,
     ActorConversionMutation,
+    ActorAffiliationsMutation,
     // Spec 031 (FR-046): per-player authoring tool grants.
     AuthoringToolMutation,
     ChatMutation,

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_affiliations (actor_id, kind, lore_entry_id, text)\n         VALUES ($1, 'home', $2, NULL), ($1, 'faction', NULL, 'The Watch')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "430bc32033f4882f40cdbf01b4cf3d6bb058a0c7ea01afa33a6a63ca0d93130d"
+}

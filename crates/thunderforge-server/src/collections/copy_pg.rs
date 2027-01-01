@@ -379,6 +379,7 @@ async fn copy_actor_pg(
     }
 
     crate::picture_references::copy::sheet(&mut *conn, ctx.references(), source_id, new_id).await?;
+    crate::actor_affiliations::copy_pg(&mut *conn, ctx.user_id, source_id, new_id).await?;
     ctx.actor_map.insert(source_id, new_id);
     ctx.record("actor", new_id, &label);
     Ok(())

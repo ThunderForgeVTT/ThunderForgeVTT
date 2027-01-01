@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_actor_affiliations WHERE actor_id = ANY($1) AND kind = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6354cbd3c18c78fd4d33b3e815e0df6ebbdfc6919fa2786387e1b9eb1cfc3759"
+}

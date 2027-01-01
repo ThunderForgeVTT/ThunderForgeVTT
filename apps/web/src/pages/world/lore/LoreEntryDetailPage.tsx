@@ -52,6 +52,7 @@ import { ImageProvenanceMark } from "@/components/images/ImageProvenanceMark";
 import { useImageProvenance } from "@/hooks/useImageProvenance";
 import { useLoreChanged } from "@/pages/world/lore/useLoreChanged";
 import { getLoreAutoLinks } from "@/api/loreLinking";
+import { LoreMembersPanel } from "@/pages/world/lore/LoreMembersPanel";
 import { LoreRelationshipsPanel } from "@/pages/world/lore/LoreRelationshipsPanel";
 import {
   LoreAutoLinks,
@@ -524,6 +525,16 @@ export default function LoreEntryDetailPage({
             loreEntryId={entry.id}
             canEdit={canEdit}
             isGm={isDm}
+          />
+        ) : null}
+
+        {/* Spec 132 US7: who calls this place home, or is in this faction. */}
+        {mode !== "edit" ? (
+          <LoreMembersPanel
+            key={entry.id}
+            worldId={worldId}
+            loreEntryId={entry.id}
+            entryKind={entry.kind}
           />
         ) : null}
 

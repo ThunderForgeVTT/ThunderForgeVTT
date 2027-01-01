@@ -84,6 +84,7 @@ rest are off until you tick them. Each says what it allows:
 - write and edit lore entries;
 - write and edit characters and NPCs you may edit, and, for a Game Master,
   turn a character nobody plays into an NPC or an NPC into a character;
+- set an actor's home town and faction, where you could do so yourself;
 - write and edit items and abilities;
 - write and edit objectives, their sub-tasks and planned rewards (never
   progress, and never granting a reward);
