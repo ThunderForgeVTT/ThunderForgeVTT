@@ -107,7 +107,7 @@ Only what the move forces changes in them: imports, and the instance id's type.
 
 ## Phase 8: Polish and removing nginx
 
-- [ ] T039 Run the batch gate once on the finished branch: `make ci`, the three slices, both images' checks. Do this before T037.
+- [X] T039 Run the batch gate once on the finished branch: `make ci`, the three slices, both images' checks. Do this before T037.
 - [ ] T040 **OWNER**, only after the owner accepts the new image in production: remove `apps/landing/nginx.conf.template`, `apps/landing/github-auth.sh`, `scripts/check-landing-nginx.sh`, the `landing` stage and its Make targets, the nginx halves of the checks, queries and alerts, and their paths in `scripts/e2e/slices.json`. Correct comments that name nginx in `apps/landing` (FR-025).
 - [ ] T041 When mbround18-shared ships scoped tokens, replace the exchange in `apps/landing-server/src/github/credential.rs`. Not needed to finish this spec.
 

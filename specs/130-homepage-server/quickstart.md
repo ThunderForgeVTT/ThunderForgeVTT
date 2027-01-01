@@ -87,7 +87,8 @@ Every Landing panel has data for both.
 
 Needs the owner's go-ahead.
 
-1. Deploy the new image. Open `/` and `/demo/`, and check the star chart.
+1. Run `make observability`, so the alerts and the dashboard read both images.
+   Then deploy the new image. Open `/` and `/demo/`, and check the star chart.
 2. Check the dashboard, and search the log for addresses, user agents, query
    strings and the token. Repeat the search after a day.
 3. Going back is reverting that deploy: same settings, same secrets.

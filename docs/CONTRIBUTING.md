@@ -676,6 +676,11 @@ They rewrite only the image in fluxified's
 written for the other: nginx needs its exporter beside it, and our server
 serves its own metrics on the same port, 9113.
 
+**Before the switch**, run `make observability`. Flux doesn't apply the
+dashboards and alerts, and the older ones only read a container named
+`nginx`: without this, the error alert and the log panels go quiet when the
+container's name changes. The current ones read both images.
+
 **The switch** is one commit in fluxified that changes the image, names the
 container `landing`, gives it the `metrics` port and removes the exporter.
 Run `make push-homepage` first: it pushes the image, then stops, because the
