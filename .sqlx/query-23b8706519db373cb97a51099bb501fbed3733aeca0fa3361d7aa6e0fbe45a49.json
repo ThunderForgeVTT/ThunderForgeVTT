@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries SET kind = 'faction', title = 'The Quiet Hand', hidden = true\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "23b8706519db373cb97a51099bb501fbed3733aeca0fa3361d7aa6e0fbe45a49"
+}

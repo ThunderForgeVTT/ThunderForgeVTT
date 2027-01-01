@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Image, ImageOff, LayoutGrid, Search, Table2 } from "lucide-react";
+import {
+  Image,
+  ImageOff,
+  LayoutGrid,
+  ListChecks,
+  Search,
+  Table2,
+} from "lucide-react";
 import { Button } from "@thunderforge/ui/button.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import {
@@ -82,7 +89,7 @@ function SearchField({
       <Input
         type="search"
         aria-label="Search actors"
-        placeholder="Search names"
+        placeholder="Search names, home towns, factions"
         className="pl-8 max-sm:h-11"
         value={draft}
         onChange={(event) => {
@@ -105,6 +112,8 @@ export function ActorsToolbar({
   look,
   onChoice,
   onLook,
+  selecting,
+  onSelecting,
 }: {
   choice: ActorsChoice;
   counts: Record<ActorsShow, number>;
@@ -113,6 +122,8 @@ export function ActorsToolbar({
   look: ActorsLook;
   onChoice: (change: Partial<ActorsChoice>) => void;
   onLook: (look: ActorsLook) => void;
+  selecting: boolean;
+  onSelecting: (selecting: boolean) => void;
 }) {
   const shows: { value: ActorsShow; label: string }[] = [
     { value: "everyone", label: "Everyone" },
@@ -127,6 +138,7 @@ export function ActorsToolbar({
     { value: "default", label: "Unassigned first" },
     { value: "name", label: "Name" },
     { value: "changed", label: "Recently changed" },
+    { value: "home", label: "Home town" },
     ...(levelWord ? [{ value: "level" as const, label: levelWord }] : []),
   ];
   return (
@@ -197,6 +209,18 @@ export function ActorsToolbar({
           )}
           {look.portraits ? "Hide portraits" : "Show portraits"}
         </Button>
+        {isGm ? (
+          <Button
+            variant={selecting ? "secondary" : "outline"}
+            className="max-sm:min-h-11"
+            aria-pressed={selecting}
+            onClick={() => onSelecting(!selecting)}
+            data-testid="actors-select"
+          >
+            <ListChecks aria-hidden="true" />
+            Select
+          </Button>
+        ) : null}
       </div>
     </div>
   );

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries SET kind = 'location', title = 'Harrowmere', hidden = false\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fbb76f393bcbbbfb4503298627c058c7553b34b3d4df391abdcdae95c3c5af08"
+}

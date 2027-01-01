@@ -239,6 +239,21 @@ export function buildSeed(maps: MapListing[], base: string): DemoState {
       ...stamp,
     });
   });
+  // Spec 132: the goblins are the band's, on the path; the heroes are from
+  // places nobody has written up yet.
+  const slugged = (slug: string) => ({
+    loreEntryId: state.lore.find((e) => e.slug === slug)?.id as string,
+  });
+  for (const actor of state.actors) {
+    if (actor.castKey === "goblin") {
+      actor.belongs = {
+        HOME: slugged("the-grassy-path"),
+        FACTION: slugged("the-brushwood-band"),
+      };
+    } else if (actor.castKey === "fighter") {
+      actor.belongs = { HOME: { text: "Stoneward Ford" } };
+    }
+  }
   // The player arrives already playing the fighter, so "view as player"
   // opens on a character and not on a choice.
   state.claimedActorId =

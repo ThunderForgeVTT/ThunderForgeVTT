@@ -139,7 +139,7 @@ function GalleryGrid<T>({
                   className={cn(
                     "min-w-0",
                     section.shape === "card"
-                      ? "flex snap-x snap-mandatory gap-3.5 overflow-x-auto p-0.5 @xl:grid @xl:grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] @xl:overflow-visible"
+                      ? "relative flex snap-x snap-mandatory gap-3.5 overflow-x-auto p-0.5 @xl:grid @xl:grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] @xl:overflow-visible"
                       : "grid grid-cols-[repeat(auto-fill,minmax(min(100%,16.5rem),1fr))] gap-x-6 gap-y-1",
                   )}
                 >

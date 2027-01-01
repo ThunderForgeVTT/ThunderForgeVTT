@@ -227,8 +227,9 @@
     },
     {
       "name": "actors-gallery",
-      "summary": "Actors: the players' characters and the NPCs in one gallery, with search, filters and sorting in the address, giving a character to a player, and turning a character into an NPC or back (specs/132-actors-gallery). No standalone half: every story needs the server.",
+      "summary": "Actors: the players' characters and the NPCs in one gallery, with search, filters and sorting in the address, giving a character to a player, and turning a character into an NPC or back, and home towns and factions with who belongs on the lore page (specs/132-actors-gallery). No standalone half: every story needs the server.",
       "own": [
+        "actors-gallery-belonging.spec.ts",
         "actors-gallery.spec.ts"
       ],
       "neighbours": [
@@ -246,6 +247,12 @@
         }
       ],
       "paths": [
+        "apps/web/src/pages/world/actor/ActorBelongingFacts.tsx",
+        "apps/web/src/pages/world/actor/useActorBelonging.ts",
+        "apps/web/src/pages/world/lore/LoreMembersPanel.tsx",
+        "crates/thunderforge-server/src/actor_affiliations/**",
+        "crates/thunderforge-server/src/graphql/mutations_actor_affiliations.rs",
+        "crates/thunderforge-server/src/graphql/queries/actors_of_lore_entry.rs",
         "apps/web/src/api/__tests__/actorsGallery.test.ts",
         "apps/web/src/api/actorsGallery.ts",
         "apps/web/src/pages/world/actors/**",

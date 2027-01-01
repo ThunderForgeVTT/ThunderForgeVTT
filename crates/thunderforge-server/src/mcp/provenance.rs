@@ -247,6 +247,39 @@ pub async fn load(
     .collect())
 }
 
+/// Every id a write of `kind` through `tool` wrote: the list naming content
+/// of its kind (spec 132's `actorIds`), else the one [`content_id`] finds.
+pub fn content_ids(
+    kind: Kind,
+    tool: &str,
+    data: &serde_json::Value,
+    arguments: &serde_json::Map<String, serde_json::Value>,
+) -> Vec<Uuid> {
+    let input = arguments
+        .get("input")
+        .and_then(serde_json::Value::as_object);
+    let listed: Vec<Uuid> = (kind == Kind::Actor)
+        .then(|| {
+            arguments
+                .get("actorIds")
+                .or_else(|| input.and_then(|i| i.get("actorIds")))
+        })
+        .flatten()
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|id| Uuid::parse_str(id.as_str()?).ok())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if listed.is_empty() {
+        return content_id(kind, tool, data, arguments)
+            .into_iter()
+            .collect();
+    }
+    listed
+}
+
 /// The id of what a write of `kind` through `tool` wrote: the argument naming content of its kind,
 /// else its result's `id`.
 pub fn content_id(

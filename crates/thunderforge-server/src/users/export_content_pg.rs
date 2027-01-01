@@ -212,9 +212,23 @@ pub async fn load_content_pg(
         .collect(),
     );
 
+    let mut by_world: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for actor in &actors {
+        by_world.entry(actor.world_id).or_default().push(actor.id);
+    }
+    let exporter = crate::auth::viewer::Viewer::caller(user_id, false);
+    let mut belonging = HashMap::new();
+    for (world_id, ids) in by_world {
+        belonging
+            .extend(crate::actor_affiliations::belonging_pg(conn, exporter, world_id, &ids).await?);
+    }
+
     let actors = actors
         .into_iter()
-        .map(|actor| ExportedActor {
+        .map(|actor| (belonging.remove(&actor.id).unwrap_or_default(), actor))
+        .map(|(belongs, actor)| ExportedActor {
+            home_town: belongs.home_town.map(|home| home.text),
+            faction: belongs.faction.map(|faction| faction.text),
             system_data: system_data.remove(&actor.id),
             abilities: known.remove(&actor.id).unwrap_or_default(),
             inventory: carried.remove(&actor.id).unwrap_or_default(),

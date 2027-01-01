@@ -416,3 +416,19 @@ fn a_write_is_tagged_on_its_content_not_on_a_part_of_it() {
         Some(item)
     );
 }
+
+/// Spec 132: one call can change several actors, and each is tagged once.
+#[test]
+fn a_write_of_several_actors_names_them_all() {
+    let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let data = serde_json::json!({ "setActorsAffiliation": [a, b] });
+    let several = serde_json::json!({ "input": { "actorIds": [b, a, b] } });
+    let one = serde_json::json!({ "input": { "actorId": a } });
+    for (sent, expected) in [(several, vec![a, b]), (one, vec![a])] {
+        let sent = sent.as_object().cloned().unwrap();
+        assert_eq!(
+            content_ids(Kind::Actor, "setActorsAffiliation", &data, &sent),
+            expected
+        );
+    }
+}

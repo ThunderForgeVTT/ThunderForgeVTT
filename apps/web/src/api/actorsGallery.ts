@@ -17,6 +17,15 @@ export interface GalleryPlayer {
   username: string;
 }
 
+/** A home town or a faction, as this reader may read it (spec 132). */
+export interface ActorAffiliation {
+  /** The lore entry's title, or what was typed. */
+  text: string;
+  /** Null when it is only text. */
+  loreEntryId: string | null;
+  loreSlug: string | null;
+}
+
 /** One actor as the gallery shows it (spec 132). */
 export interface GalleryActor {
   actorId: string;
@@ -37,6 +46,8 @@ export interface GalleryActor {
   classes: string[];
   race: string | null;
   creatureType: string | null;
+  homeTown: ActorAffiliation | null;
+  faction: ActorAffiliation | null;
 }
 
 export interface ActorsGalleryData {
@@ -74,6 +85,16 @@ export function getActorsGallery(worldId: string): Promise<ActorsGalleryData> {
             classes
             race
             creatureType
+            homeTown {
+              text
+              loreEntryId
+              loreSlug
+            }
+            faction {
+              text
+              loreEntryId
+              loreSlug
+            }
           }
         }
       }
@@ -101,4 +122,86 @@ export function convertActor(
     `,
     { actorId, isNpc },
   ).then((data) => data.convertActor);
+}
+
+export type AffiliationKind = "HOME" | "FACTION";
+
+/** What to set: an entry of this world's lore, a text, or nothing. */
+export type AffiliationValue =
+  { loreEntryId: string } | { text: string } | null;
+
+/**
+ * Sets the home town or the faction of 1 to 200 actors, all or none of them.
+ * A Game Master may for any actor; a player for the character they play.
+ */
+export function setActorsAffiliation(
+  actorIds: readonly string[],
+  kind: AffiliationKind,
+  value: AffiliationValue,
+): Promise<string[]> {
+  return postGraphQL<{ setActorsAffiliation: string[] }>(
+    `
+      mutation SetActorsAffiliation($input: SetActorsAffiliationInput!) {
+        setActorsAffiliation(input: $input)
+      }
+    `,
+    { input: { actorIds, kind, ...value } },
+  ).then((data) => data.setActorsAffiliation);
+}
+
+export interface LoreEntryActor {
+  actorId: string;
+  label: string;
+  isNpc: boolean;
+  kind: AffiliationKind;
+}
+
+/** Who lives in this place, or belongs to this faction, as the reader sees. */
+export function getActorsOfLoreEntry(
+  loreEntryId: string,
+): Promise<LoreEntryActor[]> {
+  return postGraphQL<{ actorsOfLoreEntry: LoreEntryActor[] }>(
+    `
+      query ActorsOfLoreEntry($loreEntryId: UUID!) {
+        actorsOfLoreEntry(loreEntryId: $loreEntryId) {
+          actorId
+          label
+          isNpc
+          kind
+        }
+      }
+    `,
+    { loreEntryId },
+  ).then((data) => data.actorsOfLoreEntry);
+}
+
+/** One actor's home town and faction, or null where it can have neither. */
+export type ActorBelonging = Pick<GalleryActor, "homeTown" | "faction">;
+
+/**
+ * Read from the gallery, which answers for the whole world in one go, rather
+ * than once per actor.
+ */
+export function getActorBelonging(
+  worldId: string,
+  actorId: string,
+): Promise<ActorBelonging | null> {
+  type Row = ActorBelonging & { actorId: string };
+  return postGraphQL<{ actorsGallery: { actors: Row[] } }>(
+    `
+      query ActorBelonging($worldId: UUID!) {
+        actorsGallery(worldId: $worldId) {
+          actors {
+            actorId
+            homeTown { text loreEntryId loreSlug }
+            faction { text loreEntryId loreSlug }
+          }
+        }
+      }
+    `,
+    { worldId },
+  ).then(
+    (data) =>
+      data.actorsGallery.actors.find((row) => row.actorId === actorId) ?? null,
+  );
 }

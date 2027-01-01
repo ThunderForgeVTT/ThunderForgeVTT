@@ -17,6 +17,7 @@ import {
 } from "../actors";
 import { EVENT, now, record } from "../events";
 import { demoState, markChanged, type DemoState, type Row } from "../state";
+import { affiliationOf } from "./affiliations";
 import { refuse, type Handler } from "./common";
 
 interface Fact {
@@ -71,6 +72,8 @@ function card(state: DemoState, actor: Row): Row {
     classes: textsOf(sheet, SUMMARY.class),
     race: textsOf(sheet, SUMMARY.race)[0] ?? null,
     creatureType: textsOf(sheet, SUMMARY.type)[0] ?? null,
+    homeTown: affiliationOf(state, actor, "HOME"),
+    faction: affiliationOf(state, actor, "FACTION"),
   };
 }
 

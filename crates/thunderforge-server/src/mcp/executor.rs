@@ -21,7 +21,7 @@ use uuid::Uuid;
 use super::access::may_connect_given;
 use super::audit::{CallRecord, Outcome, record_call};
 use super::grant::{McpCall, McpGrant, world_capabilities_pg};
-use super::provenance::{AssistantWrite, Kind, content_id, record_assistant_write_pg};
+use super::provenance::{AssistantWrite, Kind, content_ids, record_assistant_write_pg};
 use super::rate::ToolLimits;
 use super::reach::{self, Reached, Refused};
 use crate::admin::user_role;
@@ -175,7 +175,8 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             return None;
         }
         let kind = call.tool.writes.as_deref().and_then(Kind::parse)?;
-        let Some(content_id) = content_id(kind, &call.tool.name, data, call.arguments) else {
+        let written = content_ids(kind, &call.tool.name, data, call.arguments);
+        let Some(first) = written.first().copied() else {
             tracing::warn!(tool = %call.tool.name, "assistant write not tagged: no content id");
             return None;
         };
@@ -189,26 +190,28 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         };
         let grant = call.grant;
         let bytes = serde_json::to_vec(call.arguments).map_or(0, |b| b.len());
-        let recorded = record_assistant_write_pg(
-            &mut conn,
-            &AssistantWrite {
-                kind,
-                content_id,
-                world_id,
-                connection_id: Some(grant.connection_id),
-                user_id: grant.user_id,
-                client_name: &grant.client_name,
-                tool: &call.tool.name,
-                bytes,
-                since,
-            },
-        )
-        .await;
-        if recorded.is_err() {
-            tracing::warn!(tool = %call.tool.name, "assistant write not tagged");
-            return None;
+        for content_id in written {
+            let recorded = record_assistant_write_pg(
+                &mut conn,
+                &AssistantWrite {
+                    kind,
+                    content_id,
+                    world_id,
+                    connection_id: Some(grant.connection_id),
+                    user_id: grant.user_id,
+                    client_name: &grant.client_name,
+                    tool: &call.tool.name,
+                    bytes,
+                    since,
+                },
+            )
+            .await;
+            if recorded.is_err() {
+                tracing::warn!(tool = %call.tool.name, "assistant write not tagged");
+                return None;
+            }
         }
-        Some((kind, content_id))
+        Some((kind, first))
     }
 
     /// The write's own answer was built before its tag was recorded, so it
@@ -517,7 +520,11 @@ fn written_only(call: &Call<'_>, data: &Value) -> Value {
         .writes
         .as_deref()
         .and_then(Kind::parse)
-        .and_then(|kind| content_id(kind, &call.tool.name, data, call.arguments))
+        .and_then(|kind| {
+            content_ids(kind, &call.tool.name, data, call.arguments)
+                .into_iter()
+                .next()
+        })
         .map(|id| Value::String(id.to_string()))
         .or_else(|| picture_job_id(call, data));
     serde_json::json!({ "id": id, "written": true })

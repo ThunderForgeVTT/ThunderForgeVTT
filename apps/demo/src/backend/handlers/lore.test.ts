@@ -38,6 +38,7 @@ describe("the seeded wiki", () => {
     const { worldLoreEntries } = await must(LIST, { worldId: worldId() });
     expect(worldLoreEntries.map((e: { title: string }) => e.title)).toEqual([
       "The Ambush",
+      "The Brushwood Band",
       "The Grassy Path",
       "The Stoneward Oath",
     ]);
@@ -52,7 +53,7 @@ describe("the seeded wiki", () => {
       slug: "the-grassy-path",
     });
     expect(loreEntry.linkedFrom.map((e: { title: string }) => e.title)).toEqual(
-      ["The Ambush"],
+      ["The Ambush", "The Brushwood Band"],
     );
     expect(refused).toEqual([]);
   });
@@ -187,6 +188,7 @@ describe("link targets", () => {
       .loreLinkTargets;
     expect(gm.map((t: { title: string }) => t.title)).toEqual([
       "The Ambush",
+      "The Brushwood Band",
       "The Grassy Path",
       "The Stoneward Oath",
     ]);

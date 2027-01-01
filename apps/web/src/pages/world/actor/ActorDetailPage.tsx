@@ -58,6 +58,9 @@ import { resolvePanel } from "@/panels/systemPanels";
 import { resolveActorSheet } from "@/pages/world/actor/systemActorSheets";
 import type { WorldActorRecord } from "@/types/actor";
 import type { WorldRecord } from "@/types/world";
+import { AffiliationField } from "@/pages/world/actors/AffiliationField";
+import { ActorBelongingFacts } from "./ActorBelongingFacts";
+import { useActorBelonging } from "./useActorBelonging";
 import { DescriptionEditor } from "@/pages/world/links/DescriptionEditor";
 import type { AiAssistedTagData } from "@thunderforge/ui/ai-assisted-label.ts";
 
@@ -102,6 +105,7 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
   }, [worldId, actorId, mode]);
   const [label, setLabel] = useState("");
   const [description, setDescription] = useState("");
+  const belonging = useActorBelonging(worldId, actorId, mode);
   const [converting, setConverting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -310,6 +314,9 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
   const canEdit = offers.modeSwitch;
   /** Spec 044 FR-030: this caller is the player holding the character. */
   const heldByMe = !!user && actor.claimedBy?.userId === user.id;
+  /** Spec 132 US6: the Game Master, or the player of this character. */
+  const setsBelonging =
+    belonging.now !== null && (isDm || (heldByMe && !actor.isNpc));
 
   /**
    * Re-read the actor from the server.
@@ -333,6 +340,7 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
     try {
       const updated = await updateActor({ actorId, label, description });
       setActor(updated);
+      await belonging.save();
       setStatus("Saved.");
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Failed to save actor");
@@ -578,6 +586,25 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
                       testId="actor-description-editor"
                     />
                   </div>
+                  {setsBelonging ? (
+                    <div className="grid items-start gap-4 sm:grid-cols-2">
+                      {(["HOME", "FACTION"] as const).map((kind) => (
+                        <AffiliationField
+                          key={kind}
+                          worldId={worldId}
+                          kind={kind}
+                          draft={belonging.drafts[kind]}
+                          onDraft={(draft) => belonging.setDraft(kind, draft)}
+                          disabled={isSaving}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <ActorBelongingFacts
+                      worldId={worldId}
+                      belonging={belonging.now}
+                    />
+                  )}
                   <div className="flex flex-wrap items-center gap-3 text-sm">
                     <span data-testid="actor-kind">
                       {actor.isNpc
@@ -628,12 +655,18 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
                   ) : null}
                 </>
               ) : (
-                <ActorDescriptionText
-                  worldId={worldId}
-                  actorId={actor.id}
-                  text={actor.description}
-                  className="max-w-prose"
-                />
+                <>
+                  <ActorBelongingFacts
+                    worldId={worldId}
+                    belonging={belonging.now}
+                  />
+                  <ActorDescriptionText
+                    worldId={worldId}
+                    actorId={actor.id}
+                    text={actor.description}
+                    className="max-w-prose"
+                  />
+                </>
               )}
             </Card>
 

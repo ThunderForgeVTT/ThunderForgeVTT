@@ -26,12 +26,12 @@ where you were on it.
 says which of the two it is, and a character's card says who plays it, or
 **Unassigned**. The name opens the actor.
 
-- **Find someone.** Search by name, or press **Unassigned characters**,
+- **Find someone.** Search by name, home town or faction, or press **Unassigned characters**,
   **Player characters** or **NPCs**. The filters below narrow further: by
-  player, by whether players can see an NPC, and by what your game system
-  writes on its sheets, such as level, class or creature type. A filter your
+  player, by whether players can see an NPC, by home town and faction, and by
+  what your game system   writes on its sheets, such as level, class or creature type. A filter your
   system has nothing for isn't there.
-- **Sort** by name, by what changed last, or by level.
+- **Sort** by name, by what changed last, by home town, or by level.
 - **Share what you see.** The search, filters and sort are in the page's
   address, so a bookmark or a link brings them back. A player who opens a
   Game Master's link still sees only what players may see.
@@ -43,6 +43,23 @@ The menu on each card holds what you may do with that actor: preview it, edit
 it, change its portrait and, for a Game Master, give it to a player, show or
 hide it, or turn it from a character into an NPC and back. See
 [Characters for your players](./characters-for-your-players.md#from-character-to-npc-and-back).
+
+## Home towns and factions
+
+Every character and NPC can have a home town and a faction. Type one, or
+choose an entry from your lore: places are offered for a home town, factions
+for a faction. A lore entry stays linked, so renaming it renames it here too.
+
+- **One actor**: open it for editing; both fields are under its description.
+- **Several at once**: in **Actors**, press **Select**, tick the actors, then
+  **Set home town** or **Set faction**.
+- **Your own character**: a player can set both on the character they play,
+  and on no other.
+
+A place's lore page lists **Who lives here**, and a faction's its
+**Members**. Players see a home town or faction only if they may read its
+lore entry, and those lists leave out every NPC hidden from them. One typed
+as plain text shows to anyone who can see the actor.
 
 ## Two homes
 
