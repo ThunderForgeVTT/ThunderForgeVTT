@@ -1,69 +1,24 @@
 // How thunderforge.dev is served, checked over HTTP against a running
 // container (specs/130-homepage-server/contracts/serving.md).
 //
-//   node check-serving.mjs                 stock nginx with this checkout's
-//                                          template, dist/ and data/demo/
-//                                          (needs both builds and compress.mjs)
-//   node check-serving.mjs --image <tag>   a built image, nginx's `landing` or
-//                                          our own server's `homepage`
+//   node check-serving.mjs --image <tag>   the built `homepage` image
 //
-// One table of expectations for both servers. Where nginx is known to answer
-// otherwise, the row says so with `nginx(...)` and the reason, and the run
-// prints it; those reasons are research R3 and R4 of spec 130, and nothing
-// else may differ. Starts three containers (telemetry on, off and redirected)
-// on free ports and removes them.
+// Starts three containers (telemetry on, off and redirected) on free ports and
+// removes them.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { request } from "node:http";
-import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 
 const { values: flags } = parseArgs({ options: { image: { type: "string" } } });
 
-const HERE = new URL(".", import.meta.url).pathname;
-const ROOT = resolve(HERE, "../../..");
-const DIST = resolve(HERE, "../dist");
-const DEMO = join(ROOT, "data/demo");
-const TEMPLATE = resolve(HERE, "../nginx.conf.template");
-const GITHUB_AUTH = resolve(HERE, "../github-auth.sh");
+if (!flags.image) {
+  console.error("usage: node check-serving.mjs --image <tag>");
+  process.exit(2);
+}
 
 const KEPT = "public, max-age=31536000, immutable";
 const ENDPOINT = "https://telemetry.thunderforge.dev";
-
-/** What `docker run` needs besides the telemetry settings. */
-const stockNginx = () => {
-  for (const need of [join(DIST, "index.html"), join(DEMO, "engine.json")]) {
-    if (!existsSync(need)) throw new Error(`check-serving: ${need} is missing; build first`);
-  }
-  return {
-    // The defaults the Dockerfile's `landing` stage sets.
-    env: {
-      GITHUB_TOKEN: "",
-      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1",
-      TELEMETRY: "true",
-      THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT: ENDPOINT,
-      THUNDERFORGE_BROWSER_TELEMETRY_SAMPLE_RATE: "1.0",
-    },
-    before: [
-      "-v", `${TEMPLATE}:/etc/nginx/templates/default.conf.template:ro`,
-      "-v", `${GITHUB_AUTH}:/docker-entrypoint.d/40-github-auth.sh:ro`,
-      // A bind cannot be made inside a read-only bind, so both trees go under
-      // /srv and the web root links to them, as the image's two COPYs lay out.
-      "-v", `${DIST}:/srv/landing:ro`,
-      "-v", `${DEMO}:/srv/demo:ro`,
-      "--entrypoint", "sh",
-    ],
-    image: "nginx:stable-alpine",
-    after: [
-      "-c",
-      "rm -rf /usr/share/nginx/html/* && ln -s /srv/landing/* /usr/share/nginx/html/ " +
-        "&& ln -s /srv/demo /usr/share/nginx/html/demo " +
-        '&& exec /docker-entrypoint.sh nginx -g "daemon off;"',
-    ],
-  };
-};
-const target = flags.image ? { env: {}, before: [], image: flags.image, after: [] } : stockNginx();
 
 const docker = (...args) =>
   execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -87,76 +42,47 @@ const containers = [];
 const start = async (env) => {
   const name = `tf-check-serving-${process.pid}-${containers.length}`;
   containers.push(name);
-  const settings = Object.entries({ ...target.env, ...env }).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-  docker("run", "-d", "--name", name, "-p", "127.0.0.1::8080", ...settings, ...target.before, target.image, ...target.after);
+  const settings = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+  docker("run", "-d", "--name", name, "-p", "127.0.0.1::8080", ...settings, flags.image);
   const port = Number(docker("port", name, "8080/tcp").split("\n")[0].split(":").pop());
   for (let i = 0; i < 100; i++) {
     const up = await ask(port, "/healthz").then((r) => r.status === 200, () => false);
     if (up) return { name, port };
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error(`check-serving: ${target.image} did not come up\n${docker("logs", name)}`);
+  throw new Error(`check-serving: ${flags.image} did not come up\n${docker("logs", name)}`);
 };
 
-let isNginx = false;
 const problems = [];
-const exceptions = new Map();
-
-/** nginx's own answer, and the row of R3 or R4 that accepts it. */
-class Nginx {
-  constructor(value, why) {
-    Object.assign(this, { value, why });
-  }
-}
-const nginx = (value, why) => new Nginx(value, why);
 
 const matches = (actual, wanted) =>
   wanted instanceof RegExp ? wanted.test(String(actual ?? "")) : actual === wanted;
 
-/** `wanted` is the contract; `other`, if given, is what nginx says instead. */
-const expect = (what, actual, wanted, other) => {
-  const accepted = isNginx && other instanceof Nginx;
-  const value = accepted ? other.value : wanted;
-  const ok = matches(actual, value);
-  if (accepted && ok) exceptions.set(other.why, [...(exceptions.get(other.why) ?? []), what]);
+/** `wanted` is the contract. */
+const expect = (what, actual, wanted) => {
+  const ok = matches(actual, wanted);
   if (!ok) problems.push(what);
-  console.log(`${ok ? "ok  " : "FAIL"} ${what}: ${actual}${ok ? "" : ` (wanted ${value})`}`);
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}: ${actual}${ok ? "" : ` (wanted ${wanted})`}`);
 };
-
-const HEADERS = "R4: nginx leaves some of the security headers off some answers";
-const PAGE = "R3: nginx says nothing about caching the demo's page";
-const FOLDER = "R4: nginx refuses a folder's address with 403";
-const COPIES = "R4: nginx sends brotli copies of hashed files only";
-const METHOD = "R4: nginx answers a served config, a redirect and a health check to any method";
 
 const homepagePolicy = (origin) =>
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: https://avatars.githubusercontent.com; font-src 'self'; " +
   `connect-src 'self'${origin}; frame-ancestors 'none'; base-uri 'self'; form-action 'none'`;
 const demoPolicy = (origin) => `connect-src 'self' data: blob:${origin}`;
-/** nginx writes an empty origin as a space; a policy does not care. */
-const policy = (answer) =>
-  answer.headers["content-security-policy"]?.replace(/ +/g, " ").replace(/ ;/g, ";").trim();
+const policy = (answer) => answer.headers["content-security-policy"];
 
 /** Status, caching, type and the three security headers of one answer. */
-const expectAnswer = (what, answer, wanted, other = {}) => {
+const expectAnswer = (what, answer, wanted) => {
   const demo = wanted.demo ?? false;
-  expect(`${what}: status`, answer.status, wanted.status, other.status);
-  if ("cache" in wanted) expect(`${what}: Cache-Control`, answer.headers["cache-control"], wanted.cache, other.cache);
+  expect(`${what}: status`, answer.status, wanted.status);
+  if ("cache" in wanted) expect(`${what}: Cache-Control`, answer.headers["cache-control"], wanted.cache);
   if ("type" in wanted) expect(`${what}: Content-Type`, answer.headers["content-type"], wanted.type);
-  expect(`${what}: nosniff`, answer.headers["x-content-type-options"], "nosniff", other.nosniff);
-  expect(
-    `${what}: Referrer-Policy`,
-    answer.headers["referrer-policy"],
-    "strict-origin-when-cross-origin",
-    other.referrer,
-  );
+  expect(`${what}: nosniff`, answer.headers["x-content-type-options"], "nosniff");
+  expect(`${what}: Referrer-Policy`, answer.headers["referrer-policy"], "strict-origin-when-cross-origin");
   const origin = ` ${ENDPOINT}`;
-  expect(`${what}: policy`, policy(answer), demo ? demoPolicy(origin) : homepagePolicy(origin), other.policy);
+  expect(`${what}: policy`, policy(answer), demo ? demoPolicy(origin) : homepagePolicy(origin));
 };
-
-const none = nginx(undefined, HEADERS);
-const bare = { referrer: none, policy: none };
 
 const checkAddresses = async (get, engine, landingJs) => {
   const wasm = `/demo/${engine.wasm}`;
@@ -165,22 +91,22 @@ const checkAddresses = async (get, engine, landingJs) => {
   const miss = { status: 404 };
 
   expectAnswer("/", await get("/"), page);
-  expectAnswer("/room/ (a folder)", await get("/room/"), miss, { status: nginx(403, FOLDER) });
+  expectAnswer("/room/ (a folder)", await get("/room/"), miss);
   expectAnswer("an address with no file", await get("/nothing-here"), miss);
-  expectAnswer("a landing script", await get(landingJs), { status: 200, type: /^(text|application)\/javascript/, cache: KEPT }, bare);
-  expectAnswer("a missing asset", await get("/assets/nothing-here.js"), { ...miss, cache: undefined }, bare);
-  expectAnswer("/telemetry.json", await get("/telemetry.json"), json, bare);
+  expectAnswer("a landing script", await get(landingJs), { status: 200, type: /^(text|application)\/javascript/, cache: KEPT });
+  expectAnswer("a missing asset", await get("/assets/nothing-here.js"), { ...miss, cache: undefined });
+  expectAnswer("/telemetry.json", await get("/telemetry.json"), json);
 
   const demo = { ...page, demo: true };
-  expectAnswer("/demo/", await get("/demo/"), demo, { cache: nginx(undefined, PAGE) });
-  expectAnswer("a page of the demo", await get("/demo/world/demo/play"), demo, { cache: nginx(undefined, PAGE) });
-  expectAnswer("the engine", await get(wasm), { status: 200, type: "application/wasm", cache: KEPT, demo: true }, bare);
-  expectAnswer("a missing demo asset", await get("/demo/assets/nothing-here.js"), { ...miss, cache: undefined, demo: true }, bare);
-  expectAnswer("engine.json", await get("/demo/engine.json"), { status: 200, type: "application/json", cache: "no-cache", demo: true }, bare);
-  expectAnswer("/demo/telemetry.json", await get("/demo/telemetry.json"), { ...json, demo: true }, bare);
+  expectAnswer("/demo/", await get("/demo/"), demo);
+  expectAnswer("a page of the demo", await get("/demo/world/demo/play"), demo);
+  expectAnswer("the engine", await get(wasm), { status: 200, type: "application/wasm", cache: KEPT, demo: true });
+  expectAnswer("a missing demo asset", await get("/demo/assets/nothing-here.js"), { ...miss, cache: undefined, demo: true });
+  expectAnswer("engine.json", await get("/demo/engine.json"), { status: 200, type: "application/json", cache: "no-cache", demo: true });
+  expectAnswer("/demo/telemetry.json", await get("/demo/telemetry.json"), { ...json, demo: true });
 
   const redirect = await get("/demo");
-  expectAnswer("/demo", redirect, { status: 301, demo: true }, { nosniff: none, referrer: none });
+  expectAnswer("/demo", redirect, { status: 301, demo: true });
   expect("/demo: Location", redirect.headers.location, "/demo/");
 
   const health = await get("/healthz");
@@ -213,7 +139,7 @@ const checkEncodings = async (get, engine, landingJs) => {
     }
   }
   const page = await get("/", { "accept-encoding": "gzip, br" });
-  expect("the page, gzip or br: Content-Encoding", page.headers["content-encoding"], "br", nginx("gzip", COPIES));
+  expect("the page, gzip or br: Content-Encoding", page.headers["content-encoding"], "br");
   const picky = await get("/", { "accept-encoding": "identity;q=0" });
   expect("the page, every encoding refused: status", picky.status, 200);
 };
@@ -231,11 +157,8 @@ const checkMethodsAndCopies = async (get, engine, landingJs) => {
     expect(`${path}, a current copy: status`, again.status, 304);
     expect(`${path}, a current copy: Cache-Control`, again.headers["cache-control"], path === "/" ? "no-cache" : KEPT);
   }
-  for (const path of ["/", "/demo/", wasm]) {
+  for (const path of ["/", "/demo/", wasm, "/telemetry.json", "/healthz", "/demo"]) {
     expect(`POST ${path}: status`, (await get(path, { method: "POST" })).status, 405);
-  }
-  for (const [path, answer] of [["/telemetry.json", 200], ["/healthz", 200], ["/demo", 301]]) {
-    expect(`POST ${path}: status`, (await get(path, { method: "POST" })).status, 405, nginx(answer, METHOD));
   }
 
   const whole = (await get(wasm)).body;
@@ -289,8 +212,6 @@ try {
   const get = (path, headers) => ask(on.port, path, headers);
 
   const home = await get("/");
-  isNginx = /^nginx/.test(home.headers.server ?? "");
-  console.log(`check-serving: ${target.image}, ${isNginx ? "nginx" : "our own server"}`);
 
   // Without the demo's files, every address under /demo/ would still answer.
   const manifest = await get("/demo/engine.json");
@@ -317,14 +238,6 @@ try {
     sends("https://otel.example.org/otlp", "operator"),
   );
 
-  if (isNginx) {
-    // With no App and no token, github-auth.sh still writes the include, empty.
-    expect(
-      "nginx only, github auth with no App and no token",
-      docker("exec", on.name, "cat", "/etc/nginx/github-auth.conf"),
-      'map "" $github_auth {\n  default "";\n}',
-    );
-  }
 } finally {
   for (const name of containers) {
     try {
@@ -335,11 +248,8 @@ try {
   }
 }
 
-for (const [why, where] of exceptions) {
-  console.log(`accepted difference, ${why}\n    ${where.join("\n    ")}`);
-}
 if (problems.length) {
   console.error(`check-serving: ${problems.length} failed\n  ${problems.join("\n  ")}`);
   process.exit(1);
 }
-console.log(`check-serving: ${target.image} serves the site as the contract says`);
+console.log(`check-serving: ${flags.image} serves the site as the contract says`);

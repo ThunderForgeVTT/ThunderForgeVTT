@@ -8,6 +8,11 @@ feature. Heavy ones run under the shared lock:
 (`pnpm -F @thunderforge/demo run build`, then the landing's `e2e` or `build`).
 No GitHub credentials: every check uses a stand-in.
 
+> nginx was removed on 2027-01-01 (T040), and with it `make landing-image`,
+> `check-homepage-load.mjs` and the nginx runs below. Step 4's results are in
+> [evidence/load.md](./evidence/load.md). `pnpm e2e:homepage-server` runs what
+> is left of steps 2 and 3.
+
 ## 1. The rules, without a container
 
 ```bash

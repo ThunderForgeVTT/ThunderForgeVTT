@@ -217,7 +217,7 @@ async fn a_download_that_is_cut_off_is_logged_with_what_was_sent() {
 }
 
 #[tokio::test]
-async fn a_visitor_who_leaves_before_the_answer_is_logged_as_nginx_does() {
+async fn a_visitor_who_leaves_before_the_answer_is_logged_as_499() {
     let (github, homepage) = homepage().await;
     github.says(REPOSITORY, Says::Stalls);
     // Asked, then dropped without an answer.

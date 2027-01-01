@@ -91,7 +91,7 @@ export function start(config: TelemetryConfig): Telemetry {
     random: Math.random,
     privacy: privacyOf(navigator as Navigator & Record<string, unknown>),
     resource: device(),
-    // The landing's nginx says `production`; an instance serving its own
+    // thunderforge.dev says `production`; an instance serving its own
     // demo says what it was given, which is `self-hosted` by default.
     anonymousEnvironment:
       config.environment === "production" ? "production" : "self-hosted",

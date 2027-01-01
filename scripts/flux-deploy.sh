@@ -15,8 +15,8 @@
 # clone; nobody else's commit is ever rebased.
 #
 # With <container>, a <file> that has no container of that name is refused:
-# only the image is rewritten here, and thunderforge.dev's two servers need
-# different ports and sidecars around theirs.
+# only the image is rewritten here, and a manifest gone back to another server
+# needs different ports and sidecars around it.
 set -euo pipefail
 
 file=$1 repo=$2 image=$3 deploy=$4 container=${5:-}

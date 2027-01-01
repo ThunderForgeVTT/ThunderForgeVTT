@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 // The repository's live star count, when GitHub answers (through the
-// homepage's own cached proxy, see nginx.conf.template). Never a number we
+// homepage's own cached proxy, apps/landing-server). Never a number we
 // typed: on any failure the count is simply not shown.
 let pending: Promise<number | null> | null = null;
 

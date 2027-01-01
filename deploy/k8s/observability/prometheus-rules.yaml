@@ -1,8 +1,6 @@
 # Spec 086 FR-030: the server's alerts. Each summary says what to look at.
 # The gateway's arrive with US9. The landing's 5xx alert is a Loki rule
-# (loki-rules/thunderforge-landing.yaml): nginx's status codes are only in its
-# access log. Both landing alerts read either image, nginx's or our own
-# (spec 130), so the change from one to the other needs no change here.
+# (loki-rules/thunderforge-landing.yaml): it reads the access log.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -84,17 +82,15 @@ spec:
     - name: thunderforge.landing
       rules:
         - alert: ThunderForgeLandingDown
-          # nginx can be down behind a healthy exporter, so its own word counts
-          # too. `absent` is for no pod at all, which nothing else would report.
+          # `absent` is for no pod at all, which nothing else would report.
           expr: |
-            nginx_up{namespace="thunderforge-dev"} == 0
-              or up{namespace="thunderforge-dev", job="thunderforge-dev/thunderforge-landing"} == 0
+            up{namespace="thunderforge-dev", job="thunderforge-dev/thunderforge-landing"} == 0
               or absent(up{namespace="thunderforge-dev", job="thunderforge-dev/thunderforge-landing"})
           for: 2m
           labels:
             severity: critical
           annotations:
-            summary: The landing is down, or nothing reports for it at all. Look at the thunderforge-landing pods in thunderforge-dev and the logs of the landing or nginx container.
+            summary: The landing is down, or nothing reports for it at all. Look at the thunderforge-landing pods in thunderforge-dev and the logs of the landing container.
     - name: thunderforge.telemetry-gateway
       rules:
         - alert: ThunderForgeTelemetryIntakeFailing

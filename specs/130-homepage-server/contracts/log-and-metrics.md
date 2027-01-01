@@ -3,7 +3,7 @@
 ## Access log
 
 One JSON object per line on standard output for each request on the public
-port, except `/healthz`. Names and types are those of today's `landing_json`.
+port, except `/healthz`. Names and types are those nginx's `landing_json` had.
 
 | Field | Value |
 |---|---|
@@ -40,19 +40,12 @@ Labels come from these fixed lists. A path is never a label.
 
 ## Dashboard and alerts
 
-| Today | New, read beside it |
-|---|---|
-| `nginx_up` | `up` of the pod's metrics target |
-| `nginx_http_requests_total` | `landing_http_requests_total` |
-| `nginx_connections_active` | `landing_connections_open` |
-| `nginx_connections_reading`, `_writing` | `landing_http_requests_in_flight` |
-| `nginx_connections_waiting` | open connections minus requests in flight |
-| logs with `container="nginx"` | `container=~"nginx\|landing"` |
+Since nginx was removed (T040) they read this server alone: the series above,
+`up` of the pod's metrics target, and logs with `container="landing"`.
 
-- **ThunderForgeLandingDown**: for 2 minutes, either image reports down, or
-  neither reports at all.
-- **ThunderForgeLanding5xx**: over 1 % for 10 minutes, on either container.
+- **ThunderForgeLandingDown**: for 2 minutes, the target is down or not there.
+- **ThunderForgeLanding5xx**: over 1 % for 10 minutes.
 
-The new container is named `landing`, and its metrics port `metrics`, as the
-pod monitor expects. `scripts/check-observability.mjs` checks each query
-against both images' names and both log formats.
+The container is named `landing`, and its metrics port `metrics`, as the pod
+monitor expects. `scripts/check-observability.mjs` checks each query against
+these names and the log's fields.

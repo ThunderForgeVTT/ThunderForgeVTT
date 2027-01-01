@@ -15,15 +15,14 @@
  *     conversion rule R4 lives in one place);
  *  2. the browser allow-list and event names, read from
  *     `packages/telemetry/src/allowList.ts`;
- *  3. the collector `count` connector's two series, the nginx exporter's,
- *     `target_info` and `up`;
- *  4. our own homepage server's series, read from the table in
+ *  3. the collector `count` connector's two series, `target_info` and
+ *     `up`;
+ *  4. the homepage server's series, read from the table in
  *     `specs/130-homepage-server/contracts/log-and-metrics.md`, which
  *     `apps/landing-server/tests/log_and_metrics.rs` holds the server to;
  *  5. for a LogQL query over the landing's access log (a stream selector
- *     naming the container `nginx`, `landing` or both), the stream labels
- *     Alloy sets and the fields both images write: `landing_json` in
- *     `apps/landing/nginx.conf.template` and the same contract's table.
+ *     naming the container `landing`), the stream labels Alloy sets and the
+ *     fields in the same contract's table.
  *
  * It reads the dashboards, `prometheus-rules.yaml` and the Loki ruler's
  * `loki-rules/*.yaml`.
@@ -47,18 +46,7 @@ const CONNECTOR_SERIES = [
   "thunderforge_browser_events_total",
   "thunderforge_browser_errors_total",
 ];
-/** What nginx-prometheus-exporter makes of stub_status. */
-const NGINX_SERIES = [
-  "nginx_up",
-  "nginx_http_requests_total",
-  "nginx_connections_accepted",
-  "nginx_connections_active",
-  "nginx_connections_handled",
-  "nginx_connections_reading",
-  "nginx_connections_waiting",
-  "nginx_connections_writing",
-];
-const ALWAYS = ["target_info", "up", ...CONNECTOR_SERIES, ...NGINX_SERIES];
+const ALWAYS = ["target_info", "up", ...CONNECTOR_SERIES];
 const BROWSER_SERVICES = new Set([
   "thunderforge-landing",
   "thunderforge-demo",
@@ -146,16 +134,8 @@ export function logqlFilters(expr) {
   return filters;
 }
 
-/** The fields of the landing's `landing_json` access-log format. */
-export function accessLogFields(template) {
-  const at = template.indexOf("log_format landing_json");
-  if (at < 0) return [];
-  const body = template.slice(at, template.indexOf(";", at));
-  return [...body.matchAll(/"([a-z_]+)":/g)].map((m) => m[1]);
-}
-
-/** The names in the first column of the table under `heading` in our own
- *  server's contract. */
+/** The names in the first column of the table under `heading` in the
+ *  homepage server's contract. */
 export function contractNames(contract, heading) {
   const section = contract.split(/^## /m).find((s) => s.startsWith(heading));
   return [...(section ?? "").matchAll(/^\| `([a-z_]+)`/gm)].map((m) => m[1]);
@@ -176,8 +156,8 @@ const STREAM_LABELS = new Set([
   "stream",
   "__error__",
 ]);
-/** The landing's containers: nginx's image and our own (spec 130). */
-const LANDING_CONTAINERS = ["nginx", "landing"];
+/** The homepage server's container (spec 130). */
+const LANDING_CONTAINER = "landing";
 
 /** The `expr:` values of a PrometheusRule file, with their alert names. */
 export function ruleExprs(yaml) {
@@ -223,16 +203,9 @@ function main() {
   );
   const attributes = new Set(quotedList(allowList, "ALLOWED_ATTRIBUTES"));
   const events = new Set(quotedList(allowList, "EVENT_NAMES"));
-  const nginxFields = accessLogFields(
-    readFileSync(join(ROOT, "apps/landing/nginx.conf.template"), "utf8"),
-  );
-  if (nginxFields.length === 0)
-    throw new Error("no landing_json log_format in nginx.conf.template");
-  const ourFields = new Set(contractNames(contract, "Access log"));
-  if (ourFields.size === 0)
+  const logFields = new Set(contractNames(contract, "Access log"));
+  if (logFields.size === 0)
     throw new Error("no access log table in log-and-metrics.md");
-  // A query reads whichever image runs, so a field has to be in both.
-  const logFields = new Set(nginxFields.filter((f) => ourFields.has(f)));
 
   const problems = [];
   const checkPromql = (where, expr) => {
@@ -246,13 +219,13 @@ function main() {
     const containers = accessLogContainers(expr);
     if (containers.length > 0) {
       for (const container of containers) {
-        if (!LANDING_CONTAINERS.includes(container))
+        if (container !== LANDING_CONTAINER)
           problems.push(`${where}: unknown container ${container}`);
       }
       for (const { key } of logqlFilters(expr)) {
         if (!STREAM_LABELS.has(key) && !logFields.has(key))
           problems.push(
-            `${where}: ${key} is neither a stream label nor a field of both access logs`,
+            `${where}: ${key} is neither a stream label nor a field of the access log`,
           );
       }
       for (const m of expr.matchAll(/\b(?:unwrap|by\s*\()\s*([a-z_, ]+)/g)) {
@@ -262,12 +235,12 @@ function main() {
           .filter(Boolean))
           if (!STREAM_LABELS.has(key) && !logFields.has(key))
             problems.push(
-              `${where}: ${key} is neither a stream label nor a field of both access logs`,
+              `${where}: ${key} is neither a stream label nor a field of the access log`,
             );
       }
       for (const m of expr.matchAll(/\|\s*([a-z_]+)\s*[<>]=?\s*\d/g)) {
         if (!logFields.has(m[1]))
-          problems.push(`${where}: ${m[1]} is not a field of both access logs`);
+          problems.push(`${where}: ${m[1]} is not a field of the access log`);
       }
       return;
     }

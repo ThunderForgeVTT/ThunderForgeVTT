@@ -23,7 +23,7 @@ const web = path.resolve(__dirname, "../web");
  * Spec 086 (R24): `connect-src` is widened here, not dropped, because
  * `default-src` would otherwise govern `fetch` and block the telemetry
  * origin whatever the header said. The `Content-Security-Policy` header that
- * the server, the landing's nginx and `servedTelemetry()` send narrows it to
+ * the server, the homepage's server and `servedTelemetry()` send narrows it to
  * the one configured origin; a browser enforces both and the stricter wins.
  * On a host that sends no header, the guard is what limits posts.
  */

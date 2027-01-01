@@ -18,7 +18,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const devPort = Number(process.env.LANDING_PORT ?? 5200);
 const previewPort = Number(process.env.LANDING_PREVIEW_PORT ?? 5201);
 
-// The same three GitHub paths nginx serves in production (nginx.conf.template),
+// The same three GitHub paths apps/landing-server serves in production,
 // for `dev` and `preview`. Stargazers need a token:
 //   GITHUB_TOKEN=$(gh auth token) pnpm -F @thunderforge/landing dev
 const REPO_API = "/repos/ThunderForgeVTT/ThunderForgeVTT";
@@ -66,7 +66,7 @@ function serveDemo(server: ViteDevServer | PreviewServer) {
     if (!existsSync(file) || !statSync(file).isFile()) return next();
     res.setHeader("Content-Type", TYPES[path.extname(file)] ?? "application/octet-stream");
     res.setHeader("Content-Length", statSync(file).size);
-    // As nginx: hashed build output never changes under its name, so the
+    // As the server: hashed build output never changes under its name, so the
     // browser keeps it; the manifest that names it is always asked again.
     res.setHeader(
       "Cache-Control",
@@ -90,13 +90,13 @@ function diceDir(): string[] {
 
 export default defineConfig({
   root: __dirname,
-  // One page, and nginx answers 404 for any other path. The SPA fallback
+  // One page, and the server answers 404 for any other path. The SPA fallback
   // would hand the engine `index.html` for the `.meta` file Bevy asks for
   // before every image, and the image would never load (spec 091 T031).
   appType: "mpa",
   plugins: [
     react(),
-    // Spec 086: `/telemetry.json` and its `connect-src`, as nginx serves them.
+    // Spec 086: `/telemetry.json` and its `connect-src`, as the server sends them.
     // Off unless THUNDERFORGE_PREVIEW_TELEMETRY holds a config.
     servedTelemetry({ paths: ["/telemetry.json", "/demo/telemetry.json"] }),
     servedDemo(),

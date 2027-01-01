@@ -102,13 +102,13 @@ Only what the move forces changes in them: imports, and the instance id's type.
 - [X] T034 [US5] Compare speed, memory and size as in `quickstart.md` step 4, and record the numbers and the method in `specs/130-homepage-server/evidence/load.md` (SC-007, SC-008). A miss blocks the switch. *One row missed by 0.04 ms; the owner accepted it on 2026-12-31, so it no longer blocks T037.*
 - [X] T035 [US5] Run nginx, the new image and nginx again locally with one unchanged set of settings (telemetry redirected, a stand-in token). Both checks pass each time (SC-010).
 - [X] T036 [P] [US5] Update `docs/guides/telemetry.md` and add the switch and the way back to `docs/CONTRIBUTING.md`. Add `push-homepage` to `Makefile`, following `push-landing`.
-- [ ] T037 [US5] **OWNER** Prepare the change in the infrastructure repository (`landing.yaml`: image, container `landing`, port `metrics` 9113, no exporter sidecar, same settings and secrets; network policy lets monitoring reach 9113 and nothing public) and show it before committing.
-- [ ] T038 [US5] **OWNER** Push the image and deploy. Check `/`, `/demo/`, the stars, the dashboard and the log as in `quickstart.md` step 6, and search a full day's log (SC-006).
+- [X] T037 [US5] **OWNER** Prepare the change in the infrastructure repository (`landing.yaml`: image, container `landing`, port `metrics` 9113, no exporter sidecar, same settings and secrets; network policy lets monitoring reach 9113 and nothing public) and show it before committing. *Merged as fluxified #137 on 2027-01-01.*
+- [ ] T038 [US5] **OWNER** Push the image and deploy. Check `/`, `/demo/`, the stars, the dashboard and the log as in `quickstart.md` step 6, and search a full day's log (SC-006). *Live 2027-01-01 21:30 UTC and checked; open until the full day's log is searched, after 2027-01-02 21:31 UTC.*
 
 ## Phase 8: Polish and removing nginx
 
 - [X] T039 Run the batch gate once on the finished branch: `make ci`, the three slices, both images' checks. Do this before T037.
-- [ ] T040 **OWNER**, only after the owner accepts the new image in production: remove `apps/landing/nginx.conf.template`, `apps/landing/github-auth.sh`, `scripts/check-landing-nginx.sh`, the `landing` stage and its Make targets, the nginx halves of the checks, queries and alerts, and their paths in `scripts/e2e/slices.json`. Correct comments that name nginx in `apps/landing` (FR-025).
+- [X] T040 **OWNER**, only after the owner accepts the new image in production: remove `apps/landing/nginx.conf.template`, `apps/landing/github-auth.sh`, `scripts/check-landing-nginx.sh`, the `landing` stage and its Make targets, the nginx halves of the checks, queries and alerts, and their paths in `scripts/e2e/slices.json`. Correct comments that name nginx in `apps/landing` (FR-025). *`scripts/check-homepage-load.mjs` went too: it only compared the two, and its results are in `evidence/load.md`.*
 - [ ] T041 When mbround18-shared ships scoped tokens, replace the exchange in `apps/landing-server/src/github/credential.rs`. Not needed to finish this spec.
 
 ## Coverage

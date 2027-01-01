@@ -1,6 +1,6 @@
 /**
  * Dev and preview only (R14): serve `telemetry.json` and the demo's
- * `connect-src`, as the server and the landing's nginx do. Off unless
+ * `connect-src`, as the server and the homepage's server do. Off unless
  * `THUNDERFORGE_PREVIEW_TELEMETRY` holds a config.
  */
 

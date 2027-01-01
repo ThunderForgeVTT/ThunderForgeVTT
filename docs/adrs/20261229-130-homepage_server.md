@@ -73,3 +73,5 @@ tries there can only imitate ThunderForge.
   and two security headers there, as the homepage already did.
 - Dashboards and alerts change names. Until nginx is removed they read both.
 - Until then, two images are built and checked.
+- *2027-01-01: the new server went live, the owner accepted it, and nginx was
+  removed. There is one image, and the dashboards and alerts read only it.*
