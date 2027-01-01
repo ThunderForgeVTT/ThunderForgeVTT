@@ -104,10 +104,10 @@ test("Session Setup shows exactly Play, Players, and Last Session Notes", async 
   // The authoring entry point, not the old inline form's placeholder: that
   // placeholder no longer exists anywhere, so asserting its absence here
   // would pass without testing anything (spec 031 FR-035).
-  // The Overview's own section: the NPCs section further down the world's
+  // The Overview's own section: the Actors section further down the world's
   // page does offer it.
   await expect(
-    page.getByTestId("world-staging-page").getByTestId("new-npc-link"),
+    page.getByTestId("world-staging-page").getByTestId("new-actor"),
   ).toHaveCount(0);
 });
 

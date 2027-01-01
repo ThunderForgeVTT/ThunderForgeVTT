@@ -31,7 +31,7 @@ function item(index: number, label: string, group?: string): SectionNavItem {
 const ORDINARY: SectionNavItem[] = [
   item(0, "Home"),
   item(1, "Lore"),
-  item(2, "NPCs"),
+  item(2, "Actors"),
   item(3, "Items"),
   item(4, "Spells"),
   item(5, "Scenes"),

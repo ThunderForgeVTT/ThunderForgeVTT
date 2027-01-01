@@ -36,6 +36,20 @@
     "requiredUiPlacement": "The 'Compatible with the Cypher System' notice (or the official compatibility logo) must be prominently displayed on the primary digital storefront / system-selection screen where a GM picks this system for a campaign \u2014 not buried in a settings tab or Terms of Service page.",
     "sourceUrl": "https://csol.montecookgames.com/"
   },
+  "actor_summary": {
+    "level": {
+      "label": "Tier",
+      "sources": [
+        { "slot": "traitData", "field": "tier" }
+      ]
+    },
+    "class": {
+      "label": "Type",
+      "sources": [
+        { "slot": "traitData", "field": "type" }
+      ]
+    }
+  },
   "data_types": {
     "ability_data": {
       "description": "Cypher System ability/attribute scores",
@@ -105,6 +119,24 @@
             "type": "string"
           },
           "label": "Notes"
+        },
+        "type": {
+          "type": "string",
+          "label": "Type"
+        },
+        "descriptor": {
+          "type": "string",
+          "label": "Descriptor"
+        },
+        "focus": {
+          "type": "string",
+          "label": "Focus"
+        },
+        "tier": {
+          "type": "integer",
+          "min": 1,
+          "max": 6,
+          "label": "Tier"
         }
       }
     }

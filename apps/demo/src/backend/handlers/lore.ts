@@ -567,7 +567,7 @@ export const loreMutations: Record<string, Handler> = {
         );
       }
       // Walk up from the new parent: meeting the entry means a loop.
-      for (let at: Row | undefined = parent; at; ) {
+      for (let at: Row | undefined = parent; at;) {
         if (at.id === entry.id) {
           forbidden(
             "that move would put the entry inside itself",

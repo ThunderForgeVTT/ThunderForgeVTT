@@ -123,6 +123,8 @@
     "e2e:shared-connections:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=shared-connections",
     "e2e:image-generation": "pnpm run e2e:image-generation:integration",
     "e2e:image-generation:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=image-generation",
+    "e2e:actors-gallery": "pnpm run e2e:actors-gallery:integration",
+    "e2e:actors-gallery:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=actors-gallery",
     "e2e:objectives": "pnpm run e2e:objectives:integration",
     "e2e:objectives:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=objectives",
     "e2e:slices": "node ./scripts/e2e-slice.mjs list",

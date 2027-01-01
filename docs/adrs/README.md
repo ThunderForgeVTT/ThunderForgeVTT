@@ -141,6 +141,7 @@ This directory contains architecture decisions for ThunderForgeVTT, captured usi
 | [20261222-128](./20261222-128-server_resilience.md) | Accepted | Server Resilience — Unwind, Contain, Supervise, Budget |
 | [20261226-129](./20261226-129-reference_picture_generator.md) | Accepted | The Local AI Suite Paints From Reference Pictures |
 | [20261229-130](./20261229-130-homepage_server.md) | Accepted | Homepage Server — Axum and Tower Instead of nginx |
+| [20261231-132](./20261231-132-actor_conversion.md) | Accepted | Converting an Actor Is One Locked Step |
 
 > **Note (2026-08-19):** ADRs 020–024 originally collided with an unrelated "pack system" batch that reused the same day-020 through day-024 numbers. The world-domain ADRs (020–024 above) were committed first and are documented here; the colliding pack-system ADRs were renumbered to 026–030. See `docs/SYSTEM_HOOKS_API_GUIDE.md` and ADR-036's "Related Decisions" for the corrected references.
 

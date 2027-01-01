@@ -33,7 +33,7 @@ const LoreSection = lazyNamed(loadCompendium, "LoreSection");
 // Spec 105 US6: the other kinds are previews too; each has its own page.
 const loadPreviews = () =>
   import("@/pages/world/destinations/CompendiumPreviews");
-const NpcsPreview = lazyNamed(loadPreviews, "NpcsPreview");
+const ActorsPreview = lazyNamed(loadPreviews, "ActorsPreview");
 const ItemsPreview = lazyNamed(loadPreviews, "ItemsPreview");
 const BooksPreview = lazyNamed(loadPreviews, "BooksPreview");
 const AbilitiesPreview = lazyNamed(loadPreviews, "AbilitiesPreview");
@@ -158,9 +158,7 @@ function WorldSections({ landedOn }: { landedOn: string }) {
       ),
       scenes: () => <ScenesPage worldId={id} isGm={isGm} />,
       players: () => <PlayersPage worldId={id} isGm={isGm} />,
-      npcs: () => (
-        <NpcsPreview worldId={id} noun={isGm ? "NPCs" : "people you've met"} />
-      ),
+      actors: () => <ActorsPreview worldId={id} />,
       lore: () => <LoreSection worldId={id} isGm={isGm} />,
       objectives: () => <ObjectivesSection worldId={id} isGm={isGm} />,
       items: () => <ItemsPreview worldId={id} />,

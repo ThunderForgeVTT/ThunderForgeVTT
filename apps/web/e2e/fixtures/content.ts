@@ -1,4 +1,4 @@
-import { type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /**
  * Creating world content that a test needs but is not about.
@@ -63,6 +63,37 @@ export async function createNpcViaCompendium(
     throw new Error(`Could not extract actor id from URL: ${page.url()}`);
   }
   return match[1];
+}
+
+/**
+ * Turn an NPC into a player character, the way a Game Master does it from the
+ * actor's own page (spec 132). Players are offered the character right away.
+ */
+export async function turnIntoCharacter(
+  page: Page,
+  worldId: string,
+  actorId: string,
+): Promise<void> {
+  await page.goto(`/world/${worldId}/actor/${actorId}/edit`);
+  await page.getByTestId("actor-convert").click();
+  await page.getByTestId("convert-actor-confirm").click();
+  await expect(page.getByTestId("actor-kind")).toHaveText(
+    "This is a player character.",
+    { timeout: 10_000 },
+  );
+}
+
+/**
+ * Open an actor's menu in the Actors gallery and choose something from it, by
+ * the action's own name ("preview", "portrait", "build", "edit", ...).
+ */
+export async function chooseActorAction(
+  page: Page,
+  actorId: string,
+  action: string,
+): Promise<void> {
+  await page.getByTestId(`actor-menu-${actorId}`).click();
+  await page.getByTestId(`actor-action-${action}`).click();
 }
 
 /**

@@ -88,7 +88,7 @@ for (const system of ["dnd5e", "roll_for_shoes"] as const) {
     );
     try {
       const loreTab = await watcher(page, `/world/${worldId}/lore`);
-      const npcTab = await watcher(page, `/world/${worldId}/npcs`);
+      const npcTab = await watcher(page, `/world/${worldId}/actors`);
       const itemTab = await watcher(page, `/world/${worldId}/items`);
       await expect(loreTab.getByTestId("lore-destination")).toBeVisible({
         timeout: 15_000,
@@ -125,9 +125,9 @@ for (const system of ["dnd5e", "roll_for_shoes"] as const) {
         await expect(
           loreTab.getByTestId(`lore-tree-node-${lore.id}`),
         ).toBeVisible({ timeout: 2_000 });
-        await expect(
-          npcTab.getByTestId(`npc-catalog-row-${npc.id}`),
-        ).toBeVisible({ timeout: 2_000 });
+        await expect(npcTab.getByTestId(`actor-${npc.id}`)).toBeVisible({
+          timeout: 2_000,
+        });
         await expect(
           itemTab.getByTestId(`item-catalog-row-${item.id}`),
         ).toBeVisible({ timeout: 2_000 });

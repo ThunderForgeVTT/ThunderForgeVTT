@@ -1462,6 +1462,33 @@
       }
     }
   },
+  "actor_summary": {
+    "level": {
+      "label": "Level",
+      "sources": [
+        { "slot": "traitData", "field": "level" }
+      ]
+    },
+    "class": {
+      "label": "Class",
+      "sources": [
+        { "slot": "traitData", "field": "classes", "each": "name" },
+        { "slot": "traitData", "field": "class" }
+      ]
+    },
+    "race": {
+      "label": "Race",
+      "sources": [
+        { "slot": "traitData", "field": "race" }
+      ]
+    },
+    "type": {
+      "label": "Creature type",
+      "sources": [
+        { "slot": "traitData", "field": "creature_type" }
+      ]
+    }
+  },
   "appearance": {
     "race": {
       "source": {

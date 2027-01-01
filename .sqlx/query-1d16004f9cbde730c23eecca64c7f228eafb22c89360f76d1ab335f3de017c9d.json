@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE world_actors SET label = $2, is_npc = $3, actor_type = $4, description = $5\n           WHERE id = $1\n           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,\n                     owned_by, is_public, is_npc, created_at, updated_at, description,\n                     available_for_claim, is_unique, visible_to_players, art_locked,\n                     origin AS \"origin: ContentOrigin\"",
+  "query": "UPDATE world_actors\n           SET is_npc = $2, actor_type = $3, visible_to_players = $4,\n               available_for_claim = $5, updated_at = $6\n           WHERE id = $1\n           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,\n                     owned_by, is_public, is_npc, created_at, updated_at, description,\n                     available_for_claim, is_unique, visible_to_players, art_locked,\n                     origin AS \"origin: ContentOrigin\"",
   "describe": {
     "columns": [
       {
@@ -215,10 +215,11 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Text",
         "Bool",
         "Varchar",
-        "Text"
+        "Bool",
+        "Bool",
+        "Timestamp"
       ]
     },
     "nullable": [
@@ -242,5 +243,5 @@
       false
     ]
   },
-  "hash": "39bba8089a5d5e3f6e95ab480be8f1f78f59113a84f0214f47a13087ed879905"
+  "hash": "1d16004f9cbde730c23eecca64c7f228eafb22c89360f76d1ab335f3de017c9d"
 }

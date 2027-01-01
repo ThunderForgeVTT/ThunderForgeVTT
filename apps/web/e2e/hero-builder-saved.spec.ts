@@ -5,6 +5,7 @@ import {
   registerAndCreateWorld,
   uniqueSuffix,
 } from "./fixtures/helpers";
+import { chooseActorAction } from "./fixtures/content";
 import { must } from "../playtest/table";
 import {
   HERO_COLORS,
@@ -301,8 +302,8 @@ test.describe("A saved look re-opens as a hero (US6, US7)", () => {
       `E2E Row Saved ${uniqueSuffix()}`,
     );
     const actorId = await npc(page, worldId, "Tobble");
-    await page.goto(`/world/${worldId}/compendium?tab=npcs`);
-    await page.getByTestId(`npc-catalog-build-${actorId}`).click();
+    await page.goto(`/world/${worldId}/actors`);
+    await chooseActorAction(page, actorId, "build");
     let dialog = await openedBuilder(page);
     await buildLook(dialog, `row-look-${actorId}`);
     await dialog.getByTestId("hero-dialog-save").click();

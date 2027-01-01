@@ -57,7 +57,7 @@ test.describe("Bestiary (spec 047)", () => {
     page,
   }) => {
     const worldId = await fifthEditionWorld(page);
-    await page.goto(`/world/${worldId}/compendium?tab=npcs`);
+    await page.goto(`/world/${worldId}/actors`);
     await expect(page.getByTestId("bestiary")).toBeVisible({ timeout: 15_000 });
 
     const dialog = page.getByTestId("bestiary-dialog");
@@ -80,7 +80,7 @@ test.describe("Bestiary (spec 047)", () => {
     await dialog.getByTestId("bestiary-create").click();
     await expect(dialog).toBeHidden({ timeout: 45_000 });
     for (const label of ["Goblin 1", "Goblin 2", "Goblin 3"]) {
-      await expect(page.getByTestId("npc-catalog-table")).toContainText(label);
+      await expect(page.getByTestId("actors-gallery")).toContainText(label);
     }
 
     // One ogre, named by the Game Master.
@@ -92,7 +92,7 @@ test.describe("Bestiary (spec 047)", () => {
     await dialog.getByTestId("bestiary-name").fill("Grunk");
     await dialog.getByTestId("bestiary-create").click();
     await expect(dialog).toBeHidden({ timeout: 30_000 });
-    await expect(page.getByTestId("npc-catalog-table")).toContainText("Grunk");
+    await expect(page.getByTestId("actors-gallery")).toContainText("Grunk");
 
     const { worldActors } = await must<{
       worldActors: {

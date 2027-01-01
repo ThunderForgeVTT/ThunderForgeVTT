@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures/test";
-import { createNpcViaCompendium } from "./fixtures/content";
+import { createNpcViaCompendium, turnIntoCharacter } from "./fixtures/content";
 
 /**
  * Spec 017 (Player Onboarding — Invite-to-Actor Selection): US1 (GM-
@@ -79,9 +79,8 @@ async function generateInviteCode(
 /**
  * The Compendium's NPC tab (default tab, always `isNpc: true` at
  * creation — no PC-creation UI exists) is the only actor-creation
- * surface; a fresh actor is then flipped to PC via its own edit route's
- * "This is a player character" checkbox, matching how a real GM would
- * prepare a claimable character today.
+ * surface here; a fresh actor is then turned into a player character from its
+ * own edit page.
  */
 async function createPcActor(
   gmPage: Page,
@@ -92,17 +91,12 @@ async function createPcActor(
   // not about how one is made. See `fixtures/content.ts`.
   const actorId = await createNpcViaCompendium(gmPage, worldId, label);
 
-  await gmPage.goto(`/world/${worldId}/actor/${actorId}/edit`);
-  await gmPage.getByLabel(/this is a player character/i).check();
-  await gmPage.getByRole("button", { name: "Save" }).click();
-  await expect(gmPage.getByText(/^saved\.?$/i)).toBeVisible({
-    timeout: 10_000,
-  });
+  await turnIntoCharacter(gmPage, worldId, actorId);
 
   return actorId;
 }
 
-async function markAvailable(
+async function expectAvailable(
   gmPage: Page,
   worldId: string,
   actorId: string,
@@ -111,7 +105,7 @@ async function markAvailable(
   const checkbox = gmPage
     .getByTestId("actor-claim-block")
     .locator('input[type="checkbox"]');
-  await checkbox.click();
+  // Turning an NPC into a character offers it right away.
   await expect(checkbox).toBeChecked({ timeout: 10_000 });
 }
 
@@ -133,13 +127,13 @@ test.describe("Spec 017 US1: a joining player picks a GM-designated character", 
       worldId,
       `Aria ${uniqueSuffix()}`,
     );
-    await markAvailable(gmPage, worldId, ariaId);
+    await expectAvailable(gmPage, worldId, ariaId);
     const borinId = await createPcActor(
       gmPage,
       worldId,
       `Borin ${uniqueSuffix()}`,
     );
-    await markAvailable(gmPage, worldId, borinId);
+    await expectAvailable(gmPage, worldId, borinId);
 
     const inviteCode = await generateInviteCode(gmPage, worldId);
 
@@ -199,9 +193,9 @@ test.describe("Spec 017 US1: a joining player picks a GM-designated character", 
     const ariaLabel = `Aria ${uniqueSuffix()}`;
     const borinLabel = `Borin ${uniqueSuffix()}`;
     const ariaId = await createPcActor(gmPage, worldId, ariaLabel);
-    await markAvailable(gmPage, worldId, ariaId);
+    await expectAvailable(gmPage, worldId, ariaId);
     const borinId = await createPcActor(gmPage, worldId, borinLabel);
-    await markAvailable(gmPage, worldId, borinId);
+    await expectAvailable(gmPage, worldId, borinId);
     const inviteCode = await generateInviteCode(gmPage, worldId);
 
     const playerContext = await browser.newContext();
@@ -385,7 +379,7 @@ test.describe("Spec 017 US1: a joining player picks a GM-designated character", 
       worldId,
       `Contested ${uniqueSuffix()}`,
     );
-    await markAvailable(gmPage, worldId, actorId);
+    await expectAvailable(gmPage, worldId, actorId);
 
     const inviteA = await generateInviteCode(gmPage, worldId);
     const contextA = await browser.newContext();
@@ -523,7 +517,7 @@ test.describe("Spec 017 US3: the GM manages availability and claims", () => {
       worldId,
       `Reclaimable ${uniqueSuffix()}`,
     );
-    await markAvailable(gmPage, worldId, actorId);
+    await expectAvailable(gmPage, worldId, actorId);
 
     const inviteCode = await generateInviteCode(gmPage, worldId);
     const playerContext = await browser.newContext();
@@ -590,7 +584,7 @@ test.describe("Spec 063: claiming a character lets its player edit it", () => {
       worldId,
       `Editable ${uniqueSuffix()}`,
     );
-    await markAvailable(gmPage, worldId, actorId);
+    await expectAvailable(gmPage, worldId, actorId);
 
     const viewUrl = new RegExp(`/world/${worldId}/actor/${actorId}/view$`);
     const editUrl = new RegExp(`/world/${worldId}/actor/${actorId}/edit$`);

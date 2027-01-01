@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT event_code FROM world_events WHERE world_id = $1 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_events",
+            "name": "event_code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ba4322848e92b22020d2b70d9bbb031b8ad64fca99bce54ae1e8f85f930b16bd"
+}

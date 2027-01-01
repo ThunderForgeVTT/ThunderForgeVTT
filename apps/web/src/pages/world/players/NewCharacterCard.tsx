@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { createActor, setActorAvailability } from "@/api/actors";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
+import { createOfferedCharacter } from "@/pages/world/players/createOfferedCharacter";
 import type { WorldActorRecord } from "@/types/actor";
 
 type NewCharacterCardProps = {
@@ -46,17 +46,11 @@ export function NewCharacterCard({
     setError(null);
     setMade(null);
     try {
-      const created = await createActor({ worldId, label, isNpc: false });
-      let actor = created;
-      try {
-        actor = await setActorAvailability(created.id, true);
-      } catch (err) {
-        setError(
-          `Made, but not yet offered: ${
-            err instanceof Error ? err.message : "the offer was refused"
-          }`,
-        );
-      }
+      const { actor, offerError } = await createOfferedCharacter(
+        worldId,
+        label,
+      );
+      setError(offerError);
       setMade(actor);
       setName("");
       onCreated(actor);

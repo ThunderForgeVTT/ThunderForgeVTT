@@ -400,6 +400,10 @@ pub const GATED_PLAY: &[(&str, &str)] = &[
         r#"mutation { updateActor(input: { actorId: "{actor}", label: "y" }) { __typename } }"#,
     ),
     (
+        "convertActor",
+        r#"mutation { convertActor(actorId: "{actor}", isNpc: true) { __typename } }"#,
+    ),
+    (
         "setActorPermission",
         r#"mutation { setActorPermission(input: { actorId: "{actor}", userId: "{player}", level: VIEWER }) { __typename } }"#,
     ),

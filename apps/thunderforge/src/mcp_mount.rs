@@ -204,6 +204,18 @@ mod tests {
         for rules in ["setItemRules", "setRulesMark", "worldRulesCoverage"] {
             assert!(tools.iter().any(|t| t == rules), "{rules} is a tool");
         }
-        assert_eq!(tools.len(), 199, "{tools:?}");
+        // Spec 129: an actor's reference sheet read, updated, removed
+        // and its upload requested (4), a link to a picture reference (1), and
+        // a place's views read, added, updated, reordered, removed and their
+        // upload requested (6).
+        for likeness in ["actorReferenceSheet", "pictureReferenceLink", "placeViews"] {
+            assert!(tools.iter().any(|t| t == likeness), "{likeness} is a tool");
+        }
+        // Spec 132: the Actors gallery read under `world:read` (1) and a
+        // character turned into an NPC or back under `characters:write` (1).
+        for actors in ["actorsGallery", "convertActor"] {
+            assert!(tools.iter().any(|t| t == actors), "{actors} is a tool");
+        }
+        assert_eq!(tools.len(), 212, "{tools:?}");
     }
 }

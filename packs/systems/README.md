@@ -336,6 +336,29 @@ These are the rules the product enforces on a declaration, at install time:
 D&D 5e declares `hitPoints` today. The rest of its block arrives with the
 spec 046 phases that read it.
 
+### `actor_summary`
+
+Where a sheet holds an actor's level, class, race and creature type, and what
+the system calls them. The Actors page shows, sorts and filters by them. A fact
+you leave out has no filter.
+
+```json
+"actor_summary": {
+  "level": { "label": "Level", "sources": [{ "slot": "traitData", "field": "level" }] },
+  "class": {
+    "label": "Class",
+    "sources": [
+      { "slot": "traitData", "field": "classes", "each": "name" },
+      { "slot": "traitData", "field": "class" }
+    ]
+  }
+}
+```
+
+The keys are `level`, `class`, `race` and `type`. The first source with a value
+wins. `each` reads one property from every item of a list. Every field must be
+declared in `data_types`.
+
 ### `appearance`
 
 Where a creature's race is written, so the hero builder can roll a face
@@ -540,6 +563,7 @@ promise nobody keeps, and the place to find that out is before it ships.
 | `sheet`, `groups`                    | The host: what the declared sheet draws, and how it is arranged.                   |
 | `vision`                             | The host: the senses a token may be given.                                         |
 | `turnStructure`, `combat`            | The host's combat tracker.                                                         |
+| `actor_summary`                      | The host's Actors page.                                                            |
 | `appearance`                         | The host's hero builder.                                                           |
 | `checks`                             | The host's `rollCheck`.                                                            |
 | `itemProperties`                     | The host's item editor and `setItemAttack`; your `roll_facets` gives them meaning. |

@@ -119,7 +119,7 @@ test.describe("US1: GM sees a real staging page, not the old placeholder shell",
     await page.waitForURL(`**/world/${worldId}`, { timeout: 10_000 });
 
     await expect(page.getByTestId("world-nav-players")).toBeVisible();
-    await expect(page.getByTestId("world-nav-npcs")).toBeVisible();
+    await expect(page.getByTestId("world-nav-actors")).toBeVisible();
     await expect(page.getByTestId("session-notes-panel")).toBeVisible();
 
     // Play navigates to the full-screen canvas route.

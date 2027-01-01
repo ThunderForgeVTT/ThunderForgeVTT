@@ -1,0 +1,293 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id, a.owned_by, a.label, a.description, a.is_npc, a.actor_type, a.is_unique,\n                  a.visible_to_players, a.available_for_claim, a.art_locked, a.updated_at,\n                  s.updated_at AS \"sheet_updated_at?\", s.ability_data, s.resource_data,\n                  s.proficiency_data, s.trait_data, s.spell_data,\n                  m.id AS \"member_id?\", m.user_id AS \"player_id?\", u.username AS \"username?\",\n                  p.level AS \"level?\", p.granted_by_claim AS \"granted_by_claim?\",\n                  w.allow_player_actor_art\n           FROM world_actors a\n           JOIN worlds w ON w.id = a.world_id\n           LEFT JOIN world_actor_system_data s\n                  ON s.actor_id = a.id AND s.game_system_id = w.game_system_id\n           LEFT JOIN world_actor_claims c ON c.actor_id = a.id\n           LEFT JOIN world_members m ON m.id = c.world_member_id\n           LEFT JOIN users u ON u.id = m.user_id\n           LEFT JOIN world_actor_permissions p ON p.actor_id = a.id AND p.user_id = $2\n           WHERE a.world_id = $1 AND a.actor_type IN ('character', 'npc')\n           ORDER BY a.created_at, a.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "owned_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "owned_by"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_npc",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "is_npc"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "actor_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "actor_type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "is_unique",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "is_unique"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "visible_to_players"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "available_for_claim",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "available_for_claim"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "art_locked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "art_locked"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "sheet_updated_at?",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "ability_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "ability_data"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "resource_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "resource_data"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "proficiency_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "proficiency_data"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "trait_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "trait_data"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "spell_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "spell_data"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "member_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_members",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "player_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_members",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "username?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "level?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_permissions",
+            "name": "level"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "granted_by_claim?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actor_permissions",
+            "name": "granted_by_claim"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "allow_player_actor_art",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "allow_player_actor_art"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "98ae14f84b37a0f78050a5d41dcf153521409ba829dac380fb0d82f672a9a1fb"
+}

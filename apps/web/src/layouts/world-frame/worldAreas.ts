@@ -13,7 +13,7 @@ export type WorldAreaId =
   | "overview"
   | "scenes"
   | "players"
-  | "npcs"
+  | "actors"
   | "lore"
   // Spec 106: what the table is after.
   | "objectives"
@@ -99,13 +99,14 @@ export function worldAreas({
         : "See who's playing what character in this world.",
     },
     {
-      id: "npcs",
-      href: compendium("npcs"),
-      destination: `${base}/npcs`,
-      label: "NPCs",
+      id: "actors",
+      href: compendium("actors"),
+      destination: `${base}/actors`,
+      label: "Actors",
       icon: "skull",
-      navTestId: "world-nav-npcs",
-      description: "The characters this table meets along the way.",
+      navTestId: "world-nav-actors",
+      description:
+        "Everyone in this world: the players' characters and the people and creatures they meet.",
     },
     {
       id: "lore",
@@ -233,10 +234,9 @@ function forPlayer(base: string, areas: WorldArea[]): WorldArea[] {
       label: "Party",
       description: "Who you travel with.",
     },
-    by("npcs") && {
-      ...by("npcs")!,
-      label: "People you've met",
-      description: "The characters your party has met.",
+    by("actors") && {
+      ...by("actors")!,
+      description: "Your party, and the people you've met.",
     },
     by("lore") && {
       ...by("lore")!,
@@ -280,8 +280,7 @@ function forPlayer(base: string, areas: WorldArea[]): WorldArea[] {
 /**
  * The area a page of the world belongs to, so the frame marks it in the
  * navigation. `null` for the home, where the stream says which section is
- * in view, and for pages that belong to no area. An actor's page reports
- * NPCs or Players itself, since only the actor knows which it is.
+ * in view, and for pages that belong to no area.
  */
 export function areaForPath(
   worldId: string,
@@ -295,8 +294,10 @@ export function areaForPath(
     case "lore":
       return "lore";
     // Spec 105 US6: the compendium's kinds have pages of their own.
+    // "npcs" is the old address, which redirects here.
+    case "actors":
     case "npcs":
-      return "npcs";
+      return "actors";
     case "items":
       return "items";
     case "abilities":
@@ -312,7 +313,7 @@ export function areaForPath(
     case "scenes":
       return second ? "scenes" : null;
     case "compendium":
-      if (second === "npc") return "npcs";
+      if (second === "npc") return "actors";
       if (second === "item") return "items";
       return null;
     case "actor-select":

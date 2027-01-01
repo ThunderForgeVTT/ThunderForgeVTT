@@ -251,6 +251,40 @@ pub(super) async fn require_no_existing_claim(
     Ok(member)
 }
 
+/// Locks an actor's row until the transaction ends (spec 132). Every writer
+/// of a claim, and every writer of an actor's kind, takes this before it
+/// reads either, so a claim and a conversion cannot pass each other.
+///
+/// Several rows are locked in the order of their ids. No row is no error: the
+/// read that follows says "not found".
+pub(super) async fn lock_actors(
+    conn: &mut PgConnection,
+    actor_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT id FROM world_actors WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+        actor_ids
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(())
+}
+
+/// Counts a claim made or released as a change to the actor.
+pub(super) async fn touch_actors(
+    conn: &mut PgConnection,
+    actor_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE world_actors SET updated_at = $2 WHERE id = ANY($1)",
+        actor_ids,
+        chrono::Utc::now().naive_utc(),
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// One actor by id, optionally only if it is in `world_id`.
 pub(super) async fn actor_row(
     conn: &mut PgConnection,

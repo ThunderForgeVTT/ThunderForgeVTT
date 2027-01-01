@@ -243,6 +243,35 @@ type ActorSummary {
 }
 
 """
+A fact this world's game system has, under the system's own name for it.
+"""
+type ActorSummaryField {
+	key: ActorSummaryKey!
+	label: String!
+}
+
+"""
+A fact about an actor that a game system writes on its sheet.
+"""
+enum ActorSummaryKey {
+	LEVEL
+	CLASS
+	RACE
+	TYPE
+}
+
+"""
+A world's actors, and what they can be told apart by.
+"""
+type ActorsGallery {
+	"""
+	The facts this world's game system has, in its own words.
+	"""
+	fields: [ActorSummaryField!]!
+	actors: [GalleryActor!]!
+}
+
+"""
 A Game Master's save with no entry behind it (a trap).
 """
 input AdHocSaveInput {
@@ -1915,6 +1944,13 @@ type AppMutationRoot {
 	"""
 	setPlayerCharacterBinding(worldId: UUID!, worldMemberId: UUID!, actorId: UUID): GraphQLWorldActor @mcp(scope: "characters:write", writes: "actor")
 	"""
+	Turn an unassigned player character into an NPC, or an NPC into a
+	player character. Game Master only. The new NPC is hidden from
+	players; the new character can be picked by them right away. A
+	character a player holds has to be freed first.
+	"""
+	convertActor(actorId: UUID!, isNpc: Boolean!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
+	"""
 	Grant (`granted: true`) or revoke a single authoring tool for a single
 	member of a world. Owner/GM only. For `select` and `shapes`, which a
 	player holds by default, `granted: false` takes the tool away and
@@ -2722,6 +2758,12 @@ type AppQueryRoot {
 	see `search_actors_impl`.
 	"""
 	searchActors(worldId: UUID!, query: String!): [GraphQLWorldActor!]! @mcp(scope: "world:read")
+	"""
+	Every player character and NPC of a world that you may see: who plays
+	it, whether players are offered it, and its level, class, race and
+	type where the world's game system has them.
+	"""
+	actorsGallery(worldId: UUID!): ActorsGallery! @mcp(scope: "world:read")
 	"""
 	FR-014: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer, which the client renders itself by combining this with the full `worldMembers` roster (contracts/actor-permissions.md).
 	"""
@@ -5050,6 +5092,46 @@ enum FieldCertainty {
 	UNCERTAIN
 	UNREAD
 	CORRECTED
+}
+
+type GalleryActor {
+	actorId: UUID!
+	label: String!
+	description: String
+	isNpc: Boolean!
+	actorType: String!
+	isUnique: Boolean!
+	"""
+	Whether players can see it. Null for players.
+	"""
+	visibleToPlayers: Boolean
+	"""
+	Unassigned, and players may pick it. False when assigned.
+	"""
+	offered: Boolean!
+	"""
+	Who plays it. Null when unassigned, or an NPC.
+	"""
+	player: GalleryPlayer
+	mayEdit: Boolean!
+	mayChangeImagery: Boolean!
+	"""
+	When the actor or its sheet last changed.
+	"""
+	changedAt: DateTime!
+	level: Int
+	classes: [String!]!
+	race: String
+	creatureType: String
+}
+
+"""
+The player an actor belongs to.
+"""
+type GalleryPlayer {
+	memberId: UUID!
+	userId: UUID!
+	username: String!
 }
 
 input GenerateImageInput {

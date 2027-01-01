@@ -532,7 +532,10 @@ function linkPacks(dataPath) {
     mkdirSync(target, { recursive: true });
     for (const entry of readdirSync(source, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
-      symlinkSync(join(source, entry.name), join(target, entry.name), "dir");
+      const link = join(target, entry.name);
+      // A stack that is retried finds the links its first attempt made.
+      if (existsSync(link)) continue;
+      symlinkSync(join(source, entry.name), link, "dir");
     }
   }
 }
@@ -866,7 +869,9 @@ async function startShard(
     return null;
   }
 
-  spawn("pnpm -F @thunderforge/web run dev", {
+  // Vite 8.4 refuses a second dev server for the same project. The shards are
+  // several on purpose, each on its own port with its own backend.
+  spawn("pnpm -F @thunderforge/web run dev --bypass-lock", {
     cwd: ROOT_DIR,
     prefix: `fe${index}`,
     env: {

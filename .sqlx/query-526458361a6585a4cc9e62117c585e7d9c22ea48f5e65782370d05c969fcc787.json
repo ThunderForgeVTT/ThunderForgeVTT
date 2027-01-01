@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_permissions (id, actor_id, user_id, level)\n         VALUES (gen_random_uuid(), $1, $2, 'Editor')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "526458361a6585a4cc9e62117c585e7d9c22ea48f5e65782370d05c969fcc787"
+}

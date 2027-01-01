@@ -288,9 +288,6 @@ importers:
       dompurify:
         specifier: ^3.5.2
         version: 3.5.2
-      flexsearch:
-        specifier: ^0.8.212
-        version: 0.8.212
       graphql-ws:
         specifier: ^5.16.2
         version: 5.16.2(graphql@16.16.0)
@@ -3287,9 +3284,6 @@ packages:
 
   flatted@3.6.1:
     resolution: {integrity: sha512-y+dSAAo8rcx1/R6Z3XbZkNN2bou7nx+EhemVqSpklBZdLCxJbtCG4WnuGXrDanpFht8umbN0+4BLlf8wtDoLhg==}
-
-  flexsearch@0.8.212:
-    resolution: {integrity: sha512-wSyJr1GUWoOOIISRu+X2IXiOcVfg9qqBRyCPRUdLMIGJqPzMo+jMRlvE83t14v1j0dRMEaBbER/adQjp6Du2pw==}
 
   fraction.js@5.3.4:
     resolution: {integrity: sha512-1X1NTtiJphryn/uLQz3whtY6jK3fTqoE3ohKs0tT+Ujr1W59oopxmoEh7Lu5p6vBaPbgoM0bzveAW4Qi5RyWDQ==}
@@ -7547,8 +7541,6 @@ snapshots:
       keyv: 4.5.4
 
   flatted@3.6.1: {}
-
-  flexsearch@0.8.212: {}
 
   fraction.js@5.3.4: {}
 

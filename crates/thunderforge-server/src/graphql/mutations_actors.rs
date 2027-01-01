@@ -2,11 +2,14 @@
 //! `updateActor`). See contracts/actor-crud.md.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use sqlx::PgConnection;
+use sqlx::{Connection as _, PgConnection};
 
 use crate::auth::actor_permissions::require_actor_permission;
 use crate::auth::world_membership::is_dm_of_world;
 use crate::compendium::origin::ContentOrigin;
+use crate::graphql::mutations_actor_conversion::{
+    ONLY_THE_GAME_MASTER, announce_converted, convert_locked, lock_actor,
+};
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{GraphQLWorldActor, app_state, authenticated_user};
@@ -177,27 +180,41 @@ pub async fn update_actor_impl(
     refuse_content_if_paused(state, PausableContent::Actor(input.actor_id)).await?;
 
     let actor_id = input.actor_id;
+    // Asked before a connection is held; used only if the kind changes.
+    let runs_the_world = match input.is_npc {
+        None => false,
+        Some(_) => {
+            let world_id =
+                sqlx::query_scalar!("SELECT world_id FROM world_actors WHERE id = $1", actor_id)
+                    .fetch_optional(&state.pg)
+                    .await
+                    .map_err(|_| Error::new("Failed to load actor"))?
+                    .ok_or_else(|| Error::new("Actor not found"))?;
+            is_dm_of_world(state, user_id, is_admin, world_id).await?
+        }
+    };
     let mut conn = crate::db::acquire(&state.pg)
         .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let failed = |e: sqlx::Error| Error::new(format!("Failed to update actor: {e}"));
+    let mut tx = conn.begin().await.map_err(failed)?;
 
-    let existing = sqlx::query_as!(
-        WorldActor,
-        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
-                  owned_by, is_public, is_npc, created_at, updated_at, description,
-                  available_for_claim, is_unique, visible_to_players, art_locked,
-                  origin AS "origin: ContentOrigin"
-           FROM world_actors WHERE id = $1 LIMIT 1"#,
-        actor_id
-    )
-    .fetch_one(&mut *conn)
-    .await
-    .map_err(|_| Error::new("Actor not found"))?;
+    let mut existing = lock_actor(&mut tx, actor_id).await?;
+    let was_npc = existing.is_npc;
+    let mut actor_type = input.actor_type;
+    // Spec 132: a change of kind goes the one way there is.
+    if let Some(is_npc) = input.is_npc.filter(|asked| *asked != was_npc) {
+        if !runs_the_world {
+            return Err(Error::new(ONLY_THE_GAME_MASTER));
+        }
+        existing = convert_locked(&mut tx, existing, is_npc).await?;
+        actor_type = None;
+    }
 
     // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
     if let Some(text) = input.description.as_deref() {
         crate::markdown::links::save_links_pg(
-            &mut conn,
+            &mut tx,
             existing.world_id,
             crate::markdown::links::LinkSource::Actor(actor_id),
             text,
@@ -206,9 +223,9 @@ pub async fn update_actor_impl(
         .await
         .map_err(|e| Error::new(format!("Failed to save the description's links: {e}")))?;
     }
-    sqlx::query_as!(
+    let actor = sqlx::query_as!(
         WorldActor,
-        r#"UPDATE world_actors SET label = $2, is_npc = $3, actor_type = $4, description = $5
+        r#"UPDATE world_actors SET label = $2, actor_type = $3, description = $4, updated_at = $5
            WHERE id = $1
            RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
                      owned_by, is_public, is_npc, created_at, updated_at, description,
@@ -216,13 +233,19 @@ pub async fn update_actor_impl(
                      origin AS "origin: ContentOrigin""#,
         actor_id,
         input.label.unwrap_or(existing.label),
-        input.is_npc.unwrap_or(existing.is_npc),
-        input.actor_type.unwrap_or(existing.actor_type),
+        actor_type.unwrap_or(existing.actor_type),
         input.description.or(existing.description),
+        chrono::Utc::now().naive_utc(),
     )
-    .fetch_one(&mut *conn)
+    .fetch_one(&mut *tx)
     .await
-    .map_err(|e| Error::new(format!("Failed to update actor: {e}")))
+    .map_err(failed)?;
+    tx.commit().await.map_err(failed)?;
+
+    if actor.is_npc != was_npc {
+        announce_converted(&mut conn, actor.world_id, actor_id, user_id).await;
+    }
+    Ok(actor)
 }
 
 /// Testable core of `ActorMutation::set_actor_visible_to_players`: a Game
@@ -242,7 +265,7 @@ pub async fn update_actor_impl(
 /// Tells every seat to re-read what this creature's tokens are called: the
 /// board (token-changed, per scene it stands on) and the tracker
 /// (combat-changed, for the world's running fight). Ids only, never a name.
-async fn announce_names_changed(
+pub(super) async fn announce_names_changed(
     conn: &mut PgConnection,
     world_id: uuid::Uuid,
     actor_id: uuid::Uuid,

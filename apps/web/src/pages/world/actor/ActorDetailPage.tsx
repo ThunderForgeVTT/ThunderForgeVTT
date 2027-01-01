@@ -11,6 +11,7 @@ import {
 } from "react-router-dom";
 import { createActorShareLink, revokeActorShareLink } from "@/api/actorShares";
 import { getActor, getActorAiAssisted, updateActor } from "@/api/actors";
+import { ConvertActorDialog } from "@/pages/world/actors/ConvertActorDialog";
 import { getWorld } from "@/api/world";
 import { SEO } from "@/components/seo/SEO";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
@@ -101,7 +102,7 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
   }, [worldId, actorId, mode]);
   const [label, setLabel] = useState("");
   const [description, setDescription] = useState("");
-  const [isNpc, setIsNpc] = useState(true);
+  const [converting, setConverting] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
@@ -140,7 +141,6 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
         if (actorResult) {
           setLabel(actorResult.label);
           setDescription(actorResult.description ?? "");
-          setIsNpc(actorResult.isNpc);
         }
       })
       .finally(() => {
@@ -222,9 +222,8 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
     };
   }, [worldId, actorId]);
 
-  // Spec 105 US1: the frame marks NPCs or Players, which only the actor
-  // knows.
-  useWorldPageArea(actor ? (actor.isNpc ? "npcs" : "players") : null);
+  // Spec 105 US1, spec 132: every actor's page belongs to Actors.
+  useWorldPageArea("actors");
 
   // Spec 120: what the review left for this page: the counts of an upload
   // just accepted (FR-019), and a replaced character's passage (FR-029).
@@ -332,7 +331,7 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
     setIsSaving(true);
     setStatus(null);
     try {
-      const updated = await updateActor({ actorId, label, isNpc, description });
+      const updated = await updateActor({ actorId, label, description });
       setActor(updated);
       setStatus("Saved.");
     } catch (err) {
@@ -579,14 +578,36 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
                       testId="actor-description-editor"
                     />
                   </div>
-                  <label className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={!isNpc}
-                      onChange={(e) => setIsNpc(!e.target.checked)}
+                  <div className="flex flex-wrap items-center gap-3 text-sm">
+                    <span data-testid="actor-kind">
+                      {actor.isNpc
+                        ? "This is an NPC."
+                        : "This is a player character."}
+                    </span>
+                    {isDm ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => setConverting(true)}
+                        data-testid="actor-convert"
+                      >
+                        {actor.isNpc
+                          ? "Turn into a player character"
+                          : "Turn into an NPC"}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {converting ? (
+                    <ConvertActorDialog
+                      actor={{
+                        actorId: actor.id,
+                        label: actor.label,
+                        isNpc: actor.isNpc,
+                      }}
+                      onClose={() => setConverting(false)}
+                      onConverted={() => void refreshActor()}
                     />
-                    This is a player character
-                  </label>
+                  ) : null}
                   <div className="flex flex-wrap gap-3">
                     <Button
                       onClick={() => void handleSave()}

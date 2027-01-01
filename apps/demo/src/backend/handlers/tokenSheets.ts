@@ -79,8 +79,7 @@ function footprintOf(state: DemoState, token: Row): number {
   const actor = state.actors.find((a) => a.id === actorId);
   const systemId = actor?.gameSystemId ?? worldSystem(state);
   const sizes = (manifestFor(systemId)?.combat as Row | undefined)?.sizes as
-    | Row
-    | undefined;
+    Row | undefined;
   if (!sizes) return 1;
   const key = slotName((sizes.source as Row).slot as string);
   if (key === "resourceData" && !token.linked) {

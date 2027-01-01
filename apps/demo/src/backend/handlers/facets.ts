@@ -145,8 +145,7 @@ export interface RerollTarget {
  * Point).
  */
 export type RerollEdit =
-  | { kind: "lowest"; sides: 20 }
-  | { kind: "reshape"; formula: string };
+  { kind: "lowest"; sides: 20 } | { kind: "reshape"; formula: string };
 
 /** A planned reroll: the sheet's trait data once spent, and the edit. */
 export interface RerollPlan {

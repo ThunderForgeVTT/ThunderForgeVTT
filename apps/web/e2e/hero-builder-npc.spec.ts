@@ -16,6 +16,7 @@ import {
   openDarkDnd5eScene,
   placeCreature,
 } from "./fixtures/visionTable";
+import { chooseActorAction } from "./fixtures/content";
 import { must } from "../playtest/table";
 import {
   HERO_PARTS,
@@ -215,18 +216,16 @@ test.describe("Build look on an NPC's edit page (US3)", () => {
       { actorId },
     );
 
-    // Spec 105 US6: the NPCs have their own page.
-    const listUrl = `/world/${worldId}/npcs`;
+    // Spec 132: the actors have their own page.
+    const listUrl = `/world/${worldId}/actors`;
     await page.goto(listUrl);
-    await expect(page.getByTestId(`npc-catalog-row-${actorId}`)).toBeVisible({
+    await expect(page.getByTestId(`actor-${actorId}`)).toBeVisible({
       timeout: 15_000,
     });
     // No art yet, and the list says so beside the control that fixes it.
-    await expect(
-      page.getByTestId(`npc-catalog-lacks-art-${actorId}`),
-    ).toBeVisible();
+    await expect(page.getByTestId(`actor-lacks-art-${actorId}`)).toBeVisible();
 
-    await page.getByTestId(`npc-catalog-build-${actorId}`).click();
+    await chooseActorAction(page, actorId, "build");
     const dialog = await openedBuilder(page);
     await expect(dialog.getByTestId("hero-text-name")).toHaveValue("Tobble");
     await dialog.getByTestId("hero-dialog-save").click();
@@ -235,26 +234,25 @@ test.describe("Build look on an NPC's edit page (US3)", () => {
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(
       listUrl,
     );
-    const portrait = page.getByTestId(`npc-catalog-portrait-${actorId}`);
+    const portrait = page.getByTestId(`actor-${actorId}`).locator("img");
     await expect(portrait).toBeVisible({ timeout: 15_000 });
     const stored = (await imagesOf(page, worldId))[actorId];
     // The row shows the stored portrait (as its thumbnail).
     expect(await portrait.getAttribute("src")).toContain(
       stored.find((row) => row.role === "portrait")!.assetId,
     );
-    await expect(
-      page.getByTestId(`npc-catalog-lacks-art-${actorId}`),
-    ).toHaveCount(0);
+    await expect(page.getByTestId(`actor-lacks-art-${actorId}`)).toHaveCount(0);
 
     const player = await inviteAndJoinAsPlayer(browser, page, worldId);
     try {
       await player.goto(listUrl);
-      await expect(
-        player.getByTestId(`npc-catalog-row-${actorId}`),
-      ).toBeVisible({ timeout: 15_000 });
-      await expect(
-        player.getByTestId(`npc-catalog-build-${actorId}`),
-      ).toHaveCount(0);
+      await expect(player.getByTestId(`actor-${actorId}`)).toBeVisible({
+        timeout: 15_000,
+      });
+      await player.getByTestId(`actor-menu-${actorId}`).click();
+      await expect(player.getByTestId("actor-action-preview")).toBeVisible();
+      await expect(player.getByTestId("actor-action-build")).toHaveCount(0);
+      await player.keyboard.press("Escape");
       await expect(player.getByTestId("quick-npc")).toHaveCount(0);
     } finally {
       await player.context().close();
@@ -474,7 +472,7 @@ test.describe("Quick NPC (US4)", () => {
       page,
       `E2E Quick NPC ${uniqueSuffix()}`,
     );
-    await page.goto(`/world/${worldId}/compendium?tab=npcs`);
+    await page.goto(`/world/${worldId}/actors`);
     await expect(page.getByTestId("quick-npc")).toBeVisible({
       timeout: 15_000,
     });
@@ -525,7 +523,7 @@ test.describe("Quick NPC (US4)", () => {
       await quickDialog.getByTestId("quick-npc-create").click();
       await expect(quickDialog).toBeHidden({ timeout: 20_000 });
       console.log(`SC-008: Quick NPC ${name} in ${Date.now() - started}ms`);
-      await expect(page.getByTestId("npc-catalog-table")).toContainText(name);
+      await expect(page.getByTestId("actors-gallery")).toContainText(name);
     }
 
     const { worldActors } = await must<{
@@ -549,7 +547,7 @@ test.describe("Quick NPC (US4)", () => {
       const bytes = await expectServedWebp(page, portrait.url);
       faces.add(createHash("sha256").update(bytes).digest("hex"));
       await expect(
-        page.getByTestId(`npc-catalog-portrait-${actor.id}`),
+        page.getByTestId(`actor-${actor.id}`).locator("img"),
       ).toBeVisible();
     }
     expect(faces.size).toBe(3);
@@ -573,16 +571,14 @@ test.describe("Quick NPC (US4)", () => {
       )
     ).worldActors.find((actor) => actor.label === "Dorn")!;
     expect(dorn).toBeTruthy();
-    await expect(
-      page.getByTestId(`npc-catalog-lacks-art-${dorn.id}`),
-    ).toBeVisible();
-    await expect(
-      page.getByTestId(`npc-catalog-build-${dorn.id}`),
-    ).toBeVisible();
+    await expect(page.getByTestId(`actor-lacks-art-${dorn.id}`)).toBeVisible();
+    await page.getByTestId(`actor-menu-${dorn.id}`).click();
+    await expect(page.getByTestId("actor-action-build")).toBeVisible();
+    await page.keyboard.press("Escape");
 
     const player = await inviteAndJoinAsPlayer(browser, page, worldId);
     try {
-      await player.goto(`/world/${worldId}/compendium?tab=npcs`);
+      await player.goto(`/world/${worldId}/actors`);
       await expect(player.getByTestId("world-compendium-page")).toBeVisible({
         timeout: 15_000,
       });
