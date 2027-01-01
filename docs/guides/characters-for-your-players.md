@@ -22,6 +22,9 @@ On the same page, each player's card has a character picker. Choose a
 character there to give it to that player, whether or not they have joined a
 session yet.
 
+You can also do it from **Actors**: press **Unassigned characters** to see
+who has no player yet, then **Give to a player** on the card.
+
 ## They make their own
 
 On your world's page, under **Campaign Settings**, turn on **Allow players to
@@ -32,6 +35,20 @@ look builder instead of waiting on you.
 
 Open the character's page and press **Un-claim**. It can be offered again
 from there.
+
+## From character to NPC, and back
+
+A Game Master can turn a character nobody plays into an NPC, and an NPC into
+a character: open the menu on its card in **Actors**, or its edit page.
+
+- **Into an NPC**: players no longer see it and can't pick it. Anyone you
+  gave access to by hand, and anyone whose token it is, still can.
+- **Into a player character**: every player sees it, and a player without a
+  character can pick it right away.
+
+Its sheet, inventory, pictures and tokens stay as they are both ways. A
+character somebody plays can't be turned into an NPC until you free it from
+its player.
 
 ## Bringing one in from a sheet
 

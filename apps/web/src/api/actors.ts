@@ -113,8 +113,7 @@ type SearchActorsQuery = {
 
 /**
  * Server-side ILIKE search over a world's actor label/description
- * (`queries/actor.rs`'s `searchActors`) — pairs with the client-side
- * FlexSearch index (`@/search/actorSearch`) for callers that haven't
+ * (`queries/actor.rs`'s `searchActors`), for callers that haven't
  * (or can't) mirror the full roster locally, or want a fresh
  * server-authoritative match against a roster too large to keep in
  * sync client-side.

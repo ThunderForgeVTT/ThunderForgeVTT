@@ -613,7 +613,10 @@ export const diceMutations = {
         replayed as unknown as WasmResolution,
       );
     }
-    return entryFor(state.rolls!.find((r) => r.id === id)!, state);
+    return entryFor(
+      state.rolls!.find((r) => r.id === id)!,
+      state,
+    );
   },
 };
 

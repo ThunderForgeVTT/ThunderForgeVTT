@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object(\n                 'actor', (SELECT to_jsonb(a) - '{is_npc,actor_type,visible_to_players,available_for_claim,updated_at}'::text[]\n                           FROM world_actors a WHERE a.id = $1),\n                 'sheet', (SELECT jsonb_agg(to_jsonb(s)) FROM world_actor_system_data s WHERE s.actor_id = $1),\n                 'inventory', (SELECT jsonb_agg(to_jsonb(i)) FROM world_actor_inventory i WHERE i.actor_id = $1),\n                 'images', (SELECT jsonb_agg(to_jsonb(i)) FROM world_actor_images i WHERE i.actor_id = $1),\n                 'permissions', (SELECT jsonb_agg(to_jsonb(p)) FROM world_actor_permissions p WHERE p.actor_id = $1)\n               ) AS \"it!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "it!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2739998d5f5e76eab34acc6458707be8331f9db15bc2f1066f02bf37017977d9"
+}

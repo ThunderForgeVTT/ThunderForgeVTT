@@ -1,7 +1,7 @@
 # A world's pages
 
-Every world has a set of pages: its home, the lore, NPCs, items, abilities,
-books, objectives, and a page for each character, item and entry. They all
+Every world has a set of pages: its home, the lore, actors, items,
+abilities, books, objectives, and a page for each character, item and entry. They all
 sit inside the same frame, so you can move between them without losing your
 place.
 
@@ -13,17 +13,41 @@ strip of chips under the header on a phone.
 
 The world's home is one long page with a section for each area. Scrolling
 moves the navigation along with you, and a click in the navigation scrolls
-there. Areas with a page of their own (lore, NPCs, items, abilities, books,
-objectives) show a short preview on the home, with **All … →** leading to
+there. Areas with a page of their own (lore, actors, items, abilities,
+books, objectives) show a short preview on the home, with **All … →** leading to
 the full page.
 
 Your browser's back button works throughout: going back to the home puts you
 where you were on it.
 
+## Actors: everyone in one place
+
+**Actors** holds the players' characters and the NPCs together. Every card
+says which of the two it is, and a character's card says who plays it, or
+**Unassigned**. The name opens the actor.
+
+- **Find someone.** Search by name, or press **Unassigned characters**,
+  **Player characters** or **NPCs**. The filters below narrow further: by
+  player, by whether players can see an NPC, and by what your game system
+  writes on its sheets, such as level, class or creature type. A filter your
+  system has nothing for isn't there.
+- **Sort** by name, by what changed last, or by level.
+- **Share what you see.** The search, filters and sort are in the page's
+  address, so a bookmark or a link brings them back. A player who opens a
+  Game Master's link still sees only what players may see.
+- **Pictures or a table.** The two view buttons switch between cards and a
+  table, and **Hide portraits** leaves the pictures out. This browser
+  remembers both.
+
+The menu on each card holds what you may do with that actor: preview it, edit
+it, change its portrait and, for a Game Master, give it to a player, show or
+hide it, or turn it from a character into an NPC and back. See
+[Characters for your players](./characters-for-your-players.md#from-character-to-npc-and-back).
+
 ## Two homes
 
 A Game Master's home is for running the game: the overview, scenes, who is
-playing, NPCs, lore and its drafts, objectives, what players brought in, and
+playing, actors, lore and its drafts, objectives, what players brought in, and
 the world's settings.
 
 A player's home starts with their own character: their card and sheet, and

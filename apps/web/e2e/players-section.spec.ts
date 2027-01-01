@@ -1,5 +1,5 @@
 import { expectNoAxeViolations } from "./fixtures/axe";
-import { createNpcViaCompendium } from "./fixtures/content";
+import { createNpcViaCompendium, turnIntoCharacter } from "./fixtures/content";
 import { expect, test } from "./fixtures/test";
 import { freshCredentials, register, uniqueSuffix } from "./fixtures/helpers";
 
@@ -55,17 +55,12 @@ async function createPcActor(
   // one is made. See `fixtures/content.ts`.
   const actorId = await createNpcViaCompendium(gmPage, worldId, label);
 
-  await gmPage.goto(`/world/${worldId}/actor/${actorId}/edit`);
-  await gmPage.getByLabel(/this is a player character/i).check();
-  await gmPage.getByRole("button", { name: "Save" }).click();
-  await expect(gmPage.getByText(/^saved\.?$/i)).toBeVisible({
-    timeout: 10_000,
-  });
+  await turnIntoCharacter(gmPage, worldId, actorId);
 
   return actorId;
 }
 
-async function markAvailable(
+async function expectAvailable(
   gmPage: import("@playwright/test").Page,
   worldId: string,
   actorId: string,
@@ -74,7 +69,7 @@ async function markAvailable(
   const checkbox = gmPage
     .getByTestId("actor-claim-block")
     .locator('input[type="checkbox"]');
-  await checkbox.click();
+  // Turning an NPC into a character offers it right away.
   await expect(checkbox).toBeChecked({ timeout: 10_000 });
 }
 
@@ -93,7 +88,7 @@ test("US1: every member sees the roster paired with claimed characters, and Over
 
   const actorLabel = `Claimable ${uniqueSuffix()}`;
   const actorId = await createPcActor(gmPage, worldId, actorLabel);
-  await markAvailable(gmPage, worldId, actorId);
+  await expectAvailable(gmPage, worldId, actorId);
 
   // The roster lives on its own section now, not on the overview. Asserted by
   // the nav entry that leads there: the old overview list's testid exists
@@ -140,7 +135,10 @@ test("US1: every member sees the roster paired with claimed characters, and Over
     .getByTestId("players-list")
     .locator('[data-testid^="player-card-"]');
   await expect(rows).toHaveCount(3);
-  await expect(pageA.getByRole("link", { name: actorLabel })).toBeVisible();
+  // Within the roster: the Actors section further down lists them as well.
+  await expect(
+    pageA.getByTestId("players-list").getByRole("link", { name: actorLabel }),
+  ).toBeVisible();
   // Both the GM/Owner (synthesized into the roster — they have no real
   // world_members row of their own) and the non-claiming second member
   // show this label.

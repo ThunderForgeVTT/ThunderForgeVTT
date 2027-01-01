@@ -166,10 +166,10 @@ test.describe("world views: the compendium's own pages", () => {
     const hiddenId = await npc(page, worldId, hidden, false);
 
     // The Game Master's page lists both.
-    await page.goto(`/world/${worldId}/npcs`);
-    await expect(page.getByTestId("npcs-destination")).toBeVisible();
-    await expect(page.getByTestId("npc-catalog-table")).toContainText(shown);
-    await expect(page.getByTestId("npc-catalog-table")).toContainText(hidden);
+    await page.goto(`/world/${worldId}/actors`);
+    await expect(page.getByTestId("actors-destination")).toBeVisible();
+    await expect(page.getByTestId("actors-gallery")).toContainText(shown);
+    await expect(page.getByTestId("actors-gallery")).toContainText(hidden);
 
     const player = await inviteAndJoinAsPlayer(
       browser,
@@ -179,29 +179,25 @@ test.describe("world views: the compendium's own pages", () => {
     );
     try {
       // Scenario 2: on the player's page, the hidden NPC is not there.
-      await player.goto(`/world/${worldId}/npcs`);
-      await expect(player.getByTestId("npcs-destination")).toBeVisible();
+      await player.goto(`/world/${worldId}/actors`);
+      await expect(player.getByTestId("actors-destination")).toBeVisible();
       await expect(
-        player.getByRole("heading", { name: "People you've met" }),
+        player.getByRole("heading", { name: "Actors" }),
       ).toBeVisible();
-      await expect(player.getByTestId("npc-catalog-table")).toContainText(
-        shown,
-      );
-      await expect(
-        player.getByTestId(`npc-catalog-row-${hiddenId}`),
-      ).toHaveCount(0);
-      await expect(player.getByTestId("npcs-destination")).not.toContainText(
+      await expect(player.getByTestId("actors-gallery")).toContainText(shown);
+      await expect(player.getByTestId(`actor-${hiddenId}`)).toHaveCount(0);
+      await expect(player.getByTestId("actors-destination")).not.toContainText(
         hidden,
       );
 
       // Nor in the home's preview.
       await player.goto(`/world/${worldId}/overview`);
-      const preview = player.getByTestId("npcs-preview");
+      const preview = player.getByTestId("actors-preview");
       await preview.scrollIntoViewIfNeeded();
       await expect(preview).toContainText(shown);
       await expect(preview).not.toContainText(hidden);
-      await expect(player.getByTestId("npcs-preview-all")).toHaveText(
-        "All people you've met (1) →",
+      await expect(player.getByTestId("actors-preview-all")).toHaveText(
+        "All actors (1) →",
       );
     } finally {
       await player.context().close();

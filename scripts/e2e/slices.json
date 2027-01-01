@@ -204,7 +204,6 @@
         "apps/web/src/api/{actors,actorClaims,actorShares,actorSheet,actorSystemData,actorAbilities}.ts",
         "apps/web/src/components/avatars/Avatar.tsx",
         "apps/web/src/components/world/PlayDock/{ActorsPanel,InPaneCharacterSheet}.tsx",
-        "apps/web/src/components/world/{NpcCatalog,NpcRoster}/**",
         "apps/web/src/db/collections/worldActorSystemDataCollection.ts",
         "apps/web/src/hooks/{useActorClaimGate,useActorSystemData,useUpdateActorData,useAvatar}.ts",
         "apps/web/src/lib/systemData.ts",
@@ -212,7 +211,6 @@
         "apps/web/src/pages/world/ActorSelectionPage.tsx",
         "apps/web/src/pages/world/actor/**",
         "apps/web/src/pages/world/players/**",
-        "apps/web/src/search/actorSearch.ts",
         "apps/web/src/services/__tests__/playFieldClaim.test.ts",
         "apps/web/src/services/playFieldClaim.ts",
         "apps/web/src/types/{actor,actorShare,actorAbility}.ts",
@@ -225,6 +223,37 @@
         "crates/thunderforge-server/src/graphql/queries/actor.rs",
         "crates/thunderforge-server/src/graphql/types_actors.rs",
         "crates/thunderforge-server/src/{play_field,sheet,sheet_tests,adapters}.rs"
+      ]
+    },
+    {
+      "name": "actors-gallery",
+      "summary": "Actors: the players' characters and the NPCs in one gallery, with search, filters and sorting in the address, giving a character to a player, and turning a character into an NPC or back (specs/132-actors-gallery). No standalone half: every story needs the server.",
+      "own": [
+        "actors-gallery.spec.ts"
+      ],
+      "neighbours": [
+        {
+          "spec": "actor-claim.spec.ts",
+          "seam": "a claimed character can't be turned into an NPC, and one turned into a character is offered at once"
+        },
+        {
+          "spec": "npc-visibility.spec.ts",
+          "seam": "the gallery hides the same NPCs from a player"
+        },
+        {
+          "spec": "world-compendium.spec.ts",
+          "seam": "making, previewing and editing an NPC starts from the gallery"
+        }
+      ],
+      "paths": [
+        "apps/web/src/api/__tests__/actorsGallery.test.ts",
+        "apps/web/src/api/actorsGallery.ts",
+        "apps/web/src/pages/world/actors/**",
+        "crates/thunderforge-server/src/graphql/mutations_actor_conversion.rs",
+        "crates/thunderforge-server/src/graphql/mutations_actor_conversion_tests.rs",
+        "crates/thunderforge-server/src/graphql/queries/actors_gallery.rs",
+        "crates/thunderforge-server/src/graphql/queries/actors_gallery_tests.rs",
+        "packages/ui/src/gallery/**"
       ]
     },
     {

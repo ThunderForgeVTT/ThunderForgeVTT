@@ -21,8 +21,8 @@ use crate::state::AppState;
 use crate::world_events::announce_actor_access_changed_pg;
 
 use relation::{
-    ClaimError, actor_row, bind_claim, explain_failed_bind, grant_claim_access, member_of,
-    require_no_existing_claim, revoke_claim_access,
+    ClaimError, actor_row, bind_claim, explain_failed_bind, grant_claim_access, lock_actors,
+    member_of, require_no_existing_claim, revoke_claim_access, touch_actors,
 };
 
 /// The extension code the loser of a contested character receives.
@@ -208,6 +208,7 @@ pub async fn claim_actor_impl(
         let member = require_no_existing_claim(&mut tx, world_id, user_id).await?;
         refuse_if_paused_pg(&mut tx, world_id).await?;
 
+        lock_actors(&mut tx, &[actor_id]).await?;
         let actor = actor_row(&mut tx, actor_id, Some(world_id))
             .await
             .ok()
@@ -223,6 +224,7 @@ pub async fn claim_actor_impl(
         let claim = match bind_claim(&mut tx, actor.id, member.id).await? {
             Some(claim) => {
                 grant_claim_access(&mut tx, actor.id, member.user_id).await?;
+                touch_actors(&mut tx, &[actor.id]).await?;
                 claim
             }
             None => return Err(explain_failed_bind(&mut tx, actor.id).await?),
@@ -374,8 +376,11 @@ pub async fn set_actor_availability_impl(
     refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
     let mut conn = connection(state).await?;
+    let failed = |e: sqlx::Error| Error::new(format!("Failed to update availability: {e}"));
+    let mut tx = conn.begin().await.map_err(failed)?;
 
-    let actor = actor_row(&mut conn, actor_id, None)
+    lock_actors(&mut tx, &[actor_id]).await.map_err(failed)?;
+    let actor = actor_row(&mut tx, actor_id, None)
         .await
         .ok()
         .flatten()
@@ -389,17 +394,22 @@ pub async fn set_actor_availability_impl(
 
     let updated = sqlx::query_as!(
         WorldActor,
-        r#"UPDATE world_actors SET available_for_claim = $2 WHERE id = $1
+        r#"UPDATE world_actors SET available_for_claim = $2, updated_at = $3 WHERE id = $1
            RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
                      owned_by, is_public, is_npc, created_at, updated_at, description,
                      available_for_claim, is_unique, visible_to_players, art_locked,
                      origin AS "origin: ContentOrigin""#,
         actor_id,
         available,
+        chrono::Utc::now().naive_utc(),
     )
-    .fetch_one(&mut *conn)
+    .fetch_one(&mut *tx)
     .await
-    .map_err(|e| Error::new(format!("Failed to update availability: {e}")))?;
+    .map_err(failed)?;
+    tx.commit().await.map_err(failed)?;
+
+    // An open Actors page shows who is offered (spec 132).
+    announce_actor_access_changed_pg(&mut conn, updated.world_id, actor_id, user_id).await;
 
     Ok(GraphQLWorldActor::from(updated))
 }
@@ -442,6 +452,7 @@ pub async fn unclaim_actor_impl(
 
     let released: Result<(WorldActor, bool), ClaimError> = async {
         let mut tx = conn.begin().await?;
+        lock_actors(&mut tx, &[actor_id]).await?;
         // The member each deleted claim belonged to, because that is whose
         // access the claim created. Read from the delete itself rather than
         // beforehand: a read-then-delete could revoke for a claim that a
@@ -475,6 +486,9 @@ pub async fn unclaim_actor_impl(
             .fetch_one(&mut *tx)
             .await?;
             revoke_claim_access(&mut tx, actor_id, holder_id).await?;
+        }
+        if !released_members.is_empty() {
+            touch_actors(&mut tx, &[actor_id]).await?;
         }
 
         let actor = actor_row(&mut tx, actor_id, None)
@@ -552,6 +566,17 @@ pub async fn set_player_character_binding_impl(
         .flatten()
         .ok_or_else(|| "That player is not a member of this world".to_string())?;
 
+        // Both characters at once, in one order, so two players swapping
+        // characters wait for each other instead of deadlocking.
+        let mut touched = sqlx::query_scalar!(
+            "SELECT actor_id FROM world_actor_claims WHERE world_member_id = $1",
+            member.id
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        touched.extend(actor_id);
+        lock_actors(&mut tx, &touched).await?;
+
         // Spec 063 FR-012: the old character's claim goes, and with it
         // the access that claim gave. Inside this transaction, so a
         // refused bind below restores both together.
@@ -564,6 +589,7 @@ pub async fn set_player_character_binding_impl(
         for released_actor_id in &released {
             revoke_claim_access(&mut tx, *released_actor_id, member.user_id).await?;
         }
+        touch_actors(&mut tx, &released).await?;
 
         let Some(actor_id) = actor_id else {
             tx.commit().await?;
@@ -592,6 +618,7 @@ pub async fn set_player_character_binding_impl(
         // the character they already had lost the flagged row a few
         // lines up and gets it back here, so that case needs no branch.
         grant_claim_access(&mut tx, actor.id, member.user_id).await?;
+        touch_actors(&mut tx, &[actor.id]).await?;
 
         // `available_for_claim` is deliberately left alone. It means
         // "offered on the selection screen", and a GM handing out a

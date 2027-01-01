@@ -521,9 +521,9 @@ test.describe("T103: a failing pack surface is contained and names the pack", ()
       { timeout: 20_000 },
     );
 
-    // The old compendium address opens the NPCs' page (spec 105 US6).
+    // The old compendium address opens the Actors page (specs 105, 132).
     await page.goto(`/world/${worldId}/compendium`);
-    await expect(page.getByTestId("npcs-destination")).toBeVisible({
+    await expect(page.getByTestId("actors-destination")).toBeVisible({
       timeout: 20_000,
     });
   });

@@ -7,7 +7,7 @@ import {
   registerAndCreateWorld,
   uniqueSuffix,
 } from "./fixtures/helpers";
-import { createNpcViaCompendium } from "./fixtures/content";
+import { createNpcViaCompendium, turnIntoCharacter } from "./fixtures/content";
 
 /**
  * The demo: everything from an empty browser to two people at the same table.
@@ -162,7 +162,7 @@ async function markClaimable(
   const checkbox = gmPage
     .getByTestId("actor-claim-block")
     .locator('input[type="checkbox"]');
-  await checkbox.click();
+  // Turning an NPC into a character offers it right away.
   await expect(checkbox).toBeChecked({ timeout: 10_000 });
 }
 
@@ -173,12 +173,7 @@ async function createPlayerCharacter(
   label: string,
 ): Promise<string> {
   const actorId = await createNpcViaCompendium(gmPage, worldId, label);
-  await gmPage.goto(`/world/${worldId}/actor/${actorId}/edit`);
-  await gmPage.getByLabel(/this is a player character/i).check();
-  await gmPage.getByRole("button", { name: "Save" }).click();
-  await expect(gmPage.getByText(/^saved\.?$/i)).toBeVisible({
-    timeout: 10_000,
-  });
+  await turnIntoCharacter(gmPage, worldId, actorId);
   return actorId;
 }
 

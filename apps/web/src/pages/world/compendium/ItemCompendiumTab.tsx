@@ -15,13 +15,13 @@ export interface ItemCompendiumTabProps {
   isGm: boolean;
   /** Bump to force a re-fetch (e.g. after creating a new Item). */
   refreshKey?: number;
-  /** Called whenever the catalog is (re)fetched, mirrors NpcCompendiumTab's onRosterLoaded. */
+  /** Called whenever the catalog is (re)fetched. */
   onCatalogLoaded?: (items: WorldItemWithPrice[]) => void;
 }
 
 /**
  * Spec 013 (T024/T026): the Compendium's Items tab, replacing spec 011's
- * placeholder. Mirrors NpcCompendiumTab's search/table/add-control shape,
+ * placeholder. A search/table/add-control shape,
  * adapted to `api/items.ts` (server-side `search` param instead of
  * client-side FlexSearch, since there's no existing item search index).
  *

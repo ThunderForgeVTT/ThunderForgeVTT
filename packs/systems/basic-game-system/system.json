@@ -40,6 +40,14 @@
     "requiredUiPlacement": null,
     "sourceUrl": null
   },
+  "actor_summary": {
+    "level": {
+      "label": "Level",
+      "sources": [
+        { "slot": "traitData", "field": "level" }
+      ]
+    }
+  },
   "data_types": {
     "ability_data": {
       "description": "Basic ability scores",

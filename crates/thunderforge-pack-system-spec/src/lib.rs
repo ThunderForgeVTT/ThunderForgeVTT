@@ -1,3 +1,4 @@
+pub mod actor_summary;
 pub mod appearance;
 pub mod combat;
 pub mod conditions;
@@ -127,6 +128,11 @@ pub struct SystemManifest {
     /// `appearance.rs`.
     #[serde(default)]
     pub appearance: Option<appearance::SystemAppearance>,
+
+    /// Where a sheet holds an actor's level, class, race and creature type,
+    /// and what this system calls them (spec 132). See `actor_summary.rs`.
+    #[serde(default)]
+    pub actor_summary: Option<actor_summary::SystemActorSummary>,
 
     /// What a table may choose about how it plays (spec 067). A world's
     /// answers live in one shared table; see `settings.rs`.
@@ -300,6 +306,7 @@ pub fn validate_system_manifest(json_string: &str) -> Result<(), String> {
     validate_vision_content(&instance)?;
     combat::validate_combat_content(&instance)?;
     appearance::validate_appearance_content(&instance)?;
+    actor_summary::validate_actor_summary_content(&instance)?;
     settings::validate_settings_content(&instance)?;
     conditions::validate_conditions_content(&instance)?;
     rewards::validate_rewards_content(&instance)?;

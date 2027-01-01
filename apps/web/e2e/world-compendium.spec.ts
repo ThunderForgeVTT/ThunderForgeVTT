@@ -3,6 +3,7 @@ import {
   PRESET_HEROES,
   renderToken,
 } from "../../../packages/heroes/src/index.ts";
+import { chooseActorAction } from "./fixtures/content";
 import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
@@ -74,10 +75,10 @@ async function addNpcFromStaging(
   await page.getByTestId("npc-editor-save").click();
   await page.waitForURL(/\/compendium\/npc\/[^/]+\/edit$/, { timeout: 15_000 });
   const actorId = /\/compendium\/npc\/([^/]+)\/edit$/.exec(page.url())![1];
-  await page.goto(`/world/${worldId}/npcs`);
+  await page.goto(`/world/${worldId}/actors`);
   // Scoped: the world's page also names NPCs in the Players section.
   await expect(
-    page.getByTestId("npc-catalog-table").getByText(name),
+    page.getByTestId("actors-gallery").getByRole("link", { name }),
   ).toBeVisible({ timeout: 10_000 });
   return actorId;
 }
@@ -114,7 +115,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     );
     await page.setViewportSize({ width: 375, height: 812 });
     // Spec 105: each kind has its own page now.
-    for (const tab of ["npcs", "lore", "items", "abilities"]) {
+    for (const tab of ["actors", "lore", "items", "abilities"]) {
       await page.goto(`/world/${worldId}/${tab}`);
       await expect(page.getByTestId(`${tab}-destination`)).toBeVisible({
         timeout: 15_000,
@@ -123,7 +124,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     }
   });
 
-  test("loads inside app chrome with NPCs tab selected, real data, search, and preview", async ({
+  test("loads inside app chrome with Actors selected, real data, search, and preview", async ({
     page,
   }) => {
     const worldId = await registerAndCreateWorld(
@@ -131,9 +132,9 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
       `E2E Compendium ${uniqueSuffix()}`,
     );
     const npcName = `Bo Jangles ${uniqueSuffix()}`;
-    await addNpcFromStaging(page, worldId, npcName);
+    const npcId = await addNpcFromStaging(page, worldId, npcName);
 
-    await page.goto(`/world/${worldId}/npcs`);
+    await page.goto(`/world/${worldId}/actors`);
     await expect(page.getByTestId("world-compendium-page")).toBeVisible({
       timeout: 15_000,
     });
@@ -141,24 +142,21 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     await expect(page.getByRole("link", { name: "Welcome" })).toBeVisible();
     await expect(page.locator("canvas")).toHaveCount(0);
 
-    // NPCs is where the compendium opens, with real data visible.
-    await expect(page.getByTestId("world-nav-npcs")).toHaveAttribute(
+    // Actors is where the compendium opens, with real data visible.
+    await expect(page.getByTestId("world-nav-actors")).toHaveAttribute(
       "aria-current",
       "page",
     );
-    await expect(page.getByTestId("npc-catalog-table")).toContainText(npcName);
+    await expect(page.getByTestId("actors-gallery")).toContainText(npcName);
 
     // Search narrows results instantly.
-    await page.getByTestId("npc-catalog-search-input").fill("zzz-no-match-zzz");
-    await expect(
-      page.getByText(`No NPCs match "zzz-no-match-zzz"`),
-    ).toBeVisible();
-    await page.getByTestId("npc-catalog-search-input").fill("");
-    await expect(page.getByTestId("npc-catalog-table")).toContainText(npcName);
+    await page.getByTestId("actors-search").fill("zzz-no-match-zzz");
+    await expect(page.getByTestId("actors-no-match")).toBeVisible();
+    await page.getByTestId("actors-search").fill("");
+    await expect(page.getByTestId("actors-gallery")).toContainText(npcName);
 
-    // Selecting a row opens the preview panel with correct detail.
-    await expect(page.getByTestId("actor-preview-panel-empty")).toBeVisible();
-    await page.getByTestId("npc-catalog-table").getByText(npcName).click();
+    // The card's menu previews the actor without leaving the page.
+    await chooseActorAction(page, npcId, "preview");
     await expect(page.getByTestId("actor-preview-panel")).toBeVisible();
     await expect(page.getByTestId("actor-preview-panel")).toContainText(
       npcName,
@@ -166,6 +164,9 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     await expect(page.getByTestId("actor-preview-panel")).toContainText(
       "Non-Player Character",
     );
+
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("actor-preview-panel")).toBeHidden();
 
     // Items tab (spec 013): fully real now — empty state, not "coming soon".
     await page.getByTestId("world-nav-items").click();
@@ -203,7 +204,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
       await register(outsiderPage, freshCredentials("e2ecompendiumout"));
       await outsiderPage.waitForURL(/\/worlds\/create$/, { timeout: 15_000 });
 
-      await outsiderPage.goto(`/world/${worldId}/npcs`);
+      await outsiderPage.goto(`/world/${worldId}/actors`);
       // The compendium is a section of the world's page, and the world
       // itself refuses a non-member: the page says it could not be opened
       // and draws no section, so no NPC data at all.
@@ -212,9 +213,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
           name: "This world could not be opened.",
         }),
       ).toBeVisible({ timeout: 10_000 });
-      await expect(outsiderPage.getByTestId("npc-catalog-table")).toHaveCount(
-        0,
-      );
+      await expect(outsiderPage.getByTestId("actors-gallery")).toHaveCount(0);
     } finally {
       await outsiderContext.close();
     }
@@ -248,7 +247,7 @@ test.describe("US1: DM adds and edits an NPC from the Compendium", () => {
     );
     const npcName = `Compendium-Added NPC ${uniqueSuffix()}`;
 
-    await page.goto(`/world/${worldId}/npcs`);
+    await page.goto(`/world/${worldId}/actors`);
     await expect(page.getByTestId("world-compendium-page")).toBeVisible({
       timeout: 15_000,
     });
@@ -256,20 +255,25 @@ test.describe("US1: DM adds and edits an NPC from the Compendium", () => {
     // The DM's route to a new NPC is a link to an editor page. Spec 031
     // FR-035 took the form off the list: authoring an NPC in a cramped block
     // inside the catalogue it was about to appear in was the complaint.
-    await expect(page.getByTestId("new-npc-link")).toBeVisible();
-    await page.goto(`/world/${worldId}/compendium/npc/new`);
+    await page.getByTestId("new-actor").click();
+    await page.getByTestId("new-npc-link").click();
+    await page.waitForURL(/\/compendium\/npc\/new$/, { timeout: 15_000 });
     await page.getByTestId("npc-editor-name-input").fill(npcName);
     await page
       .getByTestId("npc-editor-description-input")
       .fill("Original description");
     await page.getByTestId("npc-editor-save").click();
-    await page.goto(`/world/${worldId}/npcs`);
-    await expect(page.getByTestId("npc-catalog-table")).toContainText(npcName, {
+    await page.waitForURL(/\/compendium\/npc\/[^/]+\/edit$/, {
+      timeout: 15_000,
+    });
+    const npcId = /\/npc\/([^/]+)\/edit$/.exec(page.url())![1];
+    await page.goto(`/world/${worldId}/actors`);
+    await expect(page.getByTestId("actors-gallery")).toContainText(npcName, {
       timeout: 10_000,
     });
 
-    // Select it, follow Edit from the preview panel, change its description.
-    await page.getByTestId("npc-catalog-table").getByText(npcName).click();
+    // Preview it, follow Edit from the preview, change its description.
+    await chooseActorAction(page, npcId, "preview");
     await expect(page.getByTestId("actor-preview-panel")).toContainText(
       "Original description",
     );
@@ -285,12 +289,9 @@ test.describe("US1: DM adds and edits an NPC from the Compendium", () => {
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 10_000 });
 
-    // Back on the Compendium, the update is visible in the table and preview.
-    await page.goto(`/world/${worldId}/npcs`);
-    await expect(page.getByTestId("npc-catalog-table")).toContainText(
-      "Updated via Compendium edit flow",
-    );
-    await page.getByTestId("npc-catalog-table").getByText(npcName).click();
+    // Back on the Compendium, the update is visible in the preview.
+    await page.goto(`/world/${worldId}/actors`);
+    await chooseActorAction(page, npcId, "preview");
     await expect(page.getByTestId("actor-preview-panel")).toContainText(
       "Updated via Compendium edit flow",
     );
@@ -385,7 +386,7 @@ test.describe("US2: a Player browses the Compendium with the same read access, m
         "e2ecompendiumplyr",
       );
 
-      await playerPage.goto(`/world/${worldId}/npcs`);
+      await playerPage.goto(`/world/${worldId}/actors`);
       await expect(playerPage.getByTestId("world-compendium-page")).toBeVisible(
         {
           timeout: 15_000,
@@ -393,29 +394,27 @@ test.describe("US2: a Player browses the Compendium with the same read access, m
       );
 
       // Same browse/search/preview as the DM.
-      await expect(playerPage.getByTestId("npc-catalog-table")).toContainText(
+      await expect(playerPage.getByTestId("actors-gallery")).toContainText(
         npcName,
       );
-      await expect(
-        playerPage.getByTestId("npc-catalog-table"),
-      ).not.toContainText(hiddenName);
-      await playerPage
-        .getByTestId("npc-catalog-search-input")
-        .fill(npcName.slice(0, 6));
-      await expect(playerPage.getByTestId("npc-catalog-table")).toContainText(
+      await expect(playerPage.getByTestId("actors-gallery")).not.toContainText(
+        hiddenName,
+      );
+      await playerPage.getByTestId("actors-search").fill(npcName.slice(0, 6));
+      await expect(playerPage.getByTestId("actors-gallery")).toContainText(
         npcName,
       );
       await playerPage
-        .getByTestId("npc-catalog-table")
-        .getByText(npcName)
+        .getByTestId("actors-gallery")
+        .getByRole("button", { name: new RegExp(npcName) })
         .click();
+      await playerPage.getByTestId("actor-action-preview").click();
       await expect(playerPage.getByTestId("actor-preview-panel")).toContainText(
         npcName,
       );
 
-      // No route to authoring for a non-DM. The control is now a link
-      // rather than a form, so its absence is what there is to assert.
-      await expect(playerPage.getByTestId("new-npc-link")).toHaveCount(0);
+      // No route to authoring for a non-DM: the control is not there.
+      await expect(playerPage.getByTestId("new-actor")).toHaveCount(0);
 
       // Default-Viewer access on this NPC (DM never granted the Player
       // Editor/Owner) — no Edit action in the preview panel, and the
@@ -576,7 +575,7 @@ test.describe("Spec 013 US4: a Player browses the Items tab with the same read a
         "e2eitemsplyr",
       );
 
-      await playerPage.goto(`/world/${worldId}/npcs`);
+      await playerPage.goto(`/world/${worldId}/actors`);
       await playerPage.getByTestId("world-nav-items").click();
 
       // Same browse/preview as the DM.

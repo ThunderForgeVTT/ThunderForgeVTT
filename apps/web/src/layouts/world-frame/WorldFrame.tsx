@@ -161,7 +161,7 @@ function WorldFrameBody() {
     const preload = () => {
       for (const load of [
         pageLoaders.loreDestination,
-        pageLoaders.npcsDestination,
+        pageLoaders.actorsDestination,
         pageLoaders.itemsDestination,
         pageLoaders.abilitiesDestination,
         pageLoaders.booksDestination,

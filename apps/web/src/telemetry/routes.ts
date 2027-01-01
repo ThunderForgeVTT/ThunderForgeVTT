@@ -71,6 +71,7 @@ export const ROUTE_TEMPLATES = [
   // Spec 105: the home's own pages and the compendium's kinds.
   "/world/:id/overview",
   "/world/:id/carry",
+  "/world/:id/actors",
   "/world/:id/npcs",
   "/world/:id/items",
   "/world/:id/abilities",

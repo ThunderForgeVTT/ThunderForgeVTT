@@ -9,6 +9,8 @@ pub mod ability_vocabulary;
 pub mod attacks;
 // Spec 031: `authoringTools(worldId)` — which tools the caller may use.
 pub mod actor;
+// Spec 132: `actorsGallery(worldId)`.
+pub mod actors_gallery;
 pub mod admin;
 pub mod authoring_tools;
 /// Spec 049 / 050: `myLibrary`, `compendium`, `compendiumEntries` — one
@@ -61,6 +63,7 @@ pub mod world_statistics;
 pub use ability::AbilityQuery;
 pub use ability_vocabulary::AbilityVocabularyQuery;
 pub use actor::ActorQuery;
+pub use actors_gallery::ActorsGalleryQuery;
 pub use admin::AdminQuery;
 pub use authoring_tools::AuthoringToolsQuery;
 pub use compendium::CompendiumQuery;

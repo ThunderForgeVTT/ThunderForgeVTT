@@ -122,11 +122,9 @@ test.describe("Spec 048: adopting what players brought in", () => {
       // A Player has no queue: the section is not offered, and asking for
       // it lands on the compendium's first section.
       await first.player.goto(`/world/${worldId}/compendium?tab=brought`);
-      await expect(first.player.getByTestId("world-nav-npcs")).toHaveAttribute(
-        "aria-current",
-        "page",
-        { timeout: 20_000 },
-      );
+      await expect(
+        first.player.getByTestId("world-nav-actors"),
+      ).toHaveAttribute("aria-current", "page", { timeout: 20_000 });
       await expect(first.player.getByTestId("world-nav-brought")).toHaveCount(
         0,
       );

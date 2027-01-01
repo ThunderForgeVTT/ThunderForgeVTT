@@ -138,16 +138,15 @@ test.describe("US5: share an actor, copy it independently, then revoke", () => {
       // The copy is a real, independent actor in the destination world's
       // roster (spec 011: viewed via /compendium, not /staging).
       await otherPage.goto(`/world/${destinationWorldId}/compendium`);
-      await expect(otherPage.getByTestId("npc-catalog-table")).toContainText(
+      await expect(otherPage.getByTestId("actors-gallery")).toContainText(
         npcName,
         {
           timeout: 10_000,
         },
       );
       await otherPage
-        .getByTestId("npc-catalog-table")
-        .locator("tr", { hasText: npcName })
-        .getByRole("link", { name: "View" })
+        .getByTestId("actors-gallery")
+        .getByRole("link", { name: npcName })
         .click();
       await otherPage.waitForURL(/\/actor\/[^/]+\/view$/, { timeout: 15_000 });
       await otherPage.getByRole("button", { name: "Edit" }).click();

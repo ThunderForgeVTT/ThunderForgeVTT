@@ -5,7 +5,7 @@ import { worldBookList } from "@/pages/world/compendium/worldBooks";
 import { CompendiumPreview, type PreviewEntry } from "./CompendiumPreview";
 
 /**
- * Spec 105 (T070): the home's NPCs, items, abilities and books sections, each
+ * Spec 105 (T070): the home's actors, items, abilities and books sections, each
  * a preview of its own page. The loaders live at module level so a preview
  * does not refetch on every render of the home.
  */
@@ -13,15 +13,24 @@ import { CompendiumPreview, type PreviewEntry } from "./CompendiumPreview";
 const byTitle = (a: PreviewEntry, b: PreviewEntry) =>
   a.title.localeCompare(b.title);
 
-const loadNpcs = async (worldId: string): Promise<PreviewEntry[]> =>
-  (await getWorldActors(worldId))
-    .filter((actor) => actor.isNpc)
-    .map((actor) => ({
-      id: actor.id,
-      title: actor.label,
-      href: `/world/${worldId}/actor/${actor.id}/view`,
-    }))
-    .sort(byTitle);
+// Player characters first, the way the Actors page has them.
+const loadActors = async (worldId: string): Promise<PreviewEntry[]> => {
+  // A hazard or a prop is an actor to the board, not someone to list here.
+  const actors = (await getWorldActors(worldId)).filter(
+    ({ actorType }) =>
+      !actorType || actorType === "character" || actorType === "npc",
+  );
+  const entries = (isNpc: boolean) =>
+    actors
+      .filter((actor) => actor.isNpc === isNpc)
+      .map((actor) => ({
+        id: actor.id,
+        title: actor.label,
+        href: `/world/${worldId}/actor/${actor.id}/view`,
+      }))
+      .sort(byTitle);
+  return [...entries(false), ...entries(true)];
+};
 
 const loadItems = async (worldId: string): Promise<PreviewEntry[]> =>
   (await getWorldItems(worldId))
@@ -51,21 +60,15 @@ const loadBooks = async (worldId: string): Promise<PreviewEntry[]> =>
     }))
     .sort(byTitle);
 
-export function NpcsPreview({
-  worldId,
-  noun = "NPCs",
-}: {
-  worldId: string;
-  noun?: string;
-}) {
+export function ActorsPreview({ worldId }: { worldId: string }) {
   return (
     <CompendiumPreview
       worldId={worldId}
-      kind="npcs"
-      noun={noun}
+      kind="actors"
+      noun="actors"
       icon="skull"
-      destination={`/world/${worldId}/npcs`}
-      load={loadNpcs}
+      destination={`/world/${worldId}/actors`}
+      load={loadActors}
     />
   );
 }
