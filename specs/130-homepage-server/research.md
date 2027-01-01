@@ -90,6 +90,15 @@ two different bodies would share a strong tag.
 (a larger image to speed up the few browsers without brotli; revisit only if
 **measure** shows a need).
 
+**Added after measuring** (T034, `evidence/load.md`): a memory in front of
+both (`src/memory.rs`). Reading each file through the blocking pool and
+compressing the homepage anew for every visitor made ours two to three times
+slower than nginx. It keeps whole answers, compressed as sent, up to 20 MiB
+in all and 8 MiB each, drops the one asked for longest ago, and answers a
+returning visitor's tag. Only addresses that are files at start are kept, so
+made-up addresses take no room; the folder in an image never changes.
+Ranges, dates and weighted encodings still go to `ServeDir`.
+
 ## R6. The GitHub cache
 
 **Decision**: our own small cache: a fixed set of keys (repository,

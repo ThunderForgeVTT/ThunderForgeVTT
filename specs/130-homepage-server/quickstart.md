@@ -62,6 +62,11 @@ over the image's own. The results are in
 Run the same load on both images on one quiet machine: the homepage, a hashed
 script with and without brotli, the engine, and `/gh/repo`.
 
+```bash
+taskset -c 8-15 node scripts/check-homepage-load.mjs \
+  --nginx <nginx tag> --image <our tag>
+```
+
 Expected, for the new image:
 
 - p50 and p95 no higher than nginx, beyond the spread between repeat runs;

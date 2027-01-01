@@ -533,6 +533,57 @@ async fn a_current_copy_is_not_sent_again() {
     }
 }
 
+/// The first answer comes from the folder and the next from memory.
+#[tokio::test]
+async fn memory_answers_as_the_folder_does() {
+    for path in ["/", "/assets/index-abc.js", "/demo/"] {
+        for encoding in ["", "gzip", "gzip, br"] {
+            let accept = ("accept-encoding", encoding);
+            let site = site();
+            let plain = site.ask("HEAD", path, &[]).await;
+            let tag = plain.header("etag").unwrap();
+            let weak = format!("W/{tag}");
+            let asked = [
+                vec![accept],
+                vec![accept, ("if-none-match", "\"old\"")],
+                vec![
+                    accept,
+                    ("if-none-match", "\"old\""),
+                    ("if-modified-since", plain.header("last-modified").unwrap()),
+                ],
+            ];
+            for headers in &asked {
+                let cold = self::site();
+                let folder = cold.ask("GET", path, headers).await;
+                site.ask("GET", path, &[accept]).await;
+                let memory = site.ask("GET", path, headers).await;
+                assert_eq!(memory.status, StatusCode::OK, "{path} {headers:?}");
+                assert_eq!(memory.status, folder.status, "{path} {headers:?}");
+                assert_eq!(memory.body, folder.body, "{path} {headers:?}");
+            }
+            let full = site.ask("GET", path, &[accept]).await;
+            let current = full.header("etag").unwrap();
+            for tag in [current, current.trim_start_matches("W/")]
+                .into_iter()
+                .chain((encoding.is_empty()).then_some(&*weak))
+            {
+                let again = site
+                    .ask("GET", path, &[accept, ("if-none-match", tag)])
+                    .await;
+                assert_eq!(again.status, StatusCode::NOT_MODIFIED, "{path} {tag}");
+                assert!(again.body.is_empty());
+                assert_eq!(again.header("etag"), Some(current));
+                for name in ["cache-control", "last-modified", "content-security-policy"] {
+                    assert_eq!(again.header(name), full.header(name), "{path} {name}");
+                }
+                for name in ["content-type", "content-encoding", "content-length"] {
+                    assert_eq!(again.header(name), None, "{path} {name}");
+                }
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn only_get_and_head_are_answered() {
     let site = site();
