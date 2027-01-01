@@ -24,12 +24,36 @@ interface Icon {
   y: number;
 }
 
+/** Wait until the stage has kept its place for ten frames. The page snaps its
+ * sections to its grid a few frames after a resize, which moves the table by
+ * a line: a place read before that is where the icon was. */
+const stageAtRest = (page: Page) =>
+  roomFrame(page)
+    .locator(".engine-stage")
+    .evaluate(
+      (stage) =>
+        new Promise<void>((done) => {
+          let last = "";
+          let still = 0;
+          const look = () => {
+            const { x, y, width } = stage.getBoundingClientRect();
+            const at = `${x} ${y} ${width}`;
+            still = at === last ? still + 1 : 0;
+            last = at;
+            if (still >= 10) done();
+            else requestAnimationFrame(look);
+          };
+          look();
+        }),
+    );
+
 /** Where on the page the engine draws `wallId`'s icon. */
 async function iconOnPage(page: Page, wallId: string) {
   let icon: Icon | undefined;
   await expect
     .poll(async () => (icon = (await engine<Icon[]>(page, "door_icons")).find((i) => i.wallId === wallId))?.icon)
     .toBe("open");
+  await stageAtRest(page);
   const cam = await engine<{ x: number; y: number; scale: number }>(page, "camera_state");
   const box = (await roomFrame(page).locator(".engine-stage").boundingBox())!;
   const bx = BOARD.w / 2 + (icon!.x - cam.x) / cam.scale;
