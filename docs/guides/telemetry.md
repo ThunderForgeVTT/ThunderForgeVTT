@@ -173,8 +173,8 @@ endpoint shown.
 
 ## Serving the demo from a plain static host
 
-Our server and the landing's nginx send the demo's `connect-src` header,
-built from the served config, so a redirected collector is allowed without
+The game server and thunderforge.dev's server send the demo's
+`connect-src` header, built from the served config, so a redirected collector is allowed without
 a rebuild. A plain static host that serves the built demo by itself sends
 no such header, and then only the reporter's own checks limit where the
 page posts. If you host the demo that way, have the host send

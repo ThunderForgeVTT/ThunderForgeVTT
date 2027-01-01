@@ -663,6 +663,31 @@ what moved; the steps it followed, in `quickstart.md`, are the ones to repeat.
   until it merges. After the merge, rebuild main's engine with
   `node scripts/build.mjs --only-wasm`.
 
+### Deploying thunderforge.dev
+
+Two images can serve the homepage and the demo: `landing` (nginx) and
+`homepage` (our own server, `apps/landing-server`, spec 130). Both read the
+same settings and secrets, and `check-serving.mjs` and
+`check-homepage-window.mjs` hold them to one table of answers.
+
+Each has its deploy command, `make push-landing` and `make push-homepage`.
+They rewrite only the image in fluxified's
+`overlays/applications/thunderforge/landing.yaml`, so each refuses a manifest
+written for the other: nginx needs its exporter beside it, and our server
+serves its own metrics on the same port, 9113.
+
+**The switch** is one commit in fluxified that changes the image, names the
+container `landing`, gives it the `metrics` port and removes the exporter.
+Run `make push-homepage` first: it pushes the image, then stops, because the
+manifest is not switched yet. Put the `homepage-sha-…` tag it pushed in that
+commit.
+
+**The way back** is a `git revert` of that commit, pushed. It restores the
+last nginx image, and no setting or secret changes. If `make push-homepage`
+has deployed since, its commit changed the same `image:` line: revert those
+commits too, newest first, and push them together. Don't go back with
+`make push-landing`; it refuses the switched manifest.
+
 ### Telemetry
 
 Spec 086 reports through OpenTelemetry, on by default, and the operator

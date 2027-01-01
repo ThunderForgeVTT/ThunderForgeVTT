@@ -2,7 +2,7 @@
 # Point one of fluxified's thunderforge Deployments at an image, and wait for
 # Flux to roll it out.
 #
-#   scripts/flux-deploy.sh <file> <image-repo> <new-image> <deployment>
+#   scripts/flux-deploy.sh <file> <image-repo> <new-image> <deployment> [<container>]
 #   scripts/flux-deploy.sh app-deployment.yaml mbround18/thunderforgevtt \
 #     mbround18/thunderforgevtt:sha-20183b5d thunderforge
 #
@@ -13,9 +13,13 @@
 # clone, so no checkout of fluxified, and nothing uncommitted in one, is
 # touched. A push that loses a race with another commit is retried on a fresh
 # clone; nobody else's commit is ever rebased.
+#
+# With <container>, a <file> that has no container of that name is refused:
+# only the image is rewritten here, and thunderforge.dev's two servers need
+# different ports and sidecars around theirs.
 set -euo pipefail
 
-file=$1 repo=$2 image=$3 deploy=$4
+file=$1 repo=$2 image=$3 deploy=$4 container=${5:-}
 remote=${FLUXIFIED_REMOTE:-git@github.com:mbround18/fluxified.git}
 overlay=overlays/applications/thunderforge
 context=${KUBE_CONTEXT:-default}
@@ -32,6 +36,11 @@ for attempt in 1 2 3; do
   target="$overlay/$file"
   if ! grep -qE "^ +image: $repo[:@]" "$target"; then
     echo "flux-deploy: no 'image: $repo' line in $target" >&2
+    exit 1
+  fi
+  if [ -n "$container" ] && ! grep -qE "^ +- name: $container\$" "$target"; then
+    echo "flux-deploy: $target has no container '$container', so it is not written for $image; nothing was deployed" >&2
+    echo "flux-deploy: see 'Deploying thunderforge.dev' in docs/CONTRIBUTING.md" >&2
     exit 1
   fi
   sed -i -E "s#^( +image: )$repo[:@][^ ]*#\1$image#" "$target"
