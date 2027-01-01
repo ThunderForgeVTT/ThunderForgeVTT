@@ -71,7 +71,7 @@ open an unassigned character.
     still describing the old page or tool list; corrected and rerun: 14 passed,
     then `actor-art` alone 3 passed. Demo: 69 passed.
 - [X] T028 Finished screens, desktop and phone, to the owner's vote
-- [ ] T029 Up to date with main, `make ci` on the final commit, push, pull request, merge, each approved by the owner
+- [X] T029 Up to date with main, `make ci` on the final commit, push, pull request, merge, each approved by the owner (pull request #66)
 
 ## Phase 8: User Story 5, say where someone belongs (P2, part 2)
 
