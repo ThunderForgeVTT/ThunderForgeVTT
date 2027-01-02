@@ -25,7 +25,7 @@ use url::Url;
 
 use crate::metrics::{InFlight, Metrics};
 
-/// What nginx logs for a visitor who left before the answer began.
+/// A visitor who left before the answer began; nginx's number for it.
 const LEFT: u16 = 499;
 
 /// Where the lines go. Clones share it.

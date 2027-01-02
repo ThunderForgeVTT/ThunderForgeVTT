@@ -9,8 +9,8 @@ import { FIXED_SEEDS, playThrough } from "./support/room.ts";
  *
  * The preview server has telemetry off. This spec turns it on for its own
  * page, as `apps/demo/e2e/telemetry.spec.ts` does: the served config names
- * `https://telemetry.invalid`, the document's `connect-src` is what nginx
- * would send for that config, and the origin is answered here with a 204.
+ * `https://telemetry.invalid`, the document's `connect-src` is what the
+ * server would send for that config, and the origin is answered here with a 204.
  */
 
 const TELEMETRY_ORIGIN = "https://telemetry.invalid";

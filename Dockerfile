@@ -360,43 +360,22 @@ RUN pnpm -F @thunderforge/demo run build
 
 # --- the homepage ------------------------------------------------------------
 #
-# thunderforge.dev: apps/landing at / and the demo at /demo/, served by nginx.
-# Build it with `--target landing`; the server stays the default (last) stage.
+# thunderforge.dev: apps/landing at / and the demo at /demo/, served by
+# the `homepage` stage; the game's server stays the default (last) stage.
 # The homepage needs the demo and the wasm, never the server binary or the
 # client bundle.
 FROM demo-build AS landing-build
 COPY apps/landing apps/landing
 # Then a .br beside every asset of both, and the engine's sizes in the demo's
-# engine.json (spec 090 US4): nginx has no brotli module, so it sends these.
+# engine.json (spec 090 US4): the server sends these copies, never compressing anew.
 RUN pnpm -F @thunderforge/landing run build \
   && node apps/landing/scripts/compress.mjs
 
-FROM nginx:stable-alpine AS landing
-# github-auth.sh signs the GitHub App's JWT with openssl. With no App and an
-# empty token the star chart shows contributors only. `apk upgrade` takes the
-# alpine fixes released after the base image was cut (brotli, libxml2, expat).
-RUN apk upgrade --no-cache \
-  && apk add --no-cache openssl
-# The nameservers of /etc/resolv.conf, for the template's `resolver`.
-ENV GITHUB_TOKEN="" \
-  NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
-COPY --chmod=755 apps/landing/github-auth.sh /docker-entrypoint.d/40-github-auth.sh
-# Spec 086: browser telemetry to the project's endpoint, on by default.
-# `TELEMETRY=false` serves `{"enabled":false}` and the pages load nothing for it.
-ENV TELEMETRY=true \
-  THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT=https://telemetry.thunderforge.dev \
-  THUNDERFORGE_BROWSER_TELEMETRY_SAMPLE_RATE=1.0
-COPY apps/landing/nginx.conf.template /etc/nginx/templates/default.conf.template
-COPY --from=landing-build /build/apps/landing/dist /usr/share/nginx/html
-COPY --from=landing-build /build/data/demo /usr/share/nginx/html/demo
-EXPOSE 8080
-
-# --- the homepage on our own server (spec 130) --------------------------------
+# --- its server (spec 130) ---------------------------------------------------
 #
-# The same site as `landing`, from the same stage, served by
-# apps/landing-server instead of nginx. Build it with `make homepage-image`.
-# `landing` stays until the owner has accepted this one in production. It cooks
-# only its own dependencies, into a cache of its own, as the gateway does.
+# apps/landing-server serves the files above. Build the image with
+# `make homepage-image`. It cooks only its own dependencies, into a cache of its
+# own, as the gateway does.
 FROM toolchain AS homepage-cook
 WORKDIR /build
 ENV CARGO_TERM_COLOR=never \

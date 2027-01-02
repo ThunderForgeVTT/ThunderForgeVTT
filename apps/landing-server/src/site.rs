@@ -22,7 +22,7 @@ use crate::memory::{Memory, from_memory};
 /// The page at `/`, in the site's folder.
 pub const HOMEPAGE: &str = "index.html";
 
-/// The gzip level nginx used; `compress.mjs` measures the demo's `bytes.gz` at
+/// The gzip level; `compress.mjs` measures the demo's `bytes.gz` at
 /// it.
 const GZIP_LEVEL: i32 = 6;
 
@@ -115,8 +115,8 @@ async fn weak_tag_when_compressed(mut response: Response) -> Response {
 }
 
 /// `CompressionLayer` refuses with 406 when a browser rules out every encoding,
-/// the plain file included (`identity;q=0`). nginx sends the plain file, and a
-/// page is worth more than a refusal.
+/// the plain file included (`identity;q=0`). The plain file is sent
+/// instead: a page is worth more than a refusal.
 async fn always_acceptable(request: Request, next: Next) -> Response {
     let mut plain = without_body(&request);
     plain.headers_mut().remove(header::ACCEPT_ENCODING);

@@ -1,5 +1,5 @@
 // Who starred the repository and who built it, read through the homepage's
-// own cached proxy (nginx.conf.template). Never a list we typed: on failure a
+// own cached proxy (apps/landing-server). Never a list we typed: on failure a
 // part is simply missing.
 
 export type Person = { login: string; avatar: string; url: string };

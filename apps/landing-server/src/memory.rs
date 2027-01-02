@@ -1,7 +1,7 @@
 //! The files visitors ask for most, answered from memory (research R5).
 //!
-//! Reading a file takes several trips to the thread pool, which made every
-//! file about twice as slow as nginx's. An answer is kept as the routes below
+//! Reading a file takes several trips to the thread pool, which about
+//! doubles the time of every answer. An answer is kept as the routes below
 //! gave it, headers and all, so no serving rule is repeated here.
 //!
 //! The site's folder does not change while the server runs: it is part of the

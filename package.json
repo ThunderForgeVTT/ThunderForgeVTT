@@ -66,7 +66,7 @@
     "e2e:interactive": "pnpm run e2e:interactive:integration",
     "e2e:interactive:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=interactive",
     "e2e:landing": "pnpm run e2e:landing:standalone",
-    "e2e:landing:standalone": "pnpm -F @thunderforge/encounter check && pnpm -F @thunderforge/dice-throw check && pnpm -F @thunderforge/demo run build && pnpm -F @thunderforge/landing e2e && node apps/landing/scripts/compress.mjs && node apps/landing/scripts/check-serving.mjs",
+    "e2e:landing:standalone": "pnpm -F @thunderforge/encounter check && pnpm -F @thunderforge/dice-throw check && pnpm -F @thunderforge/demo run build && pnpm -F @thunderforge/landing e2e",
     "e2e:layout": "pnpm run e2e:layout:standalone",
     "e2e:layout:standalone": "pnpm -F @thunderforge/layout-fit test && node --test apps/web/e2e-layout/routes.test.ts apps/web/e2e-layout/mock/fixtures.test.ts && pnpm -F @thunderforge/web run e2e:layout && pnpm -F @thunderforge/ui test:layout",
     "e2e:lighting": "pnpm run e2e:lighting:integration",

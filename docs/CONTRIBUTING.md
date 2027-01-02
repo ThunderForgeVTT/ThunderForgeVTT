@@ -665,33 +665,27 @@ what moved; the steps it followed, in `quickstart.md`, are the ones to repeat.
 
 ### Deploying thunderforge.dev
 
-Two images can serve the homepage and the demo: `landing` (nginx) and
-`homepage` (our own server, `apps/landing-server`, spec 130). Both read the
-same settings and secrets, and `check-serving.mjs` and
-`check-homepage-window.mjs` hold them to one table of answers.
+One image, `homepage`, serves the homepage and the demo: our own server,
+`apps/landing-server` (spec 130). `check-serving.mjs` and
+`check-homepage-window.mjs` hold it to one table of answers
+(`pnpm e2e:homepage-server`).
 
-Each has its deploy command, `make push-landing` and `make push-homepage`.
-They rewrite only the image in fluxified's
-`overlays/applications/thunderforge/landing.yaml`, so each refuses a manifest
-written for the other: nginx needs its exporter beside it, and our server
-serves its own metrics on the same port, 9113.
+`make push-homepage` builds it, pushes it, and rewrites only the image in
+fluxified's `overlays/applications/thunderforge/landing.yaml`. Flux rolls it
+out.
 
-**Before the switch**, run `make observability`. Flux doesn't apply the
-dashboards and alerts, and the older ones only read a container named
-`nginx`: without this, the error alert and the log panels go quiet when the
-container's name changes. The current ones read both images.
+Flux doesn't apply the dashboards and alerts. After a change to them, run
+`make observability`.
 
-**The switch** is one commit in fluxified that changes the image, names the
-container `landing`, gives it the `metrics` port and removes the exporter.
-Run `make push-homepage` first: it pushes the image, then stops, because the
-manifest is not switched yet. Put the `homepage-sha-…` tag it pushed in that
-commit.
+**The way back** to an older version is a `git revert` of its commit in
+fluxified, pushed. No setting or secret changes.
 
-**The way back** is a `git revert` of that commit, pushed. It restores the
-last nginx image, and no setting or secret changes. If `make push-homepage`
-has deployed since, its commit changed the same `image:` line: revert those
-commits too, newest first, and push them together. Don't go back with
-`make push-landing`; it refuses the switched manifest.
+Until 2027-01-01 the site was served by nginx, from a `landing` image that
+this repository no longer builds. The last one stays on Docker Hub as
+`landing-sha-887f1db8`, and reverting the fluxified commit that made the
+switch, with every later image commit, restores it with its manifest. The
+dashboard, the 5xx alert and the log panels don't read nginx any more, so they
+would be empty, and the down alert would watch only its exporter.
 
 ### Telemetry
 

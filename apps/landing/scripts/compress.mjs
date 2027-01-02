@@ -1,11 +1,10 @@
-// Spec 090 US4 (FR-020 to FR-023): thunderforge.dev serves its assets small,
-// from stock nginx, which has no brotli module.
+// Spec 090 US4 (FR-020 to FR-023): thunderforge.dev serves its assets
+// small, from copies compressed once here, never on request.
 //
 // Run after both builds (the landing's and the demo's). It writes:
 //   - `<file>.br` (quality 11) beside every compressible file in the landing's
-//     `dist` and the demo's `data/demo`, sent when the browser accepts br. Our
-//     server (apps/landing-server) sends them all; nginx only those in
-//     `assets` (nginx.conf.template);
+//     `dist` and the demo's `data/demo`, sent when the browser accepts br
+//     (apps/landing-server);
 //   - `bytes.br` and `bytes.gz` into `data/demo/engine.json`, measured from
 //     the engine wasm the demo build named there;
 //   - with `--marketing`, `marketing/landing-engine.json`: the same numbers,
@@ -30,7 +29,8 @@ const MANIFEST = join(ROOT, "data/demo/engine.json");
 const MARKETING = join(ROOT, "marketing/landing-engine.json");
 const COMPRESSIBLE = /\.(js|mjs|css|wasm|svg|json|html|txt|map)$/;
 const QUALITY = Number(process.env.BROTLI_QUALITY ?? 11);
-// nginx's gzip_comp_level in nginx.conf.template; bytes.gz is what it sends.
+// The server's level (GZIP_LEVEL in apps/landing-server/src/site.rs); bytes.gz
+// is what it sends.
 const GZIP_LEVEL = 6;
 
 const br = (bytes) =>
